@@ -10,6 +10,7 @@ import {
   Building2,
   Boxes,
   CreditCard,
+  FolderKanban,
   LayoutDashboard,
   ListTree,
   Paintbrush,
@@ -34,15 +35,16 @@ export function WorkspaceLayout() {
   const content = useRef(null)
   const [signingOut, setSigningOut] = useState(false)
   const [error, setError] = useState(null)
-  const isListRoute = /^\/app\/(leads|clients|suppliers|products|master-data|decoration-matrices|team|roles)\/?$/.test(location.pathname)
+  const isListRoute = /^\/app\/(leads|projects|clients|suppliers|products|master-data|decoration-matrices|team|roles)\/?$/.test(location.pathname)
   const loadingVariant = location.pathname.endsWith('/edit')
     ? 'form'
-    : /^\/app\/(leads|clients|suppliers|products|decoration-matrices)\/.+/.test(location.pathname)
+    : /^\/app\/(leads|projects|clients|suppliers|products|decoration-matrices)\/.+/.test(location.pathname)
       ? 'detail'
       : 'page'
   const links = [
     { to: '/app', label: 'Overview', Icon: LayoutDashboard, end: true },
     { to: '/app/leads', label: 'Leads', Icon: UserRoundSearch },
+    { to: '/app/projects', label: 'Projects', Icon: FolderKanban },
     { to: '/app/clients', label: 'Clients', Icon: Building2 },
     { to: '/app/suppliers', label: 'Suppliers', Icon: Truck },
     { to: '/app/products', label: 'Products', Icon: Boxes },
@@ -60,7 +62,7 @@ export function WorkspaceLayout() {
   }))
   const groups = [
     { label: 'Overview', paths: ['/app'] },
-    { label: 'Relationships', paths: ['/app/leads', '/app/clients', '/app/suppliers'] },
+    { label: 'Relationships', paths: ['/app/leads', '/app/projects', '/app/clients', '/app/suppliers'] },
     { label: 'Catalog', paths: ['/app/products', '/app/decoration-matrices'] },
     { label: 'Workspace', paths: ['/app/master-data', '/app/team', '/app/roles', '/app/billing'] },
   ].map(({ label, paths }) => ({ label, items: activeLinks.filter((link) => paths.includes(link.to)) }))

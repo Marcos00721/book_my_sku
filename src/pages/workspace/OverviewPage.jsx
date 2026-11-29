@@ -1,5 +1,5 @@
 import {
-  ArrowUpRight, Building2, Boxes, Check, CreditCard, LayoutGrid, ListTree,
+  ArrowUpRight, Building2, Boxes, Check, CreditCard, FolderKanban, LayoutGrid, ListTree,
   Paintbrush, Pause, ShieldCheck, Truck, UserRoundSearch, Users,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -11,6 +11,11 @@ import { PageHeader, Status } from '../../components/workspace/Elements'
 import '../../styles/overview.css'
 
 const destinations = [
+  {
+    to: '/app/projects', title: 'Projects',
+    description: 'Plan client projects, delivery requests, and team assignments.',
+    Icon: FolderKanban, tone: 'blue',
+  },
   {
     to: '/app/leads', title: 'Leads',
     description: 'Keep track of inquiries and client conversations.',

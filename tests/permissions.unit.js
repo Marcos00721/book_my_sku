@@ -51,6 +51,52 @@ test('Contacts require Clients View and costs require current ownership and Prod
   assert.equal(policy([], { owner: true }).canViewCosts, false)
 })
 
+test('Projects routes require their own View grant and supported actions remain independent', () => {
+  const viewer = policy(['projects.view'])
+  assert.equal(viewer.canVisit('/app/projects'), true)
+  assert.equal(viewer.canVisit('/app/projects/PRJ-0123ABCD'), true)
+  assert.equal(viewer.canWrite('projects.add'), false)
+  assert.equal(policy(['projects.add']).canVisit('/app/projects'), false)
+  assert.equal(policy(['inquiries.view'], { owner: true }).canVisit('/app/projects'), false)
+  assert.equal(policy(['projects.view'], { writesAllowed: false }).canVisit('/app/projects'), true)
+  assert.equal(isModulePermission('projects.delete'), false)
+})
+
+test('explicit staging create grants authorize only the matching Add action with none scope', () => {
+  for (const owner of [false, true]) {
+    for (const module of ['clients', 'contacts', 'suppliers', 'products', 'inquiries', 'projects']) {
+      const response = { owner, grants: [
+        { key: `${module}.create`, scope: 'none' },
+        ...(module === 'contacts' ? [{ key: 'clients.view', scope: 'all' }] : []),
+      ] }
+      const before = structuredClone(response)
+      const rights = createWorkspacePermissions(response, { writesAllowed: true })
+      assert.equal(rights.can(`${module}.add`), true)
+      assert.equal(rights.canWrite(`${module}.add`), true)
+      for (const action of ['view', 'edit', 'delete', 'create']) assert.equal(rights.can(`${module}.${action}`), false)
+      assert.deepEqual(response, before)
+      const paused = createWorkspacePermissions(response, { writesAllowed: false })
+      assert.equal(paused.can(`${module}.add`), true)
+      assert.equal(paused.canWrite(`${module}.add`), false)
+      for (const scope of ['all', 'assigned', undefined]) {
+        assert.equal(createWorkspacePermissions({ owner, grants: [{ key: `${module}.create`, scope }] }).can(`${module}.add`), false)
+      }
+    }
+  }
+})
+
+test('creation compatibility keeps owner, contact-parent and unsupported-module restrictions', () => {
+  assert.equal(createWorkspacePermissions({ owner: true, grants: [] }).can('projects.add'), false)
+  assert.equal(createWorkspacePermissions({ grants: [{ key: 'contacts.create', scope: 'none' }] }).can('contacts.add'), false)
+  for (const key of ['mail.create', 'sage.create', 'constructor', 'toString', 'projects.assign', 'inquiries.stage']) {
+    const rights = createWorkspacePermissions({ owner: true, grants: [{ key, scope: 'none' }] }, { writesAllowed: true })
+    assert.equal(rights.can(key), false)
+    assert.equal(rights.can('projects.add'), false)
+    assert.equal(rights.can('mail.add'), false)
+    assert.equal(rights.can('sage.add'), false)
+  }
+})
+
 test('role catalog removes obsolete actions and scopes and orders the four actions', () => {
   const entries = modulePermissionCatalog([
     { key: 'clients.delete', scopes: ['all'] },

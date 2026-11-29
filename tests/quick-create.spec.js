@@ -16,7 +16,7 @@ async function mockWorkspace(page, { grants = allGrants, writesAllowed = true } 
     const path = new URL(request.url()).pathname
     const reply = (data) => route.fulfill({ json: { data } })
     if (path === '/api/v1/organizations') return reply({ items: [{ id: organizationId, name: 'Acme workspace', status: 'active' }], next: null })
-    if (path.endsWith('/permissions')) return reply({ owner: false, grants: grants.map((key) => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })) })
+    if (path.endsWith('/permissions')) return reply({ owner: false, grants: grants.map((key) => ({ key, scope: /\.(add|create)$/.test(key) ? 'none' : 'all' })) })
     if (path.endsWith('/access')) return reply({ writesAllowed, state: writesAllowed ? 'normal' : 'restricted' })
     if (path === `${base}/inquiries`) {
       if (request.method() === 'POST') {
@@ -76,12 +76,15 @@ test('menu only includes permitted create actions', async ({ page }) => {
   await expect(page.getByRole('menuitem')).toHaveText(['Add clientCreate a client relationship'])
 })
 
-test('legacy inquiry creation grants do not expose Quick create', async ({ page }) => {
+test('staging inquiry create grants expose Add lead and Quick create without Edit authority', async ({ page }) => {
   await mockWorkspace(page, { grants: ['inquiries.view', 'inquiries.create'] })
   await page.goto('/app/leads')
   await expect(page.getByRole('heading', { name: 'Leads', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Quick create', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Add lead', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add lead', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Quick create', exact: true }).click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Add leadCapture a new inquiry'])
+  await page.getByRole('menuitem', { name: 'Add lead', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Add lead', exact: true })).toBeVisible()
 })
 
 test('an uncertain lead save retries the same request without losing the draft', async ({ page }) => {

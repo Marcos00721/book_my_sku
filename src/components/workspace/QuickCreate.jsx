@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
-import { Boxes, Building2, Plus, Truck, UserRoundSearch } from 'lucide-react'
+import { Boxes, Building2, FolderKanban, Plus, Truck, UserRoundSearch } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { fetchClients } from '../../store/clientSlice'
 import { fetchSuppliers } from '../../store/supplierSlice'
@@ -11,6 +11,7 @@ import { Dialog, ErrorNotice, Loading } from './Elements'
 import '../../styles/quick-create.css'
 
 const formLoaders = {
+  project: () => import('../projects/ProjectForm').then((module) => module.ProjectForm),
   lead: () => import('../leads/LeadForm').then((module) => module.LeadForm),
   client: () => import('../clients/ClientForm').then((module) => module.ClientForm),
   supplier: () => import('../suppliers/SupplierEditor').then((module) => module.SupplierEditor),
@@ -18,6 +19,7 @@ const formLoaders = {
 }
 
 const options = [
+  { key: 'project', label: 'Add project', description: 'Start a client project', area: 'projects', route: 'projects', Icon: FolderKanban },
   { key: 'lead', label: 'Add lead', description: 'Capture a new inquiry', area: 'inquiries', route: 'leads', Icon: UserRoundSearch },
   { key: 'client', label: 'Add client', description: 'Create a client relationship', area: 'clients', route: 'clients', Icon: Building2, refresh: fetchClients },
   { key: 'supplier', label: 'Add supplier', description: 'Add a supplier or decorator', area: 'suppliers', route: 'suppliers', Icon: Truck, refresh: fetchSuppliers },
@@ -59,7 +61,8 @@ export function QuickCreate() {
   const trigger = useRef(null)
   const menu = useRef(null)
   const menuId = useId()
-  const available = options.filter((option) => workspace.canWrite(`${option.area}.add`))
+  const available = options.filter((option) => workspace.canWrite(`${option.area}.add`) &&
+    (option.key !== 'project' || workspace.can('clients.view')))
 
   useEffect(() => {
     if (!open) return
@@ -80,7 +83,9 @@ export function QuickCreate() {
     close()
     if (!workspace.can(`${selected.area}.view`)) return
     if (selected.refresh) dispatch(selected.refresh({ base: workspace.base, force: true }))
-    if (selected.key === 'lead') {
+    if (selected.key === 'project') {
+      navigate(`/app/projects/${record.reference}`, { state: { createdProject: true } })
+    } else if (selected.key === 'lead') {
       navigate('/app/leads', { state: { createdLead: record.targetId || record._id || record.id || crypto.randomUUID() } })
     } else {
       navigate(`/app/${selected.route}/${record._id || record.id}`)

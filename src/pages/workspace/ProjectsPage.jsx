@@ -1,0 +1,119 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowDownWideNarrow, FolderKanban, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react'
+import { useWorkspace } from '../../hooks/WorkspaceContext'
+import { useResource } from '../../hooks/useResource'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
+import { queryPath } from '../../services/workspace'
+import { dateLabel } from '../../utils/format'
+import { TextLink } from '../../components/common/TextLink'
+import { ProjectForm } from '../../components/projects/ProjectForm'
+import { ProjectClient, ProjectMember } from '../../components/projects/ProjectReferences'
+import { ReferenceSelect } from '../../components/workspace/RecordTools'
+import { Action, CursorPager, Empty, EntityDataTable, ErrorNotice, Field, ListSkeleton, PageHeader, PermissionDenied } from '../../components/workspace/Elements'
+import '../../styles/projects.css'
+
+export function ProjectsPage() {
+  const workspace = useWorkspace()
+  const navigate = useNavigate()
+  const [creating, setCreating] = useState(false)
+  if (!workspace.can('projects.view')) return <PermissionDenied />
+  const canAdd = workspace.can('projects.add') && workspace.can('clients.view')
+  const addAction = canAdd && <Action disabled={!workspace.writesAllowed} title={!workspace.writesAllowed ? 'Workspace changes are paused.' : undefined}
+    onClick={() => setCreating(true)}><Plus size={17} aria-hidden="true" />Add project</Action>
+
+  return <div className="projects-page">
+    <PageHeader title="Projects" description="A clear view of your client projects, people, and delivery requests." actions={addAction} />
+    <ProjectsDirectory addAction={addAction} />
+    {creating && canAdd && workspace.writesAllowed && <ProjectForm path={`${workspace.base}/projects`} close={() => setCreating(false)}
+      saved={receipt => {
+        setCreating(false)
+        navigate(`/app/projects/${receipt.reference}`, { state: { createdProject: true } })
+      }} />}
+  </div>
+}
+
+function ProjectsDirectory({ addAction }) {
+  const workspace = useWorkspace()
+  const [draft, setDraft] = useState('')
+  const [clientId, setClientId] = useState('')
+  const [ownerId, setOwnerId] = useState('')
+  const search = useDebouncedValue(draft.trim(), 350)
+  const filterKey = JSON.stringify([search, clientId, ownerId])
+  const [pagination, setPagination] = useState({ filterKey, pages: [] })
+  const pages = pagination.filterKey === filterKey ? pagination.pages : []
+  const setPages = update => setPagination({ filterKey, pages: update(pages) })
+  const owners = useResource(workspace.can('projects.edit')
+    ? queryPath(`${workspace.base}/assignment-options`, { purpose: 'project', limit: 50 }) : null)
+  const resource = useResource(queryPath(`${workspace.base}/projects`, {
+    limit: 25, search, clientId, ownerId,
+    before: pages.length ? JSON.stringify(pages.at(-1)) : undefined,
+  }))
+  const items = resource.data?.items || []
+  const activeCount = [draft.trim(), clientId, ownerId].filter(Boolean).length
+  const error = resource.error?.status === 404
+    ? { ...resource.error, message: 'Projects are not available for this workspace yet. Please try again later.' }
+    : resource.error
+  const columns = [
+    { key: 'project', label: 'Project', render: project => <TextLink to={`/app/projects/${project.reference}`} className="project-name-link">
+      <span className="project-list-icon"><FolderKanban size={18} aria-hidden="true" /></span>
+      <span><strong>{project.name}</strong><span className="project-reference">{project.reference}</span></span>
+    </TextLink> },
+    { key: 'client', label: 'Client', render: project => <ProjectClient clientId={project.clientId} /> },
+    { key: 'owner', label: 'Owner', render: project => <ProjectMember actorId={project.ownerId} options={owners.data?.items} /> },
+    { key: 'delivery', label: 'Requested in-hands', render: project => project.requestedInHandsDate
+      ? <time dateTime={project.requestedInHandsDate}>{dateLabel(`${project.requestedInHandsDate}T12:00:00`)}</time>
+      : <span className="muted">Not set</span> },
+    { key: 'created', label: 'Created', render: project => <span className="muted">{dateLabel(project.createdAt)}</span> },
+  ]
+  function resetFilters() {
+    setDraft('')
+    setClientId('')
+    setOwnerId('')
+    setPagination({ filterKey: '', pages: [] })
+  }
+  function changeFilter(setter, value) {
+    setter(value)
+    setPagination({ filterKey: '', pages: [] })
+  }
+
+  return <section className="panel projects-directory" aria-label="Project list">
+    <div className="project-filterbar" role="search" aria-label="Filter projects">
+      <Field className="project-search" label="Search projects" type="search" icon={<Search size={17} aria-hidden="true" />}
+        placeholder="Project name or PRJ reference…" value={draft} maxLength={80}
+        onChange={event => changeFilter(setDraft, event.target.value)} />
+      {workspace.can('clients.view') && <ReferenceSelect path={`${workspace.base}/clients`} label="Client filter" compact
+        value={clientId} emptyLabel="All clients" onChange={value => changeFilter(setClientId, value)} query={{ state: 'all' }}
+        labelFor={item => `${item.name}${item.status === 'archived' ? ' (archived)' : ''}`} />}
+      {workspace.can('projects.edit') && <div className="project-owner-filter">
+        <ErrorNotice error={owners.error} retry={owners.reload} />
+        <Field label="Project owner filter" value={ownerId} disabled={owners.loading || Boolean(owners.error)}
+          onChange={event => changeFilter(setOwnerId, event.target.value)}>
+          <option value="">All owners</option>
+          {(owners.data?.items || []).map(item => <option key={item.actorId} value={item.actorId}>{item.label}</option>)}
+        </Field>
+      </div>}
+      <Action className="project-reset" variant="icon-button" aria-label="Clear project filters" title="Clear filters" disabled={!activeCount} onClick={resetFilters}>
+        <RotateCcw size={17} aria-hidden="true" />
+      </Action>
+    </div>
+    <div className="project-results-heading">
+      <div><h2>{activeCount ? 'Filtered projects' : 'All projects'}</h2>
+        {activeCount > 0 && <span className="project-filter-count">{activeCount} active</span>}
+        <span className="project-sort"><ArrowDownWideNarrow size={14} aria-hidden="true" />Newest first</span>
+      </div>
+      <Action variant="text-button" onClick={resource.reload} aria-label="Refresh projects"><RefreshCw size={15} aria-hidden="true" />Refresh</Action>
+    </div>
+    <div className="project-results">
+      <ErrorNotice error={error} retry={resource.reload} />
+      {resource.loading ? <ListSkeleton label="Loading projects…" columns={columns.map(column => column.label)} /> : !error && <>
+        {items.length ? <EntityDataTable columns={columns} rows={items} rowKey={project => project._id} /> : <Empty
+          title={activeCount ? 'No matching projects' : 'Your next project starts here'} icon={<FolderKanban size={27} aria-hidden="true" />}
+          action={activeCount ? <Action variant="secondary" onClick={resetFilters}>Clear filters</Action> : addAction}>
+          {activeCount ? 'Try a different name or reference, or adjust your client and owner filters.' : 'Create a project for a client, or convert a qualified lead to bring its brief along.'}
+        </Empty>}
+        {(items.length > 0 || pages.length > 0) && <CursorPager count={items.length} label="project" pages={pages} setPages={setPages} next={resource.data?.next} />}
+      </>}
+    </div>
+  </section>
+}

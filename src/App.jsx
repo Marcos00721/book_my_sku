@@ -78,6 +78,12 @@ const LeadsPage = lazy(() =>
     default: page.LeadsPage,
   })),
 );
+const ProjectsPage = lazy(() =>
+  import("./pages/workspace/ProjectsPage").then((page) => ({ default: page.ProjectsPage })),
+);
+const ProjectDetailPage = lazy(() =>
+  import("./pages/workspace/ProjectDetailPage").then((page) => ({ default: page.ProjectDetailPage })),
+);
 const ClientEditPage = lazy(() =>
   import("./pages/workspace/ClientEditPage").then((page) => ({
     default: page.ClientEditPage,
@@ -198,6 +204,8 @@ export default function App() {
           <Route index element={<OverviewPage />} />
           <Route path="leads" element={<LeadsPage />} />
           <Route path="leads/:leadId" element={<LeadDetailPage />} />
+          <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/:reference" element={<ProjectDetailPage />} />
           <Route path="clients" element={<ClientsPage />} />
           <Route path="clients/:clientId/edit" element={<ClientEditPage />} />
           <Route path="clients/:clientId" element={<ClientDetailPage />} />

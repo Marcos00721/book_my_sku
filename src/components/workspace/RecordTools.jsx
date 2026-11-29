@@ -45,6 +45,8 @@ export function ReferenceSelect({
   value,
   onChange,
   selectedLabel,
+  emptyLabel,
+  error,
   required = false,
   disabled = false,
   labelFor = (item) => item.label || item.name,
@@ -78,6 +80,7 @@ export function ReferenceSelect({
       <Field
         label={label}
         value={value || ''}
+        error={error}
         required={required}
         disabled={disabled || resource.loading || Boolean(resource.error)}
         onChange={(event) => onChange(event.target.value)}
@@ -87,7 +90,7 @@ export function ReferenceSelect({
             ? 'Loading choices…'
             : required
               ? 'Choose an option'
-              : 'Not set'}
+              : emptyLabel || 'Not set'}
         </option>
         {value &&
           !choices.some(

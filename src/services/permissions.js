@@ -13,6 +13,17 @@ const moduleActions = {
   diagnostics: ['view'],
 }
 
+// Staging's earlier contract names these creation grants `.create`. Keep the
+// compatibility boundary on explicit server grants; the app still uses `.add`.
+const creationGrantAliases = Object.freeze({
+  'clients.create': 'clients.add',
+  'contacts.create': 'contacts.add',
+  'suppliers.create': 'suppliers.add',
+  'products.create': 'products.add',
+  'inquiries.create': 'inquiries.add',
+  'projects.create': 'projects.add',
+})
+
 // Permission names and scopes come from the backend's four-action contract.
 export function isModulePermission(key) {
   if (typeof key !== 'string') return false
@@ -30,6 +41,7 @@ export function modulePermissionCatalog(items = []) {
 
 const routeModules = {
   leads: 'inquiries',
+  projects: 'projects',
   clients: 'clients',
   suppliers: 'suppliers',
   products: 'products',
@@ -40,6 +52,7 @@ const routeModules = {
 // substitutes for an enabled grant; the server returns owners' effective grants.
 export function createWorkspacePermissions(permissions, access) {
   const grants = new Set((permissions?.grants || [])
+    .map(({ key, scope }) => ({ key: Object.hasOwn(creationGrantAliases, key) ? creationGrantAliases[key] : key, scope }))
     .filter(({ key, scope }) => isModulePermission(key) && scope === (key.endsWith('.add') ? 'none' : 'all'))
     .map(({ key }) => key))
   const owner = permissions?.owner === true

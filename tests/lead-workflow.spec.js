@@ -28,7 +28,7 @@ async function setup(page, options = {}) {
     const reply = data => route.fulfill({ json: { data } })
     state.requests.push({ url, method })
     if (url.pathname === '/api/v1/organizations') return reply({ items: options.organizations || [{ id: org, name: 'Acme workspace', status: 'active' }], next: options.organizationNext || null })
-    if (url.pathname.endsWith('/permissions')) return reply({ owner: options.owner || false, grants: (options.grants || grants).map(key => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })) })
+    if (url.pathname.endsWith('/permissions')) return reply({ owner: options.owner || false, grants: (options.grants || grants).map(key => ({ key, scope: /\.(add|create)$/.test(key) ? 'none' : 'all' })) })
     if (url.pathname.endsWith('/access')) return reply({ writesAllowed: options.writesAllowed !== false, state: options.writesAllowed === false ? 'restricted' : 'normal' })
     if (method !== 'GET') {
       state.writes.push({ method, path: url.pathname, body: request.postDataJSON(), key: request.headers()['idempotency-key'] })
@@ -106,9 +106,9 @@ test('combined save sends only changed captures, explicit owner/client/contact, 
   await expect(page.getByRole('button', { name: 'Convert to project', exact: true })).toBeVisible()
 })
 
-for (const grant of ['inquiries.add']) {
+for (const grant of ['inquiries.add', 'inquiries.create']) {
 test(`${grant} exposes capture and sends formatted requirements with optional client selection`, async ({ page }) => {
-  const state = await setup(page, { grants: ['inquiries.view', grant, 'clients.view'] })
+  const state = await setup(page, { owner: grant === 'inquiries.create', grants: ['inquiries.view', grant, 'clients.view'] })
   await page.goto('/app/leads')
   await page.getByRole('button', { name: 'Add lead', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add lead' })

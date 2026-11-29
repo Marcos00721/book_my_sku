@@ -11,6 +11,7 @@ import { useAppForm } from '../forms/useAppForm'
 import { Action, Dialog, ErrorNotice, Field, Loading, SaveFooter } from '../workspace/Elements'
 import { LeadConflictReview } from './LeadConflictReview'
 import { RichText } from '../common/RichText'
+import { TextLink } from '../common/TextLink'
 
 export function LeadConversion({ path, lead, close, saved }) {
   const workspace = useWorkspace()
@@ -93,6 +94,7 @@ export function LinkedLeadProject({ lead, reference }) {
           <h3>{detail.data.name}</h3><p className="muted">{detail.data.reference}</p>
           <p>Requested in-hands date: {detail.data.requestedInHandsDate || 'Not provided'}</p>
           <RichText value={detail.data.brief || ''} />
+          <p><TextLink to={`/app/projects/${resolved}`}>Open project details</TextLink></p>
         </>}
       </Dialog>}
     </div>
