@@ -11,7 +11,7 @@ import { ConflictReview } from '../workspace/RecordTools'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
 import { RateSummary } from './RateSummary'
-import { toIsoInstant } from '../../schemas/pricingFormSchema'
+import { publicationFormSchema, toIsoInstant } from '../../schemas/pricingFormSchema'
 import { pricingPaths } from '../../services/pricingApi'
 import { Pager } from '../workspace/RecordTools'
 
@@ -31,6 +31,7 @@ export function PublicationDialog({
   const [version, setVersion] = useState('')
   const [intervalRevision, setIntervalRevision] = useState('0')
   const [consent, setConsent] = useState(false)
+  const [validationError, setValidationError] = useState(null)
   const [pages, setPages] = useState([])
   const published = useResource(
     replace && canBrowsePublished
@@ -41,6 +42,12 @@ export function PublicationDialog({
 
   async function publish(event) {
     event.preventDefault()
+    const parsed = publicationFormSchema.safeParse({ start, end, replace, version, intervalRevision, consent })
+    if (!parsed.success) {
+      setValidationError(new Error(parsed.error.issues[0].message))
+      return
+    }
+    setValidationError(null)
     if (
       await mutation.run('post', `${path}/pricing/schedules/${id}/publish`, {
         expectedRevision: draft.revision,
@@ -78,6 +85,7 @@ export function PublicationDialog({
           <form className="product-form" onSubmit={publish}>
             <div className="product-form-body">
               <RateSummary schedule={draft} cost />
+              <ErrorNotice error={validationError} />
               <fieldset disabled={mutation.pending || mutation.uncertain}>
                 <div className="product-form-fields">
                   <Field
@@ -249,6 +257,7 @@ export function PublicationDialog({
                 setVersion('')
                 setIntervalRevision('0')
                 setConsent(false)
+                setValidationError(null)
               }}
             />
           </form>

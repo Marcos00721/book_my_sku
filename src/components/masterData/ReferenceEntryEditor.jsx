@@ -3,9 +3,11 @@ import { useWatch } from 'react-hook-form'
 import { Info } from 'lucide-react'
 import { useMutation } from '../../hooks/useMutation'
 import { referenceEntrySchema } from '../../schemas/referenceEntrySchema'
+import { hasRichTextContent, toEditorHtml } from '../../utils/richText'
 import { loadReferenceEntries } from '../../services/referenceLists'
 import { AppFormProvider } from '../forms/AppFormProvider'
 import { FormTextField } from '../forms/FormTextField'
+import { FormTextEditor } from '../forms/FormTextEditor'
 import { useAppForm } from '../forms/useAppForm'
 import { ConflictReview } from '../workspace/RecordTools'
 import { Dialog, ErrorNotice, SaveFooter } from '../workspace/Elements'
@@ -19,7 +21,7 @@ export function ReferenceEntryEditor({ base, entry, category, close, saved }) {
   const form = useAppForm(referenceEntrySchema, {
     defaultValues: {
       label: entry.label || '',
-      description: entry.description || '',
+      description: toEditorHtml(entry.description || ''),
     },
   })
   const values = useWatch({ control: form.control })
@@ -62,7 +64,7 @@ export function ReferenceEntryEditor({ base, entry, category, close, saved }) {
       {
         ...(entry.id ? { expectedRevision: revision } : {}),
         label: values.label,
-        description: values.description || null,
+        description: hasRichTextContent(values.description) ? values.description : null,
         ...(!entry.id ? { sortOrder } : {}),
       },
     )
@@ -90,11 +92,14 @@ export function ReferenceEntryEditor({ base, entry, category, close, saved }) {
             autoComplete="off"
             hint="Use a clear name your team will recognize."
           />
-          <FormTextField
+          <FormTextEditor
             name="description"
             label="Description"
             maxLength={500}
-            hint="Optional · Up to 500 characters."
+            maxBytes={2000}
+            basicFormatting
+            readOnly={locked}
+            hint="Optional · Up to 500 characters, including formatting."
             placeholder={`Add context about this ${category.singular}…`}
           />
           {entry.source && (

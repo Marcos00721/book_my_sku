@@ -7,6 +7,10 @@ import {
 import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
 import { queryPath, readData } from '../../services/workspace'
+import { TextEditor } from '../../components/common/TextEditor'
+import { RichText } from '../../components/common/RichText'
+import { masterDescriptionSchema } from '../../schemas/richTextSchemas'
+import { hasRichTextContent, richTextToPlainText, toEditorHtml } from '../../utils/richText'
 import {
   ConflictReview,
   Pager,
@@ -220,7 +224,7 @@ export function MasterDataTemplates() {
     .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label))
   const filteredRows = rows.filter((entry) =>
     (statusFilter === 'all' || entry.status === statusFilter) &&
-    (!query || `${entry.label} ${entry.description || ''}`.toLocaleLowerCase().includes(query)),
+    (!query || `${entry.label} ${richTextToPlainText(entry.description || '')}`.toLocaleLowerCase().includes(query)),
   )
   const missingCategories = Object.keys(categories).filter(
     (key) =>
@@ -387,7 +391,7 @@ export function MasterDataTemplates() {
                       <td data-label="Name">
                         <strong>{entry.label}</strong>
                       </td>
-                      <td data-label="Description" className="master-template-entry-description">{entry.description || <span className="master-template-no-description">No description</span>}</td>
+                      <td data-label="Description" className="master-template-entry-description">{entry.description ? <RichText value={entry.description} /> : <span className="master-template-no-description">No description</span>}</td>
                       <td data-label="Order"><span className="master-template-order">{entry.sortOrder}</span></td>
                       <td data-label="Status">
                         <Status value={entry.status} />
@@ -584,8 +588,8 @@ function TemplateComparison({ preview }) {
                     <small>{categories[row.category] || row.category}</small>
                   </th>
                   <td>{fieldLabels[row.field] || row.field}</td>
-                  <td>{valueText(row.before)}</td>
-                  <td>{valueText(row.after)}</td>
+                  <td>{row.field === 'description' && row.before ? <RichText value={row.before} /> : valueText(row.before)}</td>
+                  <td>{row.field === 'description' && row.after ? <RichText value={row.after} /> : valueText(row.after)}</td>
                 </tr>
               ))}
             </tbody>
@@ -602,7 +606,7 @@ function TemplateComparison({ preview }) {
               {preview.archived.map((entry) => (
                 <li key={`${entry.category}:${entry.key}`}>
                   <strong>{entry.label}</strong> · {categories[entry.category] || entry.category}{' '}
-                  · {entry.description || 'No description'} · Order {entry.sortOrder}
+                  · {entry.description ? <RichText value={entry.description} /> : 'No description'} · Order {entry.sortOrder}
                 </li>
               ))}
             </ul>
@@ -618,7 +622,7 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
   const editing = Boolean(entry.key)
   const [category, setCategory] = useState(entry.category)
   const [label, setLabel] = useState(entry.label || '')
-  const [description, setDescription] = useState(entry.description || '')
+  const [description, setDescription] = useState(toEditorHtml(entry.description || ''))
   const [sortOrder, setSortOrder] = useState(entry.sortOrder ?? 0)
   const [status, setStatus] = useState(entry.status || 'active')
   const [error, setError] = useState(null)
@@ -629,6 +633,11 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
     event.preventDefault()
     setError(null)
     const name = label.normalize('NFC').trim()
+    const parsedDescription = masterDescriptionSchema.safeParse(description)
+    if (!parsedDescription.success) {
+      setError(new Error(parsedDescription.error.issues[0].message))
+      return
+    }
     if (!name) {
       setError(new Error('Enter a name for this entry.'))
       return
@@ -652,7 +661,7 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
       category,
       key: entry.key || createEntryKey(name, category, baseline.entries),
       label: name,
-      description: description.trim() || null,
+      description: hasRichTextContent(parsedDescription.data) ? parsedDescription.data : null,
       sortOrder: Number(sortOrder),
       status,
     }
@@ -718,9 +727,12 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
             value={label}
             onChange={(event) => setLabel(event.target.value)}
           />
-          <Field
+          <TextEditor
             label="Description (optional)"
             maxLength={500}
+            maxBytes={2000}
+            basicFormatting
+            disabled={locked}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
@@ -766,7 +778,7 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
           onClear={() => {
             setCategory(entry.category)
             setLabel(entry.label || '')
-            setDescription(entry.description || '')
+            setDescription(toEditorHtml(entry.description || ''))
             setSortOrder(entry.sortOrder ?? 0)
             setStatus(entry.status || 'active')
             setError(null)

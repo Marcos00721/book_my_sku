@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useResource } from '../../hooks/useResource'
 import { queryPath } from '../../services/workspace'
+import { RichText } from '../common/RichText'
 import { Action, Empty, ErrorNotice, Field, ListSkeleton, Loading } from './Elements'
 
 const valueText = (value) =>
@@ -219,9 +220,9 @@ export function ConflictReview({
                 <tbody>
                   {Object.entries(values).map(([key, value]) => (
                     <tr key={key}>
-                      <th>{key}</th>
-                      <td>{valueText(project(current.data)[key])}</td>
-                      <td>{valueText(value)}</td>
+                      <th>{key === 'notesHtml' ? 'Notes' : key}</th>
+                      <td>{['notesHtml', 'description'].includes(key) && project(current.data)[key] ? <RichText value={project(current.data)[key]} /> : valueText(project(current.data)[key])}</td>
+                      <td>{['notesHtml', 'description'].includes(key) && value ? <RichText value={value} /> : valueText(value)}</td>
                     </tr>
                   ))}
                 </tbody>

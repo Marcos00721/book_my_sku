@@ -3,6 +3,26 @@ export function stripPhoneFormatting(value) {
   return String(value ?? '').replace(/\D/g, '');
 }
 
+/** Validate before removing formatting so letters or extra digits cannot become valid. */
+export function isValidPhoneNumber(value) {
+  const raw = String(value ?? '').trim()
+  if (!/^\+?[\d () .-]+$/.test(raw)) return false
+  const digits = stripPhoneFormatting(raw)
+  return (/^\d{10}$/.test(digits) && !raw.startsWith('+')) || /^1\d{10}$/.test(digits)
+}
+
+export function toE164USPhoneNumber(value) {
+  const digits = stripPhoneFormatting(value)
+  return `+${digits.length === 11 ? digits : `1${digits}`}`
+}
+
+export function isValidInternationalPhone(value) {
+  const raw = String(value ?? '').trim()
+  if (!/^\+?[\d () .-]+$/.test(raw)) return false
+  const digits = stripPhoneFormatting(raw)
+  return /^\d{7,15}$/.test(digits) && (!raw.startsWith('+') || /^[1-9]/.test(digits))
+}
+
 /**
  * Format partial input and pasted values as 123-456-7890 while typing.
  * Strips a leading US country code (+1 / 1) when present.
@@ -10,13 +30,14 @@ export function stripPhoneFormatting(value) {
 export function formatNumber(value) {
   const raw = String(value ?? '');
   const rawDigits = stripPhoneFormatting(raw);
+  // Keep invalid pasted values visible so validation can explain the problem.
+  if (raw && (!/^\+?[\d () .-]*$/.test(raw.trim()) ||
+    (raw.trimStart().startsWith('+') && !raw.trimStart().startsWith('+1')) ||
+    rawDigits.length > (rawDigits.startsWith('1') ? 11 : 10))) return raw;
   const includesCountryCode =
     raw.trimStart().startsWith('+1') ||
     (rawDigits.length === 11 && rawDigits.startsWith('1'));
-  const digits = (includesCountryCode ? rawDigits.slice(1) : rawDigits).slice(
-    0,
-    10,
-  );
+  const digits = includesCountryCode ? rawDigits.slice(1) : rawDigits;
 
   if (digits.length <= 3) return digits;
   if (digits.length <= 6) return `${digits.slice(0, 3)}-${digits.slice(3)}`;

@@ -19,6 +19,9 @@ export function validateFile({
   maxSizeMB,
   existing = [],
 }: ValidateFileOptions): ValidateFileResult {
+  if (file.size === 0) {
+    return { ok: false, error: `\`${file.name}\` is empty. Choose a file with content.` }
+  }
   if (!isAcceptedType(file, placeholder)) {
     const allowed = acceptLabels(placeholder)
     return {

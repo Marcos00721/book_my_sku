@@ -170,6 +170,43 @@ for (const editing of [false, true]) {
   })
 }
 
+test('contact search waits 500ms after typing and cancels pending searches on clear or tab change', async ({ page }) => {
+  await page.clock.install({ time: new Date() })
+  const { queries } = await setup(page)
+  const panel = page.getByRole('tabpanel', { name: 'Contacts' })
+  await panel.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(panel.getByText('Robin Patel', { exact: true }).last()).toBeVisible()
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const before = queries.length
+  const search = panel.getByRole('searchbox', { name: 'Search contacts' })
+
+  await search.fill('Al')
+  await page.clock.runFor(400)
+  expect(queries).toHaveLength(before)
+  await search.fill('Alex')
+  await page.clock.runFor(499)
+  expect(queries).toHaveLength(before)
+  await page.clock.runFor(1)
+  await expect(panel.getByRole('button', { name: 'Edit Alex Smith' })).toBeVisible()
+  expect(queries).toHaveLength(before + 1)
+  expect(queries.at(-1)).toMatchObject({ search: 'Alex', state: 'active' })
+  expect(queries.at(-1).after).toBeUndefined()
+
+  await search.fill('Jordan')
+  await page.clock.runFor(200)
+  await panel.getByRole('button', { name: 'Clear search' }).click()
+  await expect(search).toHaveValue('')
+  await expect(panel.getByText('Jordan Lee', { exact: true })).toBeVisible()
+  await page.clock.runFor(1000)
+  expect(queries).toHaveLength(before + 2)
+  expect(queries.at(-1).search).toBeUndefined()
+
+  await search.fill('Robin')
+  await page.getByRole('tab', { name: 'Overview', exact: true }).click()
+  await page.clock.runFor(1000)
+  expect(queries).toHaveLength(before + 2)
+})
+
 test('contact search and filters reset cursors; archive and restore use the saved revision', async ({ page }) => {
   const { queries, writes } = await setup(page)
   const panel = page.getByRole('tabpanel', { name: 'Contacts' })
@@ -177,7 +214,6 @@ test('contact search and filters reset cursors; archive and restore use the save
   await expect(panel.getByText('Robin Patel', { exact: true }).last()).toBeVisible()
   expect(queries.at(-1).after).toBe('second-page')
   await panel.getByRole('searchbox', { name: 'Search contacts' }).fill('Alex')
-  await panel.getByRole('button', { name: 'Search contacts', exact: true }).click()
   await expect(panel.getByRole('button', { name: 'Archive Alex Smith' })).toBeVisible()
   expect(queries.at(-1)).toMatchObject({ search: 'Alex', state: 'active' })
   expect(queries.at(-1).after).toBeUndefined()

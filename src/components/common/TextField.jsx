@@ -1,7 +1,8 @@
-import { forwardRef } from 'react'
+import { forwardRef, useCallback, useEffect, useRef, useState } from 'react'
 import { theme } from '@/crm-theme'
 import { FieldFrame } from './FieldFrame'
 import { Tooltip } from './Tooltip'
+import { inputValidationMessage } from '../../utils/inputValidation'
 
 /**
  * App-wide text input. Same size/chrome as SelectField.
@@ -22,10 +23,33 @@ export const TextField = forwardRef(function TextField(
     controlClassName = '',
     disabled,
     title,
+    onChange,
+    onInvalid,
     ...props
   },
   ref,
 ) {
+  const inputRef = useRef(null)
+  const [nativeError, setNativeError] = useState(null)
+  const attachInput = useCallback((node) => {
+    inputRef.current = node
+    if (typeof ref === 'function') return ref(node)
+    if (ref) ref.current = node
+  }, [ref])
+  // Recheck controlled values and form resets, including pasted or autofilled values.
+  useEffect(() => {
+    const input = inputRef.current
+    if (input && !input.form?.noValidate) input.setCustomValidity(inputValidationMessage(input))
+  })
+  useEffect(() => {
+    const form = inputRef.current?.form
+    const clearError = () => setNativeError(null)
+    form?.addEventListener('reset', clearError)
+    return () => form?.removeEventListener('reset', clearError)
+  }, [])
+  const visibleNativeError = nativeError &&
+    (props.value === undefined || String(props.value) === nativeError.value)
+    ? nativeError.message : ''
   const hasLeading = Boolean(icon || prefix)
   const hasBothLeading = Boolean(icon && prefix)
 
@@ -35,7 +59,7 @@ export const TextField = forwardRef(function TextField(
       label={label}
       required={required}
       hint={hint}
-      error={error}
+      error={error || visibleNativeError}
       className={className}
     >
       {({ id: fieldId, describedBy, invalid }) => (
@@ -60,7 +84,21 @@ export const TextField = forwardRef(function TextField(
           <Tooltip content={title}>
             <input
               {...props}
-              ref={ref}
+              ref={attachInput}
+              onChange={(event) => {
+                const input = event.currentTarget
+                if (!input.form?.noValidate) {
+                  const message = inputValidationMessage(input)
+                  input.setCustomValidity(message)
+                  if (nativeError) setNativeError({ value: input.value, message })
+                }
+                onChange?.(event)
+              }}
+              onInvalid={(event) => {
+                const input = event.currentTarget
+                if (!input.form?.noValidate) setNativeError({ value: input.value, message: input.validationMessage })
+                onInvalid?.(event)
+              }}
               id={fieldId}
               required={required}
               disabled={disabled}

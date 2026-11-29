@@ -10,6 +10,7 @@ import {
   nextPricingKey,
   normalizePricingRules,
   pricingRulesSchema,
+  pricingSalesSchema,
 } from '../../schemas/pricingFormSchema'
 
 const wheel = (event) => event.currentTarget.blur()
@@ -84,7 +85,14 @@ export function ScheduleEditor({
         ...(schedule ? { expectedRevision: revision } : {}),
         rules: normalizePricingRules(parsed.data),
       }
-    } else payload = { expectedRevision: revision, sales }
+    } else {
+      const parsed = pricingSalesSchema.safeParse(sales)
+      if (!parsed.success) {
+        setErrors([...new Set(parsed.error.issues.map(issue => issue.message))])
+        return
+      }
+      payload = { expectedRevision: revision, sales: parsed.data }
+    }
     setErrors([])
     const target = `${path}/pricing/schedules${schedule ? `/${schedule.id}${cost ? '' : '/sales'}` : ''}`
     if (await mutation.run(schedule ? 'patch' : 'post', target, payload))

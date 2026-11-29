@@ -1,0 +1,45 @@
+.list-view-switch {
+  display: inline-flex;
+  align-self: end;
+  flex-shrink: 0;
+  gap: .25rem;
+  padding: .25rem;
+  border: 1px solid rgb(var(--color-border-subtle));
+  border-radius: var(--radius-control);
+}
+.list-view-switch button[aria-pressed="true"] {
+  background: rgb(var(--color-primary-soft));
+  color: rgb(var(--color-primary-ink));
+}
+.directory-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 1rem;
+}
+.client-contact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid rgb(var(--color-border-subtle));
+  border-radius: var(--radius-control);
+  background: rgb(var(--color-surface));
+}
+.client-contact-card header { display: flex; align-items: start; justify-content: space-between; gap: .75rem; }
+.client-contact-card header > div { min-width: 0; overflow-wrap: anywhere; }
+.client-contact-card h3 { margin: 0; font-size: 1rem; }
+.client-contact-card small { display: block; color: rgb(var(--color-text-muted)); }
+.client-contact-card .client-contact-actions { margin-top: auto; justify-content: end; }
+.client-contact-card .client-contact-channels { overflow-wrap: anywhere; }
+.directory-table-scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.directory-table { min-width: 720px; }
+.directory-table td { vertical-align: top; overflow-wrap: anywhere; white-space: normal; }
+.directory-table td small { display: block; }
+.directory-table .actions { flex-wrap: wrap; }
+.directory-table .client-address-card-actions { margin: 0; padding: 0; border: 0; }
+.directory-table .client-address-badges { margin-top: .5rem; }
+.directory-table .supplier-address-readiness { margin-top: .5rem; }
+@media (max-width: 640px) {
+  .list-view-switch button > span { display: none; }
+}

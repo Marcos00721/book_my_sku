@@ -12,10 +12,10 @@ import { ConflictReview } from '../workspace/RecordTools'
 import { Dialog, SaveFooter } from '../workspace/Elements'
 import { ClientFormFields } from './ClientFormFields'
 
-const FIELD_NAMES = ['name', 'website', 'accountLabel', 'industryId', 'notes']
+const FIELD_NAMES = ['name', 'website', 'accountLabel', 'industryId', 'notesHtml']
 
 function ClientConflictReview({ error, path, onReview }) {
-  const [name, website, accountLabel, industryId, notes] = useWatch({
+  const [name, website, accountLabel, industryId, notesHtml] = useWatch({
     name: FIELD_NAMES,
   })
   return (
@@ -27,7 +27,7 @@ function ClientConflictReview({ error, path, onReview }) {
         website: website || '',
         accountLabel: accountLabel || '',
         industryId: industryId || '',
-        notes: notes || '',
+        notesHtml: notesHtml || '',
       }}
       onReview={onReview}
     />

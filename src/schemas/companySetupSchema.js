@@ -1,40 +1,17 @@
 import { z } from 'zod'
+import { countryFieldSchema, stateFieldSchema, textField, validateAddressFields } from './fieldSchemas'
 
 /** Company details form (setup). Add/remove fields here. */
 export const companySetupFormSchema = z.object({
-  industry: z
-    .string()
-    .trim()
-    .min(1, 'Industry is required')
-    .max(100, 'Industry must be 100 characters or less'),
-  line1: z
-    .string()
-    .trim()
-    .min(1, 'Address line 1 is required')
-    .max(160, 'Address line 1 must be 160 characters or less'),
-  line2: z
-    .string()
-    .trim()
-    .max(160, 'Address line 2 must be 160 characters or less')
-    .default(''),
-  city: z
-    .string()
-    .trim()
-    .min(1, 'City is required')
-    .max(100, 'City must be 100 characters or less'),
-  postalCode: z
-    .string()
-    .trim()
-    .min(1, 'Postal code is required')
-    .max(24, 'Postal code must be 24 characters or less'),
-  country: z
-    .string()
-    .trim()
-    .min(1, 'Country is required')
-    .max(2),
-  stateCode: z.string().trim().max(20).default(''),
-  region: z.string().trim().default(''),
-})
+  industry: textField(100, 'Industry is required'),
+  line1: textField(160, 'Address line 1 is required'),
+  line2: textField(160).default(''),
+  city: textField(100, 'City is required'),
+  postalCode: textField(24, 'Postal code is required'),
+  country: countryFieldSchema,
+  stateCode: stateFieldSchema,
+  region: textField(100).default(''),
+}).superRefine(validateAddressFields)
 
 export function companySetupDefaults(setup = {}) {
   const address = setup.address || {}

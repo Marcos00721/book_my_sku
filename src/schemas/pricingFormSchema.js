@@ -118,7 +118,40 @@ export const pricingRulesSchema = z
       }
       variantIds.add(variant.id)
     }
+    if (new Set(rules.poolEligible).size !== rules.poolEligible.length ||
+      rules.poolEligible.some(id => !variantIds.has(id))) {
+      context.addIssue({ code: 'custom', path: ['poolEligible'], message: 'Choose each pooled variant once from the pricing variants.' })
+    }
   })
+
+export const pricingSalesSchema = z.array(z.object({
+  id: z.string().trim().min(1, 'Choose a variant.'),
+  sale: optionalRate.nullable().transform(value => value || null),
+})).min(1, 'Add at least one pricing variant.').max(100, 'At most 100 variants.')
+  .refine(rows => new Set(rows.map(row => row.id)).size === rows.length, 'Each variant can appear once.')
+
+export const publicationFormSchema = z.object({
+  start: z.string(),
+  end: z.string(),
+  replace: z.boolean(),
+  version: z.string(),
+  intervalRevision: z.string(),
+  consent: z.literal(true, { error: 'Review the schedule before publishing.' }),
+}).superRefine((values, context) => {
+  const add = (field, message) => context.addIssue({ code: 'custom', path: [field], message })
+  for (const field of ['start', 'end']) {
+    if (values[field] && !Number.isFinite(Date.parse(values[field]))) add(field, 'Enter a valid date and time.')
+  }
+  if (values.end && Date.parse(values.end) <= (values.start ? Date.parse(values.start) : Date.now())) {
+    add('end', 'The end must be after the start.')
+  }
+  if (values.replace) {
+    if (!/^[a-f\d]{24}$/i.test(values.version)) add('version', 'Choose the published interval to replace.')
+    if (!/^\d+$/.test(values.intervalRevision) || !Number.isSafeInteger(Number(values.intervalRevision))) {
+      add('intervalRevision', 'Enter a whole revision number of zero or more.')
+    }
+  }
+})
 
 export const PRICE_RATE_PATTERN = '(0|[1-9][0-9]{0,8})(\\.[0-9]{1,6})?'
 export const PRICE_KEY_PATTERN = '[a-zA-Z0-9_-]{1,64}'

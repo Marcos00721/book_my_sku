@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom'
 import { GripVertical } from 'lucide-react'
+import { RichText } from '../common/RichText'
 
 export function ReferenceDragPreview({ drag, items }) {
   if (!drag) return null
@@ -23,7 +24,7 @@ export function ReferenceDragPreview({ drag, items }) {
           <strong>{drag.entry.label}</strong>
         </div>
       </div>
-      {drag.entry.description && <p className="reference-drag-preview-description">{drag.entry.description}</p>}
+      {drag.entry.description && <RichText className="reference-drag-preview-description" value={drag.entry.description} />}
       <p className="reference-drag-preview-destination">
         {target && target.id !== drag.from
           ? `Drop ${fromIndex < toIndex ? 'after' : 'before'} ${target.label}`

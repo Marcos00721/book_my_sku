@@ -8,6 +8,8 @@ import { AddressEditor } from '../../components/clients/AddressEditor'
 import { SelectField } from '../../components/common/SelectField'
 import { CursorPager } from '../../components/workspace/CursorPager'
 import { Action, Dialog, Empty, ErrorNotice, ListSkeleton, SaveFooter, Status } from '../../components/workspace/Elements'
+import { ListViewSwitch } from '../../components/common/ListViewSwitch'
+import { useListView } from '../../hooks/useListView'
 
 const FIELD_LABELS = {
   label: 'label', companyName: 'company name', line1: 'street address',
@@ -15,7 +17,7 @@ const FIELD_LABELS = {
 }
 const usageLabel = usage => usage === 'both' ? 'Billing & shipping' : usage === 'shipping' ? 'Shipping' : 'Billing'
 
-function AddressCard({ address, client, countries, editable, edit, copy, setDefault }) {
+function AddressCard({ address, client, countries, editable, edit, copy, setDefault, view }) {
   const postal = address.address || {}
   const billing = client.defaultBillingAddressId === address.id
   const shipping = client.defaultShippingAddressId === address.id
@@ -28,12 +30,7 @@ function AddressCard({ address, client, countries, editable, edit, copy, setDefa
   })
   const incomplete = address.readiness?.complete === false
 
-  return <article className="client-address-card" aria-label={address.label || 'Address'}>
-    <header className="client-address-card-heading">
-      <MapPin size={18} aria-hidden="true" />
-      <div><h3>{address.label || 'Untitled address'}</h3><small className="muted">{usageLabel(address.usage)}</small></div>
-      <Status value={address.active ? 'active' : 'inactive'} />
-    </header>
+  const postalDetails = <>
     <address className="client-address-postal">
       {address.companyName && <strong>{address.companyName}</strong>}
       {postal.line1 && <span>{postal.line1}</span>}
@@ -43,11 +40,12 @@ function AddressCard({ address, client, countries, editable, edit, copy, setDefa
       {!postal.line1 && !location && !country && <span className="muted">No postal details yet</span>}
     </address>
     {incomplete && <p className="client-address-readiness">{missing.length ? `Missing: ${missing.join(', ')}` : 'Incomplete address'}</p>}
-    {(billing || shipping) && <div className="client-address-badges">
+  </>
+  const badges = (billing || shipping) && <div className="client-address-badges">
       {billing && <Status value="billing default" />}
       {shipping && <Status value="shipping default" />}
-    </div>}
-    {editable && <footer className="client-address-card-actions">
+    </div>
+  const actions = editable && <div className="client-address-card-actions">
       <Action variant="icon-button" aria-label={`Edit ${address.label || 'address'}`} title="Edit address" onClick={edit}><Pencil size={16} aria-hidden="true" /></Action>
       {address.active && <>
         <Action variant="icon-button" aria-label={`Copy ${address.label || 'address'}`} title="Copy address" onClick={copy}><Copy size={16} aria-hidden="true" /></Action>
@@ -55,7 +53,22 @@ function AddressCard({ address, client, countries, editable, edit, copy, setDefa
           {address.usage === 'both' ? 'Use for both' : `Use for ${address.usage}`}
         </Action>}
       </>}
-    </footer>}
+    </div>
+
+  if (view === 'table') return <tr>
+    <td><strong>{address.label || 'Untitled address'}</strong><small className="muted">{usageLabel(address.usage)}</small></td>
+    <td>{postalDetails}</td>
+    <td><Status value={address.active ? 'active' : 'inactive'} />{badges}</td>
+    <td>{actions}</td>
+  </tr>
+
+  return <article className="client-address-card" aria-label={address.label || 'Address'}>
+    <header className="client-address-card-heading">
+      <MapPin size={18} aria-hidden="true" />
+      <div><h3>{address.label || 'Untitled address'}</h3><small className="muted">{usageLabel(address.usage)}</small></div>
+      <Status value={address.active ? 'active' : 'inactive'} />
+    </header>
+    {postalDetails}{badges}{actions}
   </article>
 }
 
@@ -65,6 +78,7 @@ export function ClientAddresses({ path, client, reloadClient }) {
   const [history, setHistory] = useState([])
   const [editing, setEditing] = useState(null)
   const [command, setCommand] = useState(null)
+  const [view, setView] = useListView('client-addresses-view', 'cards')
   const resource = useResource(queryPath(`${path}/addresses`, { state, after: history.at(-1), limit: 25 }))
   const countries = useResource('/reference/countries')
   const items = resource.data?.items || []
@@ -104,6 +118,16 @@ export function ClientAddresses({ path, client, reloadClient }) {
     })
   }
 
+  const records = items.map(address => <AddressCard key={address.id} address={address} client={client} countries={countries.data?.countries || []} editable={editable} view={view}
+    edit={() => setEditing(address)}
+    copy={() => setCommand({
+      title: 'Copy address', description: 'Create a separate address. Future edits will not affect the original.',
+      method: 'post', path: `${path}/addresses/${address.id}/copy`,
+      payload: { expectedSourceRevision: address.revision }, label: 'Copy',
+    })}
+    setDefault={() => defaults(address)}
+  />)
+
   return <div className="client-addresses">
     <div className="client-addresses-heading">
       <h2>Addresses</h2>
@@ -118,6 +142,7 @@ export function ClientAddresses({ path, client, reloadClient }) {
         <option value="inactive">Inactive</option>
         <option value="all">All addresses</option>
       </SelectField>
+      <ListViewSwitch view={view} onChange={setView} label="Address view" />
       {editable && hasDefaults && <div className="client-address-defaults">
         <span className="muted">Defaults</span>
         {['billing', 'shipping'].map(purpose => client[purpose === 'billing' ? 'defaultBillingAddressId' : 'defaultShippingAddressId'] && <Action key={purpose} variant="text-button" aria-label={`Clear ${purpose} default`} title={`Clear ${purpose} default`} onClick={() => clearDefault(purpose)}>
@@ -130,17 +155,15 @@ export function ClientAddresses({ path, client, reloadClient }) {
       }}><RefreshCw size={17} aria-hidden="true" /></Action>
     </div>
     <ErrorNotice error={resource.error} retry={resource.reload} />
-    {resource.loading ? <ListSkeleton label="Loading addresses…" variant="cards" rows={4} /> : items.length ? <div className="client-address-grid">
-      {items.map(address => <AddressCard key={address.id} address={address} client={client} countries={countries.data?.countries || []} editable={editable}
-        edit={() => setEditing(address)}
-        copy={() => setCommand({
-          title: 'Copy address', description: 'Create a separate address. Future edits will not affect the original.',
-          method: 'post', path: `${path}/addresses/${address.id}/copy`,
-          payload: { expectedSourceRevision: address.revision }, label: 'Copy',
-        })}
-        setDefault={() => defaults(address)}
-      />)}
-    </div> : !resource.error && <Empty title={history.length ? 'No addresses on this page' : state === 'active' ? 'No addresses yet' : 'No matching addresses'}>
+    {resource.loading ? <ListSkeleton label="Loading addresses…" variant={view === 'cards' ? 'cards' : 'table'} columns={['Address', 'Postal details', 'Status & defaults', 'Actions']} rows={4} /> : items.length ? view === 'cards' ? <div className="client-address-grid">{records}</div> : (
+      <div className="table-scroll directory-table-scroll" role="region" aria-label="Addresses table" tabIndex={0}>
+        <table className="data-table directory-table">
+          <caption className="sr-only">Client addresses</caption>
+          <thead><tr><th scope="col">Address</th><th scope="col">Postal details</th><th scope="col">Status &amp; defaults</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{records}</tbody>
+        </table>
+      </div>
+    ) : !resource.error && <Empty title={history.length ? 'No addresses on this page' : state === 'active' ? 'No addresses yet' : 'No matching addresses'}>
       {state === 'active' ? 'Add a billing or shipping address.' : 'Try a different status.'}
     </Empty>}
     {resource.data && (items.length > 0 || history.length > 0) && <CursorPager count={items.length} label={items.length === 1 ? 'address' : 'addresses'} pages={history} setPages={setHistory} next={resource.data.next} />}

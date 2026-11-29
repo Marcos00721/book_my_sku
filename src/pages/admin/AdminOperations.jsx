@@ -4,8 +4,9 @@ import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
 import { queryPath } from '../../services/workspace'
 import { dateLabel, money } from '../../utils/format'
-import { formatNumber, stripPhoneFormatting } from '../../utils/phone'
+import { formatNumber, toE164USPhoneNumber } from '../../utils/phone'
 import { Action, Dialog, Empty, ErrorNotice, Field, ListSkeleton, Loading, SaveFooter, Status } from '../../components/workspace/Elements'
+import { validateAssistedForm } from '../../schemas/adminFormSchemas'
 
 const isoSecond = (value) => new Date(value).toISOString().replace(/\.\d{3}Z$/, 'Z')
 
@@ -55,15 +56,22 @@ function AssistedCreate({ close, saved }) {
   const [scope, setScope] = useState('organization')
   const initialForm = { firstName:'', lastName:'', email:'', companyName:'', contactNumber:'', companyWebsite:'', organizationId:'', role:'member', termsKind:'deferred', startsAt:'', unitAmountMinor:'4900', currency:'usd', expiresAt:'', reason:'', requestReference:'', verifiedChannel:'verified_email' }
   const [form, setForm] = useState(initialForm)
+  const [validationError, setValidationError] = useState(null)
   const mutation = useMutation()
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }))
   async function submit(event) {
     event.preventDefault()
+    const parsed = validateAssistedForm(form, { scope })
+    if (!parsed.success) {
+      setValidationError(new Error(parsed.error.issues.map(issue => issue.message).join(' ')))
+      return
+    }
+    setValidationError(null)
     const evidence = { reason: form.reason.trim(), requestReference: form.requestReference.trim(), verifiedChannel: form.verifiedChannel }
     const expiresAt = isoSecond(form.expiresAt)
     const body = scope === 'organization' ? {
       scope,
-      profile: { firstName: form.firstName.trim(), lastName: form.lastName.trim(), email: form.email.trim().toLowerCase(), companyName: form.companyName.trim(), contactNumber: form.contactNumber.trim() ? `+1${stripPhoneFormatting(form.contactNumber)}` : '', companyWebsite: form.companyWebsite.trim() },
+      profile: { firstName: form.firstName.trim(), lastName: form.lastName.trim(), email: form.email.trim().toLowerCase(), companyName: form.companyName.trim(), contactNumber: toE164USPhoneNumber(form.contactNumber), companyWebsite: parsed.data.companyWebsite },
       terms: form.termsKind === 'complimentary' ? { kind:'complimentary' } : { kind:'deferred', billingStartsAt: isoSecond(form.startsAt), displayTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone, unitAmountMinor: Number(form.unitAmountMinor), currency: form.currency.toLowerCase(), interval:'month', unit:'seat', offerRevision:1 },
       expiresAt, ...evidence,
     } : { scope, organizationId: form.organizationId.trim(), email: form.email.trim().toLowerCase(), role: form.role, expiresAt, ...evidence }
@@ -72,6 +80,7 @@ function AssistedCreate({ close, saved }) {
   return (
     <Dialog title="Create an assisted offer" close={close} locked={mutation.pending || mutation.uncertain}>
       <form onSubmit={submit}>
+        <ErrorNotice error={validationError} />
         <fieldset disabled={mutation.pending || mutation.uncertain}>
           <Field label="Offer type" value={scope} onChange={event => setScope(event.target.value)}><option value="organization">New workspace</option><option value="seat">Team seat request</option></Field>
           <section className="admin-form-section" aria-labelledby="assisted-recipient-title">
@@ -83,7 +92,7 @@ function AssistedCreate({ close, saved }) {
                   ['companyName', 'Company name'], ['contactNumber', 'Phone'], ['companyWebsite', 'Website (optional)'],
                 ].map(([key, label]) => (
                   <Field key={key} label={label} type={key === 'email' ? 'email' : key === 'contactNumber' ? 'tel' : 'text'}
-                    inputMode={key === 'contactNumber' ? 'tel' : undefined} maxLength={key === 'contactNumber' ? 12 : undefined}
+                    inputMode={key === 'contactNumber' ? 'tel' : undefined} maxLength={{ contactNumber: 40, firstName: 80, lastName: 80, email: 254, companyName: 160, companyWebsite: 500 }[key]}
                     placeholder={key === 'contactNumber' ? '123-456-7890' : undefined} required={!['companyWebsite', 'lastName'].includes(key)}
                     value={form[key]} onChange={event => set(key, key === 'contactNumber' ? formatNumber(event.target.value) : event.target.value)} />
                 ))}
@@ -103,7 +112,7 @@ function AssistedCreate({ close, saved }) {
                 <Field label="Billing agreement" value={form.termsKind} onChange={event => set('termsKind', event.target.value)}><option value="deferred">Future monthly billing</option><option value="complimentary">Complimentary</option></Field>
                 {form.termsKind === 'deferred' && <>
                   <Field label="Billing starts at" type="datetime-local" required value={form.startsAt} onChange={event => set('startsAt', event.target.value)} />
-                  <Field label="Monthly price per seat (USD cents)" type="number" min="1" required value={form.unitAmountMinor} onChange={event => set('unitAmountMinor', event.target.value)} />
+                  <Field label="Monthly price per seat (USD cents)" type="number" min="1" max="100000000" step="1" required value={form.unitAmountMinor} onChange={event => set('unitAmountMinor', event.target.value)} />
                 </>}
               </>}
               <Field label="Offer expires at" type="datetime-local" required value={form.expiresAt} onChange={event => set('expiresAt', event.target.value)} />
@@ -119,6 +128,7 @@ function AssistedCreate({ close, saved }) {
         <SaveFooter mutation={mutation} close={close} label="Create reviewed offer" onClear={() => {
           setScope('organization')
           setForm({ ...initialForm })
+          setValidationError(null)
         }} />
       </form>
     </Dialog>
@@ -167,6 +177,7 @@ function AssistedChange({ id, grant, command, close, saved }) {
   const [startsAt, setStartsAt] = useState('')
   const [amount, setAmount] = useState(grant.terms?.unitAmountMinor || 4900)
   const [kind, setKind] = useState(grant.terms?.kind || 'deferred')
+  const [validationError, setValidationError] = useState(null)
   const mutation = useMutation()
   const title = command === 'edit' ? 'Revise future offer' : command === 'resend' ? 'Resend invitation' : 'Revoke invitation'
   function clear() {
@@ -176,13 +187,20 @@ function AssistedChange({ id, grant, command, close, saved }) {
     setStartsAt('')
     setAmount(grant.terms?.unitAmountMinor || 4900)
     setKind(grant.terms?.kind || 'deferred')
+    setValidationError(null)
   }
   async function submit(event) {
     event.preventDefault()
+    const parsed = validateAssistedForm({ reason, requestReference, verifiedChannel, termsKind: kind, startsAt, unitAmountMinor: amount }, { edit: command === 'edit' })
+    if (!parsed.success) {
+      setValidationError(new Error(parsed.error.issues.map(issue => issue.message).join(' ')))
+      return
+    }
+    setValidationError(null)
     const evidence = { expectedRevision: grant.revision, reason: reason.trim(), requestReference: requestReference.trim(), verifiedChannel }
     const terms = command !== 'edit' ? null : kind === 'complimentary' ? { kind } : { kind, billingStartsAt: isoSecond(startsAt), displayTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone, unitAmountMinor: Number(amount), currency: 'usd', interval: 'month', unit: 'seat', offerRevision: (grant.terms?.offerRevision || 0) + 1 }
     const body = command === 'edit' ? { ...evidence, terms } : evidence
     if (await mutation.run('post', `/admin/assisted/${id}/${command}`, body)) saved()
   }
-  return <Dialog title={title} close={close} locked={mutation.pending || mutation.uncertain}><form onSubmit={submit}><fieldset disabled={mutation.pending || mutation.uncertain}>{command === 'edit' && <><Field label="Agreement type" value={kind} onChange={(event) => setKind(event.target.value)}><option value="deferred">Future monthly billing</option><option value="complimentary">Complimentary</option></Field>{kind === 'deferred' && <div className="form-grid"><Field label="Billing starts at" type="datetime-local" required value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /><Field label="Monthly price per seat (USD cents)" type="number" min="1" required value={amount} onChange={(event) => setAmount(event.target.value)} /></div>}</>}<Field label="Verified channel" value={verifiedChannel} onChange={(event) => setVerifiedChannel(event.target.value)}><option value="verified_email">Verified email</option><option value="verified_call">Verified call</option><option value="signed_request">Signed request</option></Field><Field label="Request or support case reference" required maxLength={160} value={requestReference} onChange={(event) => setRequestReference(event.target.value)} /><Field label="Reason" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></fieldset><SaveFooter mutation={mutation} close={close} onClear={clear} label={command === 'edit' ? 'Save revised offer' : command === 'resend' ? 'Resend link' : 'Revoke offer'} /></form></Dialog>
+  return <Dialog title={title} close={close} locked={mutation.pending || mutation.uncertain}><form onSubmit={submit}><ErrorNotice error={validationError} /><fieldset disabled={mutation.pending || mutation.uncertain}>{command === 'edit' && <><Field label="Agreement type" value={kind} onChange={(event) => setKind(event.target.value)}><option value="deferred">Future monthly billing</option><option value="complimentary">Complimentary</option></Field>{kind === 'deferred' && <div className="form-grid"><Field label="Billing starts at" type="datetime-local" required value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /><Field label="Monthly price per seat (USD cents)" type="number" min="1" max="100000000" step="1" required value={amount} onChange={(event) => setAmount(event.target.value)} /></div>}</>}<Field label="Verified channel" value={verifiedChannel} onChange={(event) => setVerifiedChannel(event.target.value)}><option value="verified_email">Verified email</option><option value="verified_call">Verified call</option><option value="signed_request">Signed request</option></Field><Field label="Request or support case reference" required maxLength={160} value={requestReference} onChange={(event) => setRequestReference(event.target.value)} /><Field label="Reason" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></fieldset><SaveFooter mutation={mutation} close={close} onClear={clear} label={command === 'edit' ? 'Save revised offer' : command === 'resend' ? 'Resend link' : 'Revoke offer'} /></form></Dialog>
 }

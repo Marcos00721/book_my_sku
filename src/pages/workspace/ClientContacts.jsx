@@ -13,6 +13,9 @@ import { CursorPager } from '../../components/workspace/CursorPager'
 import { MutationRetry } from '../../components/workspace/RecordTools'
 import { formatNumber, stripPhoneFormatting } from '../../utils/phone'
 import { ClientContactDefaults } from './ClientContactDefaults'
+import { ListViewSwitch } from '../../components/common/ListViewSwitch'
+import { useListView } from '../../hooks/useListView'
+import { useDebouncedCallback } from '../../hooks/useDebouncedCallback'
 
 export function ClientContacts(props) {
   const workspace = useWorkspace()
@@ -28,6 +31,11 @@ function ContactDirectory({ path, archived, reloadClient }) {
   const [draft, setDraft] = useState('')
   const [search, setSearch] = useState('')
   const [pages, setPages] = useState([])
+  const updateSearch = useDebouncedCallback(value => {
+    setSearch(value.trim())
+    setPages([])
+  }, 500)
+  const [view, setView] = useListView('client-contacts-view')
   const lifecycle = useMutation()
   const resource = useResource(queryPath(path, { state, search, limit: 25, after: pages.at(-1) }))
   const items = resource.data?.items || []
@@ -59,6 +67,25 @@ function ContactDirectory({ path, archived, reloadClient }) {
 
   const create = canCreate && <Action onClick={() => setEditing({})}><Plus size={16} aria-hidden="true" />Add contact</Action>
 
+  function renderContact(contact) {
+    const channels = <div className="client-contact-channels">
+      {contact.email && <a className="app-link" href={`mailto:${contact.email}`}>{contact.email}</a>}
+      {contact.phone && <a className="app-link" href={`tel:+1${stripPhoneFormatting(formatNumber(contact.phone))}`}>{formatNumber(contact.phone)}</a>}
+      {!contact.email && !contact.phone && <span className="muted">No contact details</span>}
+    </div>
+    const status = <Status value={contact.active === false ? 'archived' : 'active'} />
+    const actions = <div className="client-contact-actions">
+      {editable && contact.active !== false && <Action variant="icon-button" aria-label={`Edit ${contact.name}`} title="Edit contact" disabled={locked} onClick={() => setEditing(contact)}><Pencil size={16} aria-hidden="true" /></Action>}
+      {(contact.active === false ? editable : canDelete) && <Action variant="icon-button" aria-label={`${contact.active === false ? 'Restore' : 'Archive'} ${contact.name}`} title={contact.active === false ? 'Restore contact' : 'Archive contact'} disabled={locked} onClick={() => changeStatus(contact)}>{contact.active === false ? <RotateCcw size={16} aria-hidden="true" /> : <Archive size={16} aria-hidden="true" />}</Action>}
+    </div>
+    return view === 'cards'
+      ? <article className="client-contact-card" key={contact._id} aria-label={contact.name}>
+        <header><div><h3>{contact.name}</h3>{contact.jobTitle && <small>{contact.jobTitle}</small>}</div>{status}</header>
+        {channels}{actions}
+      </article>
+      : <tr key={contact._id}><td><strong>{contact.name}</strong>{contact.jobTitle && <small>{contact.jobTitle}</small>}</td><td>{channels}</td><td>{status}</td><td>{actions}</td></tr>
+  }
+
   return (
     <div className="client-contacts">
       <div className="client-contacts-heading">
@@ -67,20 +94,24 @@ function ContactDirectory({ path, archived, reloadClient }) {
       </div>
       <ClientContactDefaults key={version} path={path} editable={editable} saved={reloadClient} />
       <div className="client-contacts-toolbar">
-        <form className="client-contacts-search" onSubmit={event => {
+        <form className="client-contacts-filter-search" role="search" aria-label="Contact search" onSubmit={event => {
           event.preventDefault()
-          setSearch(draft.trim())
-          setPages([])
+          updateSearch.flush(draft)
         }}>
-          <TextField label="Search contacts" type="search" value={draft} maxLength={80} placeholder="Name starts with…" title="Name search is case-sensitive." onChange={event => setDraft(event.target.value)} />
-          <Action type="submit" variant="secondary" aria-label="Search contacts" title="Search contacts"><Search size={17} aria-hidden="true" /></Action>
-          {search && <Action variant="icon-button" aria-label="Clear search" title="Clear search" onClick={() => {
-            setSearch('')
-            setDraft('')
-            setPages([])
-          }}><X size={17} aria-hidden="true" /></Action>}
+          <TextField aria-label="Search contacts" aria-description="Search by name prefix. Search is case-sensitive." type="search" value={draft} maxLength={80} placeholder="Search contacts by name…" onChange={event => {
+            setDraft(event.target.value)
+            updateSearch(event.target.value)
+          }}
+            trailing={(draft || search) && <Action className="client-contact-search-clear" variant="text-button" aria-label="Clear search" title="Clear search" onClick={() => {
+              updateSearch.cancel()
+              setSearch('')
+              setDraft('')
+              setPages([])
+            }}><X size={16} aria-hidden="true" /></Action>}
+          />
+          <Action className="client-contact-search-submit" type="submit" variant="text-button" aria-label="Search contacts" title="Search contacts"><Search size={17} aria-hidden="true" /></Action>
         </form>
-        <SelectField label="Status" value={state} searchable={false} onChange={event => {
+        <SelectField className="client-contact-status-filter" aria-label="Status" title="Contact status" value={state} searchable={false} onChange={event => {
           setState(event.target.value)
           setPages([])
         }}>
@@ -88,30 +119,22 @@ function ContactDirectory({ path, archived, reloadClient }) {
           <option value="inactive">Archived</option>
           <option value="all">All contacts</option>
         </SelectField>
-        <Action variant="secondary" aria-label="Refresh contacts" title="Refresh contacts" disabled={resource.loading} onClick={resource.reload}><RefreshCw size={17} aria-hidden="true" /></Action>
+        <div className="client-contact-display-controls">
+          <ListViewSwitch view={view} onChange={setView} label="Contact view" />
+          <Action className="client-contact-refresh" variant="secondary" aria-label="Refresh contacts" title="Refresh contacts" disabled={resource.loading} onClick={resource.reload}><RefreshCw size={17} aria-hidden="true" /></Action>
+        </div>
       </div>
       <ErrorNotice error={resource.error} retry={resource.reload} />
       <ErrorNotice error={lifecycle.error} />
       <MutationRetry mutation={lifecycle} saved={changed} />
-      {resource.loading ? <ListSkeleton label="Loading contacts…" columns={['Contact', 'Contact details', 'Status', 'Actions']} /> : items.length ? (
-        <div className="table-scroll client-contacts-table-wrap">
-          <table className="data-table client-contacts-table">
+      {resource.loading ? <ListSkeleton label="Loading contacts…" variant={view === 'cards' ? 'cards' : 'table'} columns={['Contact', 'Contact details', 'Status', 'Actions']} /> : items.length ? view === 'cards' ? (
+        <div className="directory-card-grid">{items.map(renderContact)}</div>
+      ) : (
+        <div className="table-scroll directory-table-scroll client-contacts-table-wrap" role="region" aria-label="Contacts table" tabIndex={0}>
+          <table className="data-table directory-table client-contacts-table">
+            <caption className="sr-only">Client contacts</caption>
             <thead><tr><th scope="col">Contact</th><th scope="col">Contact details</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>{items.map(contact => (
-              <tr key={contact._id}>
-                <td><strong>{contact.name}</strong>{contact.jobTitle && <small>{contact.jobTitle}</small>}</td>
-                <td><div className="client-contact-channels">
-                  {contact.email && <a className="app-link" href={`mailto:${contact.email}`}>{contact.email}</a>}
-                  {contact.phone && <a className="app-link" href={`tel:+1${stripPhoneFormatting(formatNumber(contact.phone))}`}>{formatNumber(contact.phone)}</a>}
-                  {!contact.email && !contact.phone && <span className="muted">No contact details</span>}
-                </div></td>
-                <td><Status value={contact.active === false ? 'archived' : 'active'} /></td>
-                <td><div className="client-contact-actions">
-                  {editable && contact.active !== false && <Action variant="icon-button" aria-label={`Edit ${contact.name}`} title="Edit contact" disabled={locked} onClick={() => setEditing(contact)}><Pencil size={16} aria-hidden="true" /></Action>}
-                  {(contact.active === false ? editable : canDelete) && <Action variant="icon-button" aria-label={`${contact.active === false ? 'Restore' : 'Archive'} ${contact.name}`} title={contact.active === false ? 'Restore contact' : 'Archive contact'} disabled={locked} onClick={() => changeStatus(contact)}>{contact.active === false ? <RotateCcw size={16} aria-hidden="true" /> : <Archive size={16} aria-hidden="true" />}</Action>}
-                </div></td>
-              </tr>
-            ))}</tbody>
+            <tbody>{items.map(renderContact)}</tbody>
           </table>
         </div>
       ) : !resource.error && <Empty title={search || state !== 'active' ? 'No matching contacts' : 'No contacts yet'}>

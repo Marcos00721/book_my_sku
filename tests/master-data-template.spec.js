@@ -213,6 +213,27 @@ test('template search, status filters and keyboard categories keep edits separat
   expect(publications).toHaveLength(0)
 })
 
+test('template descriptions edit and render the server HTML field', async ({ page }) => {
+  const { writes } = await mockTemplates(page, {
+    entries: initialEntries.map(entry => entry.key === 'education'
+      ? { ...entry, description: '<p><strong>School context</strong></p>' }
+      : entry),
+  })
+  await page.goto('/admin?section=masterData')
+  await expect(page.locator('.master-template-entry-description strong')).toHaveText('School context')
+  await page.getByRole('button', { name: 'Edit Education', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const editor = dialog.getByRole('textbox', { name: 'Description (optional)', exact: true })
+  await expect(editor.locator('strong')).toHaveText('School context')
+  await editor.fill('Updated context')
+  await editor.press('ControlOrMeta+a')
+  await dialog.getByRole('button', { name: 'Italic', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save to draft', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes[0].body.entries.find(entry => entry.key === 'education').description).toBe('<p><strong><em>Updated context</em></strong></p>')
+  await expect(page.locator('.master-template-entry-description em')).toHaveText('Updated context')
+})
+
 test('template entries remain readable on narrow screens', async ({ page }) => {
   await mockTemplates(page)
   await page.setViewportSize({ width: 390, height: 844 })

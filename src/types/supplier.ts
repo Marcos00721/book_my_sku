@@ -16,6 +16,7 @@ export interface Supplier {
   website?: string | null
   email?: string | null
   phone?: string | null
+  notesHtml?: string
   accountNumber?: string | null
   normalizedName?: string
 }

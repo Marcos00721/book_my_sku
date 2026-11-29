@@ -23,6 +23,7 @@ export function isAcceptedType(
   if (!placeholder.accept.length) return true
   if (placeholder.accept.includes(file.type)) return true
   // Some browsers leave type empty — fall back to extension.
+  if (file.type) return false
   const name = file.name.toLowerCase()
   return placeholder.accept.some((mime) => {
     const ext = mime.split('/')[1]

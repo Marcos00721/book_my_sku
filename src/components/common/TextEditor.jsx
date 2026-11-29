@@ -10,7 +10,7 @@ import {
   Underline, Undo2, Unlink,
 } from 'lucide-react'
 import { theme } from '@/crm-theme'
-import { hasRichTextContent, isSafeRichTextUrl, toEditorHtml } from '../../utils/richText'
+import { hasRichTextContent, isSafeBusinessTextUrl, isSafeRichTextUrl, toEditorHtml } from '../../utils/richText'
 import { Button } from './Button'
 import { FieldFrame } from './FieldFrame'
 import { TextField } from './TextField'
@@ -49,15 +49,17 @@ function ToolbarButton({ label, active, disabled, onClick, children }) {
   )
 }
 
-function LinkPanel({ draft, editor, disabled, close }) {
+function LinkPanel({ draft, editor, disabled, close, basicFormatting }) {
   const [url, setUrl] = useState(draft.href)
   const [error, setError] = useState('')
 
   function apply() {
     if (disabled) return
     const href = url.trim()
-    if (!isSafeRichTextUrl(href)) {
-      setError('Enter a full http:// or https:// URL, mailto: email, or tel: number.')
+    if (!(basicFormatting ? isSafeBusinessTextUrl : isSafeRichTextUrl)(href)) {
+      setError(basicFormatting
+        ? 'Enter a full http:// or https:// URL, mailto: email, or relative link.'
+        : 'Enter a full http:// or https:// URL, mailto: email, or tel: number.')
       return
     }
     const chain = editor.chain().focus().setTextSelection(draft.selection).extendMarkRange('link')
@@ -109,6 +111,7 @@ function LinkPanel({ draft, editor, disabled, close }) {
 export function TextEditor({
   label, hint, error, required = false, id, name, className = '', disabled = false,
   maxLength = 4000, rows = 5, placeholder = 'Start typing…', value = '', onChange, onBlur, compactToolbar = false,
+  basicFormatting = false, maxBytes = 0,
 }) {
   const autoId = useId()
   const fieldId = id || autoId
@@ -124,11 +127,14 @@ export function TextEditor({
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
+        heading: basicFormatting ? false : { levels: [1, 2, 3] },
+        code: basicFormatting ? false : {},
+        codeBlock: basicFormatting ? false : {},
+        horizontalRule: basicFormatting ? false : {},
         link: {
           openOnClick: false,
           defaultProtocol: 'https',
-          isAllowedUri: isSafeRichTextUrl,
+          isAllowedUri: basicFormatting ? isSafeBusinessTextUrl : isSafeRichTextUrl,
         },
       }),
       Placeholder.configure({ placeholder }),
@@ -175,6 +181,7 @@ export function TextEditor({
         outdent: current.can().liftListItem('listItem'),
         words: text ? text.split(/\s+/u).length : 0,
         length: hasRichTextContent(current.getHTML()) ? current.getHTML().length : 0,
+        bytes: hasRichTextContent(current.getHTML()) ? new TextEncoder().encode(current.getHTML()).length : 0,
       }
     },
   })
@@ -190,24 +197,29 @@ export function TextEditor({
       key: contentLimitKey,
       filterTransaction(transaction, previous) {
         if (!transaction.docChanged) return true
-        if (!maxLength || transaction.getMeta('preventUpdate')) {
+        if ((!maxLength && !maxBytes) || transaction.getMeta('preventUpdate')) {
           setLimitReached(false)
           return true
         }
         const serialize = (doc) => {
           const container = document.createElement('div')
           container.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content))
-          return hasRichTextContent(container.innerHTML) ? container.innerHTML.length : 0
+          return hasRichTextContent(container.innerHTML) ? container.innerHTML : ''
         }
-        const nextLength = serialize(transaction.doc)
-        if (nextLength <= maxLength || nextLength < serialize(previous.doc)) return true
+        const next = serialize(transaction.doc)
+        const before = serialize(previous.doc)
+        const nextBytes = new TextEncoder().encode(next).length
+        const beforeBytes = new TextEncoder().encode(before).length
+        const lengthFits = !maxLength || next.length <= maxLength || next.length < before.length
+        const bytesFit = !maxBytes || nextBytes <= maxBytes || nextBytes < beforeBytes
+        if (lengthFits && bytesFit) return true
         setLimitReached(true)
         return false
       },
     })
     editor.registerPlugin(plugin)
     return () => { editor.unregisterPlugin(contentLimitKey) }
-  }, [editor, maxLength])
+  }, [editor, maxLength, maxBytes])
 
   useEffect(() => {
     if (!editor) return
@@ -246,7 +258,7 @@ export function TextEditor({
               <ToolbarButton label="Redo" disabled={locked || !state?.redo} onClick={() => editor.chain().focus().redo().run()}><Redo2 size={16} /></ToolbarButton>
             </div>
             <div className="text-editor-tool-group" role="group" aria-label="Text style">
-              {showAllTools && <select
+              {showAllTools && !basicFormatting && <select
                 className="text-editor-style-select"
                 aria-label="Text style"
                 disabled={locked}
@@ -263,12 +275,12 @@ export function TextEditor({
                 <option value="2">Heading 2</option>
                 <option value="3">Heading 3</option>
               </select>}
-              {formats.filter(({ mark }) => showAllTools || ['bold', 'italic', 'underline'].includes(mark)).map(({ label: actionLabel, mark, command, icon: Icon }) => (
+              {formats.filter(({ mark }) => (!basicFormatting || mark !== 'code') && (showAllTools || ['bold', 'italic', 'underline'].includes(mark))).map(({ label: actionLabel, mark, command, icon: Icon }) => (
                 <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked} onClick={() => editor.chain().focus()[command]().run()}><Icon size={16} aria-hidden="true" /></ToolbarButton>
               ))}
             </div>
             <div className="text-editor-tool-group" role="group" aria-label="Blocks and lists">
-              {blocks.filter(({ mark }) => showAllTools || ['bulletList', 'orderedList'].includes(mark)).map(({ label: actionLabel, mark, command, icon: Icon }) => (
+              {blocks.filter(({ mark }) => (!basicFormatting || mark !== 'codeBlock') && (showAllTools || ['bulletList', 'orderedList'].includes(mark))).map(({ label: actionLabel, mark, command, icon: Icon }) => (
                 <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked} onClick={() => editor.chain().focus()[command]().run()}><Icon size={16} aria-hidden="true" /></ToolbarButton>
               ))}
               {showAllTools && <>
@@ -280,14 +292,14 @@ export function TextEditor({
               <ToolbarButton label={state?.active.link ? 'Edit link' : 'Insert link'} active={Boolean(state?.active.link)} disabled={locked} onClick={openLink}><Link2 size={16} /></ToolbarButton>
               {showAllTools && <>
                 <ToolbarButton label="Remove link" disabled={locked || !state?.active.link} onClick={() => editor.chain().focus().extendMarkRange('link').unsetLink().run()}><Unlink size={16} /></ToolbarButton>
-                <ToolbarButton label="Insert divider" disabled={locked} onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus size={16} /></ToolbarButton>
+                {!basicFormatting && <ToolbarButton label="Insert divider" disabled={locked} onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus size={16} /></ToolbarButton>}
                 <ToolbarButton label="Clear formatting" disabled={locked} onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()}><RemoveFormatting size={16} /></ToolbarButton>
               </>}
             </div>
             {compactToolbar && <ToolbarButton label={expandedToolbar ? 'Less formatting' : 'More formatting'} active={expandedToolbar}
               disabled={locked} onClick={() => setExpandedToolbar(value => !value)}><MoreHorizontal size={16} /></ToolbarButton>}
           </div>
-          {linkDraft && !locked && <LinkPanel key={JSON.stringify(linkDraft)} draft={linkDraft} editor={editor} disabled={disabled} close={() => setLinkDraft(null)} />}
+          {linkDraft && !locked && <LinkPanel key={JSON.stringify(linkDraft)} draft={linkDraft} editor={editor} disabled={disabled} basicFormatting={basicFormatting} close={() => setLinkDraft(null)} />}
           <div className="text-editor-surface" style={{ '--editor-min-height': `${minHeight}rem` }} onClick={(event) => {
             if (event.target === event.currentTarget) editor?.commands.focus()
           }}>
@@ -296,10 +308,12 @@ export function TextEditor({
           <div className="text-editor-footer" id={`${fieldId}-status`}>
             <span>{state?.words || 0} {(state?.words || 0) === 1 ? 'word' : 'words'}</span>
             <Tooltip content="Stored characters include HTML formatting and count toward the field limit.">
-              <span className="text-editor-counter">{state?.length || 0}{maxLength ? ` / ${maxLength}` : ''} {compactToolbar ? 'characters' : 'stored characters'}</span>
+              <span className="text-editor-counter">{maxBytes && !maxLength
+                ? `${state?.bytes || 0} / ${maxBytes} bytes`
+                : <>{state?.length || 0}{maxLength ? ` / ${maxLength}` : ''} {compactToolbar ? 'characters' : 'stored characters'}</>}</span>
             </Tooltip>
           </div>
-          <div className="text-editor-limit" role="status">{limitReached ? `This change exceeds the ${maxLength} character limit, including formatting. Shorten the text or clear some formatting.` : ''}</div>
+          <div className="text-editor-limit" role="status">{limitReached ? `This change exceeds the ${maxLength ? `${maxLength} character` : `${maxBytes} byte`} limit, including formatting. Shorten the text or clear some formatting.` : ''}</div>
         </div>
       )}
     </FieldFrame>

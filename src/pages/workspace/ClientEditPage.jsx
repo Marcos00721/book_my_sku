@@ -28,10 +28,10 @@ import {
   PermissionDenied,
 } from '../../components/workspace/Elements'
 
-const FIELD_NAMES = ['name', 'website', 'accountLabel', 'industryId', 'notes']
+const FIELD_NAMES = ['name', 'website', 'accountLabel', 'industryId', 'notesHtml']
 
 function ClientConflictReview({ error, path, onReview }) {
-  const [name, website, accountLabel, industryId, notes] = useWatch({
+  const [name, website, accountLabel, industryId, notesHtml] = useWatch({
     name: FIELD_NAMES,
   })
   return (
@@ -43,7 +43,7 @@ function ClientConflictReview({ error, path, onReview }) {
         website: website || '',
         accountLabel: accountLabel || '',
         industryId: industryId || '',
-        notes: notes || '',
+        notesHtml: notesHtml || '',
       }}
       onReview={onReview}
     />
@@ -76,27 +76,20 @@ export function ClientEditPage() {
   const canView = workspace.can('clients.view')
   const canEdit = workspace.canWrite('clients.edit')
 
-  const { clients, loading: listLoading, loaded, error: listError, refetch, saveClient } = useClients({
-    autoFetch: canView,
-  })
+  const { saveClient } = useClients({ autoFetch: false })
 
-  const fromStore = clients.find((item) => item._id === clientId) || null
   const detailPath = `${workspace.base}/clients/${encodeURIComponent(clientId)}`
-  const shouldFetchDetail = Boolean(workspace.base && loaded && !fromStore)
+  const shouldFetchDetail = Boolean(workspace.base && canView && canEdit)
   const detail = useResource(shouldFetchDetail ? detailPath : null)
-  const client = fromStore || detail.data || null
-  const waiting =
-    !canView ||
-    listLoading ||
-    (!loaded && !fromStore && !listError) ||
-    (shouldFetchDetail && detail.loading)
+  const client = detail.data || null
+  const waiting = shouldFetchDetail && detail.loading
 
   if (!canView || !canEdit) return <PermissionDenied />
   if (waiting) return <Loading variant="form" label="Loading client…" backTo="/app/clients" backLabel="Back to clients" />
-  if (listError && !client) return (
+  if (detail.error && detail.error.status !== 404) return (
     <section className="client-edit-page">
       <TextLink to="/app/clients" className="back-link"><ArrowLeft size={16} />Back to clients</TextLink>
-      <ErrorNotice error={{ message: listError }} retry={refetch} />
+      <ErrorNotice error={detail.error} retry={detail.reload} />
     </section>
   )
 

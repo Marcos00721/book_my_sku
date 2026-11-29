@@ -1,61 +1,30 @@
 import { z } from 'zod'
+import { countryFieldSchema, stateFieldSchema, textField, validateAddressFields } from './fieldSchemas'
 
 export const managementFormSchema = z.object({
   relationshipStatus: z.enum(['prospect', 'customer', 'dormant']),
   accountManagerId: z.string().default(''),
-  reason: z
-    .string()
-    .trim()
-    .min(1, 'Reason is required')
-    .max(250, 'Use no more than 250 characters.'),
+  reason: textField(250, 'Reason is required'),
 })
 
 export const archiveRestoreFormSchema = z.object({
-  reason: z
-    .string()
-    .trim()
-    .min(1, 'Reason is required')
-    .max(250, 'Use no more than 250 characters.'),
+  reason: textField(250, 'Reason is required'),
 })
 
 export const addressFormSchema = z.object({
-  label: z
-    .string()
-    .trim()
-    .min(1, 'Label is required')
-    .max(80, 'Use no more than 80 characters.'),
-  companyName: z
-    .string()
-    .trim()
-    .min(1, 'Company name is required')
-    .max(160, 'Use no more than 160 characters.'),
+  label: textField(80, 'Label is required'),
+  companyName: textField(160, 'Company name is required'),
   usage: z.enum(['billing', 'shipping', 'both']),
   active: z.boolean().default(true),
-  line1: z
-    .string()
-    .trim()
-    .min(1, 'Address line 1 is required')
-    .max(160, 'Use no more than 160 characters.'),
-  line2: z
-    .string()
-    .trim()
-    .max(160, 'Use no more than 160 characters.')
-    .default(''),
-  city: z
-    .string()
-    .trim()
-    .min(1, 'City is required')
-    .max(100, 'Use no more than 100 characters.'),
-  postalCode: z
-    .string()
-    .trim()
-    .min(1, 'Postal code is required')
-    .max(32, 'Use no more than 32 characters.'),
-  country: z.string().trim().min(1, 'Country is required'),
+  line1: textField(160, 'Address line 1 is required'),
+  line2: textField(160).default(''),
+  city: textField(100, 'City is required'),
+  postalCode: textField(32, 'Postal code is required'),
+  country: countryFieldSchema,
   // `__none__` is set by the address form when the country has no states.
-  stateCode: z.string().trim().min(1, 'State is required'),
-  region: z.string().default(''),
-})
+  stateCode: z.union([z.literal('__none__'), stateFieldSchema.pipe(z.string().min(1, 'State is required'))]),
+  region: textField(100).default(''),
+}).superRefine(validateAddressFields)
 
 export function addressToFormValues(address) {
   return {

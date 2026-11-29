@@ -134,8 +134,12 @@ test('address edits preserve unchanged geography and save changes made with the 
   await expect(dialog.getByRole('button', { name: 'State', exact: true })).toHaveText('Choose a state')
   await pick(dialog, 'State', 'Rajasthan')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog.getByText('Enter a valid postal code for the selected country.')).toBeVisible()
+  expect(writes).toHaveLength(1)
+  await dialog.getByRole('textbox', { name: 'Postal code', exact: true }).fill('302001')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toHaveCount(0)
-  expect(writes[1].body.address).toMatchObject({ country: 'IN', stateCode: 'IN-RJ' })
+  expect(writes[1].body.address).toMatchObject({ country: 'IN', stateCode: 'IN-RJ', postalCode: '302001' })
   expect(writes[1].body.expectedRevision).toBe(5)
 })
 

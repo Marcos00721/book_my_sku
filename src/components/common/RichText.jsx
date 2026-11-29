@@ -1,5 +1,5 @@
 import { createElement, useMemo } from 'react'
-import { hasHtml, isSafeRichTextUrl } from '../../utils/richText'
+import { isSafeBusinessTextUrl, isSafeRichTextUrl } from '../../utils/richText'
 
 const ALLOWED_TAGS = new Set([
   'p', 'br', 'strong', 'b', 'em', 'i', 's', 'strike', 'del', 'u',
@@ -19,8 +19,8 @@ function renderNode(node, key) {
   const children = Array.from(node.childNodes, (child, index) => renderNode(child, index))
   if (tag === 'a') {
     const href = node.getAttribute('href') || ''
-    if (isSafeRichTextUrl(href)) {
-      return createElement('a', { key, href, className: 'app-link', target: '_blank', rel: 'noopener noreferrer' }, children)
+    if (isSafeRichTextUrl(href) || isSafeBusinessTextUrl(href)) {
+      return createElement('a', { key, href, title: node.getAttribute('title') || undefined, className: 'app-link', target: '_blank', rel: 'noopener noreferrer' }, children)
     }
     return children
   }
@@ -37,8 +37,7 @@ function renderNode(node, key) {
 /** Render only supported formatting, without injecting stored HTML into the page. */
 export function RichText({ value = '', className = '' }) {
   const content = useMemo(() => {
-    if (!hasHtml(value)) return value
-    const document = new DOMParser().parseFromString(value, 'text/html')
+    const document = new DOMParser().parseFromString(value || '', 'text/html')
     return Array.from(document.body.childNodes, (node, index) => renderNode(node, index))
   }, [value])
 

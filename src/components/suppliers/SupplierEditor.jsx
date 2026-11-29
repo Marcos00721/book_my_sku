@@ -19,10 +19,11 @@ const FIELD_NAMES = [
   'email',
   'phone',
   'accountNumber',
+  'notesHtml',
 ]
 
 function SupplierConflictReview({ error, path, onReview }) {
-  const [name, capabilities, website, email, phone, accountNumber] = useWatch({
+  const [name, capabilities, website, email, phone, accountNumber, notesHtml] = useWatch({
     name: FIELD_NAMES,
   })
   return (
@@ -36,6 +37,7 @@ function SupplierConflictReview({ error, path, onReview }) {
         email: email || '',
         phone: phone || '',
         accountNumber: accountNumber || '',
+        notesHtml: notesHtml || '',
       }}
       onReview={onReview}
     />
@@ -77,6 +79,11 @@ export function SupplierEditor({
   }, [form, mutation.error])
 
   async function onSubmit(values) {
+    if (mutation.uncertain) {
+      const result = await mutation.run()
+      if (result) saved(result.data)
+      return
+    }
     const payload = buildSupplierPayload(values, {
       supplier,
       dirtyFields: form.formState.dirtyFields,

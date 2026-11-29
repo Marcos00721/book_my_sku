@@ -1,21 +1,9 @@
 import { z } from 'zod';
-import { stripPhoneFormatting, usPhoneRegex } from '../utils/phone';
+import { toE164USPhoneNumber } from '../utils/phone';
+import { emailFieldSchema, phoneFieldSchema, textField, websiteField } from './fieldSchemas';
 
-const emailFieldSchema = z
-  .string()
-  .trim()
-  .min(1, 'Enter your email address.')
-  .email('Enter a valid email address.');
-
-const contactNumberFieldSchema = z
-  .string()
-  .trim()
-  .min(1, 'Enter your phone number.')
-  .refine(
-    (value) => usPhoneRegex.test(stripPhoneFormatting(value)),
-    'Enter a valid 10-digit phone number.',
-  )
-  .transform((value) => `+1${stripPhoneFormatting(value)}`);
+const contactNumberFieldSchema = phoneFieldSchema
+  .transform(toE164USPhoneNumber);
 
 export const loginFormSchema = z.object({
   email: emailFieldSchema,
@@ -45,20 +33,12 @@ export const signupFormSchema = z.object({
 
 export const registerFormSchema = z
   .object({
-    firstName: z.string().trim().min(1, 'Enter your first name.').max(80),
-    lastName: z.string().trim().max(80).default(''),
+    firstName: textField(80, 'Enter your first name.'),
+    lastName: textField(80).default(''),
     email: emailFieldSchema.max(254).toLowerCase(),
     contactNumber: contactNumberFieldSchema,
-    companyName: z.string().trim().min(1, 'Enter your company name.').max(160),
-    companyWebsite: z.string().trim().max(500).default('')
-      .transform(value => value && !value.includes('://') ? `https://${value}` : value)
-      .refine(value => {
-        if (!value) return true
-        try {
-          const url = new URL(value)
-          return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
-        } catch { return false }
-      }, 'Enter a valid HTTP or HTTPS website.'),
+    companyName: textField(160, 'Enter your company name.'),
+    companyWebsite: websiteField(500, true),
     termsAccepted: z.literal(true, { error: 'Accept the registration terms to continue.' }),
   })
 

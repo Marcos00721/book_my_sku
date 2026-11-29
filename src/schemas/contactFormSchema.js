@@ -1,35 +1,12 @@
 import { z } from 'zod'
-import { formatNumber, stripPhoneFormatting, usPhoneRegex } from '../utils/phone'
+import { formatNumber } from '../utils/phone'
+import { optionalEmailSchema, optionalPhoneSchema, textField } from './fieldSchemas'
 
 export const contactFormSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Name is required')
-    .max(160, 'Use no more than 160 characters.'),
-  email: z
-    .string()
-    .trim()
-    .max(254, 'Use no more than 254 characters.')
-    .default('')
-    .refine(
-      (value) => !value || z.email().safeParse(value).success,
-      'Enter a valid email address.',
-    ),
-  phone: z
-    .string()
-    .trim()
-    .max(12, 'Use no more than 12 characters.')
-    .default('')
-    .refine(
-      (value) => !value || usPhoneRegex.test(stripPhoneFormatting(value)),
-      'Enter a valid 10-digit phone number.',
-    ),
-  jobTitle: z
-    .string()
-    .trim()
-    .max(120, 'Use no more than 120 characters.')
-    .default(''),
+  name: textField(160, 'Name is required'),
+  email: optionalEmailSchema,
+  phone: optionalPhoneSchema,
+  jobTitle: textField(120).default(''),
 })
 
 export function contactToFormValues(contact) {

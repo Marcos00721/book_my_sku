@@ -12,6 +12,7 @@ import { ReferenceDragHandle } from '../../components/masterData/ReferenceDragHa
 import { ReferenceDraggableRow } from '../../components/masterData/ReferenceDraggableRow'
 import { ReferenceDragPreview } from '../../components/masterData/ReferenceDragPreview'
 import { Badge } from '../../components/common/Badge'
+import { RichText } from '../../components/common/RichText'
 import {
   Action,
   Dialog,
@@ -291,7 +292,7 @@ function ReferenceLists({ workspace }) {
                             </div>
                           </td>
                           <td data-label="Description" className="reference-entry-summary">
-                            {entry.description || <span className="muted">No description</span>}
+                            {entry.description ? <RichText value={entry.description} /> : <span className="muted">No description</span>}
                           </td>
                           <td data-label="Source">
                             <Badge tone={entry.source ? 'info' : 'default'}>

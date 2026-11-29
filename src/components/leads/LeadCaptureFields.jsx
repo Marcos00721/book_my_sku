@@ -15,7 +15,7 @@ export function LeadCaptureFields({ disabled = false, layout = 'default' }) {
         <FormTextField name="companyName" label="Company name" required maxLength={160} placeholder={capture ? 'e.g. Acme Studio' : undefined} />
         <FormTextField name="contactName" label="Contact name" required maxLength={160} placeholder={capture ? 'Full name' : undefined} />
         <FormTextField name="email" label="Email address" type="email" required maxLength={254} placeholder={capture ? 'name@company.com' : undefined} />
-        <FormPhoneField name="phone" label="Phone" />
+        <FormPhoneField name="phone" label="Phone" international placeholder="e.g. +1 415 555 0123" maxLength={40} />
       </div>
       {!capture && <FormTextField name="requestedInHandsDate" label="Requested in-hands date" type="date" />}
       <div className={capture ? 'lead-capture-requirement' : undefined}>

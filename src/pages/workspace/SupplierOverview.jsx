@@ -1,6 +1,7 @@
 import { SectionHeading } from '../../components/workspace/SectionHeading'
 import { Status } from '../../components/workspace/Elements'
 import { formatNumber } from '../../utils/phone'
+import { RichText } from '../../components/common/RichText'
 
 export function SupplierOverview({ supplier }) {
   return (
@@ -30,6 +31,10 @@ export function SupplierOverview({ supplier }) {
           </div>
         ))}
       </dl>
+      <section className="panel">
+        <h2>Notes</h2>
+        {supplier.notesHtml ? <RichText value={supplier.notesHtml} /> : <p className="muted">No notes yet.</p>}
+      </section>
     </>
   )
 }

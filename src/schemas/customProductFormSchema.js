@@ -1,16 +1,10 @@
 import { z } from 'zod'
+import { textField } from './fieldSchemas'
 
 export const customProductFormSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Product name is required')
-    .max(160, 'Use no more than 160 characters.'),
+  name: textField(160, 'Product name is required'),
   supplierId: z.string().trim().min(1, 'Supplier is required'),
-  supplierItemCode: z
-    .string()
-    .max(120, 'Use no more than 120 characters.')
-    .default(''),
+  supplierItemCode: textField(120).default(''),
   categoryId: z.string().default(''),
   description: z
     .string()

@@ -13,7 +13,7 @@ async function setup(page, { notes = '<p><strong>Project brief</strong> with <em
   await page.route('https://fonts.gstatic.com/**', route => route.abort())
   const writes = []
   const notesRequests = []
-  const client = { _id: clientId, name: 'QA Client', notes, status: 'active', __v: 1 }
+  const client = { _id: clientId, name: 'QA Client', notesHtml: notes, status: 'active', __v: 1 }
   let failed = false
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
@@ -25,6 +25,8 @@ async function setup(page, { notes = '<p><strong>Project brief</strong> with <em
     else if (current.endsWith('/access')) data = { state: 'normal', writesAllowed: true }
     else if ((current === root && request.method() === 'POST') || (current === path && request.method() === 'PATCH')) {
       const body = request.postDataJSON()
+      expect(body).not.toHaveProperty('notes')
+      if ('notesHtml' in body) expect(typeof body.notesHtml).toBe('string')
       writes.push({ method: request.method(), path: current, body, key: request.headers()['idempotency-key'] })
       if (failFirstWrite && !failed) {
         failed = true
@@ -32,6 +34,10 @@ async function setup(page, { notes = '<p><strong>Project brief</strong> with <em
       }
       Object.assign(client, body, { __v: request.method() === 'POST' ? 0 : client.__v + 1 })
       data = client
+    } else if (current === root) {
+      const { notesHtml, ...listed } = client
+      void notesHtml
+      data = { items: [listed], next: null }
     } else if (current === path) data = client
     else if (current === `${path}/management`) data = { relationshipStatus: 'customer', clientVersion: client.__v }
     await route.fulfill({ json: { data } })
@@ -55,7 +61,7 @@ for (const width of [375, 1440]) {
     await expect(page).toHaveURL(`/app/clients/${clientId}`)
     const notes = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Notes', exact: true }) }).last()
     await expect(notes.locator('strong')).toHaveText('Initial briefing')
-    expect(writes[0].body).toEqual({ name: 'New client', notes: '<p><strong>Initial briefing</strong></p>' })
+    expect(writes[0].body).toEqual({ name: 'New client', notesHtml: '<p><strong>Initial briefing</strong></p>' })
 
     await notes.getByRole('link', { name: 'Edit notes' }).click()
     const form = page.locator('.client-edit-form')
@@ -67,7 +73,7 @@ for (const width of [375, 1440]) {
     await form.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page).toHaveURL(`/app/clients/${clientId}`)
     await expect(notes.locator('em')).toHaveText('Updated briefing')
-    expect(writes[1].body).toEqual({ notes: '<p><strong><em>Updated briefing</em></strong></p>', expectedVersion: 0 })
+    expect(writes[1].body).toEqual({ notesHtml: '<p><strong><em>Updated briefing</em></strong></p>', expectedVersion: 0 })
     expect(writes).toHaveLength(2)
     expect(notesRequests).toEqual([])
 
@@ -75,7 +81,7 @@ for (const width of [375, 1440]) {
     await page.locator('.client-edit-form [contenteditable="true"]').fill('')
     await page.locator('.client-edit-form').getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page).toHaveURL(`/app/clients/${clientId}`)
-    expect(writes[2].body).toEqual({ notes: null, expectedVersion: 1 })
+    expect(writes[2].body).toEqual({ notesHtml: '', expectedVersion: 1 })
     await expect(notes).toContainText('No notes yet.')
     expect(notesRequests).toEqual([])
   })
@@ -97,15 +103,35 @@ test('uncertain create retries the same client and notes body and operation key'
   expect(notesRequests).toEqual([])
 })
 
-test('legacy profile text preserves line breaks and unrelated edits omit notes', async ({ page }) => {
-  const { writes, notesRequests } = await setup(page, { notes: 'First line\nSecond line & details' })
+test('notes enforce the UTF-8 byte limit for multibyte text', async ({ page }) => {
+  const { writes } = await setup(page, { notes: '' })
+  await page.goto(`/app/clients/${clientId}/edit`)
+  const form = page.locator('.client-edit-form')
+  const editor = form.getByRole('textbox', { name: 'Notes', exact: true })
+  const text = '😀'.repeat(4094)
+  await editor.fill(text)
+  await expect(form.locator('.text-editor-counter')).toContainText('16383 / 16384 bytes')
+  await editor.press('ControlOrMeta+End')
+  await editor.press('a')
+  await expect(form.locator('.text-editor-counter')).toContainText('16384 / 16384 bytes')
+  await editor.press('b')
+  await expect(editor).toHaveText(`${text}a`)
+  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(`/app/clients/${clientId}`)
+  expect(new TextEncoder().encode(writes[0].body.notesHtml).length).toBe(16384)
+})
+
+test('server text preserves line breaks and entities and unrelated edits omit notes', async ({ page }) => {
+  const { writes, notesRequests } = await setup(page, { notes: 'First line\nSecond line &amp; details' })
   await page.goto(`/app/clients/${clientId}/edit`)
   const form = page.locator('.client-edit-form')
   await expect(form.locator('[contenteditable="true"] br')).toHaveCount(1)
+  await expect(form.locator('[contenteditable="true"]')).toContainText('Second line & details')
   await form.getByRole('textbox', { name: 'Account label', exact: true }).fill('West campus')
   await form.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(`/app/clients/${clientId}`)
   expect(writes[0].body).toEqual({ accountLabel: 'West campus', expectedVersion: 1 })
+  await expect(page.locator('.rich-text')).toContainText('Second line & details')
   expect(notesRequests).toEqual([])
 })
 
@@ -121,7 +147,7 @@ test('profile notes render supported formatting without executing stored HTML', 
 
 for (const mode of ['light', 'dark']) {
   for (const width of [375, 1440]) {
-    test(`expanded formatting saves and renders in ${mode} at ${width}px`, async ({ page }, testInfo) => {
+    test(`backend-supported formatting saves and renders in ${mode} at ${width}px`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 })
       await page.addInitScript(theme => localStorage.setItem('theme', theme), mode)
       const { writes } = await setup(page, { notes: '<p>Project brief</p>' })
@@ -129,9 +155,9 @@ for (const mode of ['light', 'dark']) {
       const form = page.locator('.client-edit-form')
       const editor = form.getByRole('textbox', { name: 'Notes', exact: true })
       await editor.press('ControlOrMeta+a')
-      await form.getByRole('combobox', { name: 'Text style' }).selectOption('2')
+      await expect(form.getByRole('combobox', { name: 'Text style' })).toHaveCount(0)
       await form.getByRole('button', { name: 'Underline', exact: true }).click()
-      await expect(editor.locator('h2 u')).toHaveText('Project brief')
+      await expect(editor.locator('p u')).toHaveText('Project brief')
       await expect(form.getByRole('button', { name: 'Underline', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(form.locator('.text-editor-footer')).toContainText('2 words')
       const tools = form.locator('.text-editor-toolbar')
@@ -147,8 +173,8 @@ for (const mode of ['light', 'dark']) {
       await page.screenshot({ path: testInfo.outputPath('expanded-editor.png') })
       await form.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page).toHaveURL(`/app/clients/${clientId}`)
-      await expect(page.locator('.rich-text h2 u')).toHaveText('Project brief')
-      expect(writes[0].body.notes).toBe('<h2><u>Project brief</u></h2><p></p>')
+      await expect(page.locator('.rich-text p u')).toHaveText('Project brief')
+      expect(writes[0].body.notesHtml).toBe('<p><u>Project brief</u></p>')
     })
   }
 }
@@ -179,6 +205,15 @@ test('links validate, preserve selection, edit, remove and insert without submit
   await expect(editor.locator('a')).toHaveAttribute('href', 'mailto:team@example.com')
   await form.getByRole('button', { name: 'Remove link', exact: true }).click()
   await expect(editor.locator('a')).toHaveCount(0)
+  await editor.press('ControlOrMeta+a')
+  await form.getByRole('button', { name: 'Insert link', exact: true }).click()
+  await url.fill('//example.com/unsafe')
+  await url.press('Enter')
+  await expect(form.getByRole('alert')).toContainText('Enter a full')
+  await url.fill('/help/brief')
+  await url.press('Enter')
+  await expect(editor.locator('a')).toHaveAttribute('href', '/help/brief')
+  await form.getByRole('button', { name: 'Remove link', exact: true }).click()
   await expect(editor).toHaveText('Project brief')
   await editor.press('ControlOrMeta+a')
   await editor.press('Backspace')
@@ -198,7 +233,7 @@ test('links validate, preserve selection, edit, remove and insert without submit
   await expect(page.locator('.rich-text a')).toHaveAttribute('rel', 'noopener noreferrer')
 })
 
-test('list nesting, block styles, dividers and cleanup preserve content', async ({ page }) => {
+test('supported list nesting, quotes and cleanup preserve content', async ({ page }) => {
   await setup(page, { notes: '<p>First item</p><p>Second item</p>' })
   await page.goto(`/app/clients/${clientId}/edit`)
   const form = page.locator('.client-edit-form')
@@ -216,16 +251,14 @@ test('list nesting, block styles, dividers and cleanup preserve content', async 
   await form.getByRole('button', { name: 'Block quote', exact: true }).click()
   await expect(editor.locator('blockquote')).toContainText('First item')
   await form.getByRole('button', { name: 'Block quote', exact: true }).click()
-  await form.getByRole('button', { name: 'Code block', exact: true }).click()
-  await expect(editor.locator('pre code').first()).toContainText('First item')
+  await expect(form.getByRole('button', { name: 'Code block', exact: true })).toHaveCount(0)
   await form.getByRole('button', { name: 'Clear formatting', exact: true }).click()
   await expect(editor.locator('pre, blockquote')).toHaveCount(0)
   await editor.press('ControlOrMeta+End')
-  await form.getByRole('button', { name: 'Insert divider', exact: true }).click()
-  await expect(editor.locator('hr')).toHaveCount(1)
+  await expect(form.getByRole('button', { name: 'Insert divider', exact: true })).toHaveCount(0)
   await form.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(`/app/clients/${clientId}`)
-  await expect(page.locator('.rich-text hr')).toHaveCount(1)
+  await expect(page.locator('.rich-text hr')).toHaveCount(0)
   await expect(page.locator('.rich-text')).toContainText('Second item')
 })
 
@@ -234,34 +267,34 @@ test('oversized typing, paste and formatting keep valid content and undo history
   await page.goto(`/app/clients/${clientId}/edit`)
   const form = page.locator('.client-edit-form')
   const editor = form.getByRole('textbox', { name: 'Notes', exact: true })
-  await editor.fill('x'.repeat(1993))
-  await expect(form.locator('.text-editor-counter')).toContainText('2000 / 2000')
+  await editor.fill('x'.repeat(16377))
+  await expect(form.locator('.text-editor-counter')).toContainText('16384 / 16384')
   await editor.press('ControlOrMeta+End')
   await editor.press('y')
-  await expect(editor).toHaveText('x'.repeat(1993))
-  await expect(form.locator('.text-editor-limit')).toContainText('exceeds the 2000 character limit')
+  await expect(editor).toHaveText('x'.repeat(16377))
+  await expect(form.locator('.text-editor-limit')).toContainText('exceeds the 16384 byte limit')
   await editor.press('ControlOrMeta+a')
   await form.getByRole('button', { name: 'Bold', exact: true }).click()
   await expect(editor.locator('strong')).toHaveCount(0)
-  await expect(editor).toHaveText('x'.repeat(1993))
+  await expect(editor).toHaveText('x'.repeat(16377))
   await editor.evaluate(node => {
     const clipboardData = new DataTransfer()
-    clipboardData.setData('text/plain', 'z'.repeat(2500))
+    clipboardData.setData('text/plain', 'z'.repeat(17000))
     node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
   })
-  await expect(editor).toHaveText('x'.repeat(1993))
+  await expect(editor).toHaveText('x'.repeat(16377))
   await form.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(editor).toHaveText('Brief')
   await form.getByRole('button', { name: 'Redo', exact: true }).click()
-  await expect(editor).toHaveText('x'.repeat(1993))
+  await expect(editor).toHaveText('x'.repeat(16377))
   await editor.press('ControlOrMeta+End')
   await editor.press('Backspace')
   await expect(form.locator('.text-editor-limit')).toHaveText('')
-  await expect(form.locator('.text-editor-counter')).toContainText('1999 / 2000')
+  await expect(form.locator('.text-editor-counter')).toContainText('16383 / 16384')
 })
 
 test('new formatting reloads safely and selection updates active toolbar state', async ({ page }) => {
-  await setup(page, { notes: '<h3>Brief</h3><blockquote><p><u>Quoted</u></p></blockquote><pre><code>&lt;sample&gt;</code></pre><hr><p>Plain</p>' })
+  await setup(page, { notes: '<p>Brief</p><blockquote><p><u>Quoted</u></p></blockquote><p>Plain</p>' })
   await page.goto(`/app/clients/${clientId}/edit`)
   const form = page.locator('.client-edit-form')
   const editor = form.getByRole('textbox', { name: 'Notes', exact: true })
@@ -272,8 +305,7 @@ test('new formatting reloads safely and selection updates active toolbar state',
   await expect(form.getByRole('button', { name: 'Underline', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await expect(form.getByRole('button', { name: 'Block quote', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await page.goto(`/app/clients/${clientId}`)
-  await expect(page.locator('.rich-text h3')).toHaveText('Brief')
+  await expect(page.locator('.rich-text > p').first()).toHaveText('Brief')
   await expect(page.locator('.rich-text blockquote u')).toHaveText('Quoted')
-  await expect(page.locator('.rich-text pre code')).toHaveText('<sample>')
-  await expect(page.locator('.rich-text hr')).toHaveCount(1)
+  await expect(page.locator('.rich-text hr')).toHaveCount(0)
 })

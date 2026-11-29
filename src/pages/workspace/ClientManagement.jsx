@@ -99,7 +99,7 @@ export function ClientManagement({ path, client, reload }) {
         )}
       </section>
       <ClientNotes
-        notes={client.notes}
+        notes={client.notesHtml}
         editPath={canEdit && client.status !== 'archived' ? `/app/clients/${client._id}/edit` : undefined}
       />
       {editor && (editor === 'archive' ? canLifecycle : canEdit) && (

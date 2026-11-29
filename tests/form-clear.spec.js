@@ -145,7 +145,7 @@ test('Clear resets controlled reference fields and the next save uses the new dr
   await dialog.getByRole('button', { name: 'Clear', exact: true }).click()
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('')
-  await expect(dialog.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('')
+  await expect(dialog.getByRole('textbox', { name: 'Description', exact: true })).toHaveText('')
   await expect(dialog.getByRole('spinbutton', { name: 'Sort order', exact: true })).toHaveCount(0)
   expect(writes).toHaveLength(0)
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Fresh name')

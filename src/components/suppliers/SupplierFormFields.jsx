@@ -8,6 +8,7 @@ import { supplierCapabilityOptions } from '../../schemas/supplierFormSchema'
 import { SelectField } from '../common/SelectField'
 import { FormPhoneField } from '../forms/FormPhoneField'
 import { FormTextField } from '../forms/FormTextField'
+import { FormTextEditor } from '../forms/FormTextEditor'
 
 function SupplierDuplicateHints({ excludeId }) {
   const workspace = useWorkspace()
@@ -166,6 +167,15 @@ export function SupplierFormFields({
           />
         </div>
       </FormSection>
+      <FormTextEditor
+        name="notesHtml"
+        label="Notes"
+        placeholder="Write a note…"
+        basicFormatting
+        maxLength={0}
+        maxBytes={16384}
+        readOnly={disabled}
+      />
     </div>
   )
 }

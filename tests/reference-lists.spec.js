@@ -51,11 +51,11 @@ test('each category has a specific create and edit title and saves to its own en
     const dialog = page.getByRole('dialog', { name: `Create ${singular}`, exact: true })
     await expect(dialog).toBeVisible()
     await dialog.getByLabel('Name', { exact: true }).fill('  New choice  ')
-    await dialog.getByLabel('Description', { exact: true }).fill('  Team choice  ')
+    await dialog.getByLabel('Description', { exact: true }).fill('Team choice')
     await expect(dialog.getByLabel('Sort order', { exact: true })).toHaveCount(0)
     await dialog.getByRole('button', { name: `Create ${singular}`, exact: true }).click()
     await expect(dialog).toHaveCount(0)
-    expect(writes.at(-1)).toMatchObject({ path: `${root}/${category}`, method: 'POST', body: { label: 'New choice', description: 'Team choice', sortOrder: 110 } })
+    expect(writes.at(-1)).toMatchObject({ path: `${root}/${category}`, method: 'POST', body: { label: 'New choice', description: '<p>Team choice</p>', sortOrder: 110 } })
     await page.getByRole('button', { name: 'Edit Education', exact: true }).click()
     const edit = page.getByRole('dialog', { name: `Edit ${singular}`, exact: true })
     await expect(edit.getByLabel('Name', { exact: true })).toHaveValue('Education')
@@ -64,6 +64,40 @@ test('each category has a specific create and edit title and saves to its own en
     expect(writes.at(-1)).toMatchObject({ path: `${root}/${category}/${entry.id}`, method: 'PATCH', body: { expectedRevision: 3 } })
     expect(writes.at(-1).body).not.toHaveProperty('sortOrder')
   }
+})
+
+test('rich descriptions load, save and clear using the master-data contract', async ({ page }) => {
+  let description = '<p><strong>Schools</strong> and universities</p>'
+  const { writes } = await setup(page, { respond: async ({ request, reply }) => {
+    if (request.method() === 'PATCH') {
+      description = request.postDataJSON().description
+      await reply({ ...entry, description })
+      return true
+    }
+    if (request.method() === 'GET') {
+      await reply({ items: [{ ...entry, description }], next: null })
+      return true
+    }
+    return false
+  } })
+  await page.goto('/app/master-data')
+  await expect(page.locator('.reference-entry-summary strong')).toHaveText('Schools')
+  await page.getByRole('button', { name: 'Edit Education', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const editor = dialog.getByRole('textbox', { name: 'Description', exact: true })
+  await expect(editor.locator('strong')).toHaveText('Schools')
+  await editor.fill('Updated context')
+  await editor.press('ControlOrMeta+a')
+  await dialog.getByRole('button', { name: 'Italic', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes[0].body.description).toBe('<p><strong><em>Updated context</em></strong></p>')
+  await expect(page.locator('.reference-entry-summary em')).toHaveText('Updated context')
+  await page.getByRole('button', { name: 'Edit Education', exact: true }).click()
+  await editor.fill('')
+  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes[1].body.description).toBeNull()
 })
 
 test('invalid drafts show inline validation, focus the error and never send a write', async ({ page }) => {

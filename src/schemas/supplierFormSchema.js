@@ -1,21 +1,8 @@
 import { z } from 'zod'
-import { formatNumber, stripPhoneFormatting, usPhoneRegex } from '../utils/phone'
-
-function optionalHttpUrl(value) {
-  if (!value) return true
-  if (!/^https?:\/\/[^/\\]/i.test(value) || value.includes('\\')) return false
-  try {
-    const url = new URL(value)
-    return (
-      ['http:', 'https:'].includes(url.protocol) &&
-      Boolean(url.hostname) &&
-      !url.username &&
-      !url.password
-    )
-  } catch {
-    return false
-  }
-}
+import { formatNumber } from '../utils/phone'
+import { hasRichTextContent, toEditorHtml } from '../utils/richText'
+import { notesHtmlSchema } from './richTextSchemas'
+import { optionalEmailSchema, optionalPhoneSchema, textField, websiteField } from './fieldSchemas'
 
 const CAPABILITIES = ['supplier', 'decorator', 'fulfillment']
 
@@ -26,44 +13,16 @@ export const supplierCapabilityOptions = [
 ]
 
 export const supplierFormSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Business name is required')
-    .max(160, 'Use no more than 160 characters.'),
+  notesHtml: notesHtmlSchema,
+  name: textField(160, 'Business name is required'),
   capabilities: z
     .array(z.enum(CAPABILITIES))
     .min(1, 'Select at least one capability')
     .max(3, 'Choose up to three capabilities.'),
-  website: z
-    .string()
-    .trim()
-    .max(300, 'Use no more than 300 characters.')
-    .default('')
-    .refine(optionalHttpUrl, 'Use an http or https website.'),
-  email: z
-    .string()
-    .trim()
-    .max(254, 'Use no more than 254 characters.')
-    .default('')
-    .refine(
-      (value) => !value || z.string().email().safeParse(value).success,
-      'Enter a valid email address.',
-    ),
-  phone: z
-    .string()
-    .trim()
-    .max(12, 'Use no more than 12 characters.')
-    .default('')
-    .refine(
-      (value) => !value || usPhoneRegex.test(stripPhoneFormatting(value)),
-      'Enter a valid 10-digit phone number.',
-    ),
-  accountNumber: z
-    .string()
-    .trim()
-    .max(120, 'Use no more than 120 characters.')
-    .default(''),
+  website: websiteField(),
+  email: optionalEmailSchema,
+  phone: optionalPhoneSchema,
+  accountNumber: textField(120).default(''),
 })
 
 /** Map a Supplier record into RHF default values. */
@@ -78,6 +37,7 @@ export function supplierToFormValues(supplier) {
     email: supplier?.email || '',
     phone: formatNumber(supplier?.phone || ''),
     accountNumber: supplier?.accountNumber || '',
+    notesHtml: toEditorHtml(supplier?.notesHtml || ''),
   }
 }
 
@@ -93,11 +53,13 @@ export function buildSupplierPayload(values, { supplier, dirtyFields } = {}) {
     email: values.email.trim() || null,
     phone: values.phone.trim() || null,
     accountNumber: values.accountNumber.trim() || null,
+    notesHtml: hasRichTextContent(values.notesHtml) ? values.notesHtml : '',
   }
 
   if (!supplier) {
     return Object.fromEntries(
-      Object.entries(next).filter(([, value]) => {
+      Object.entries(next).filter(([key, value]) => {
+        if (key === 'notesHtml' && value === '') return false
         if (Array.isArray(value)) return value.length > 0
         return value != null
       }),
@@ -110,7 +72,7 @@ export function buildSupplierPayload(values, { supplier, dirtyFields } = {}) {
 
   const payload = {}
   for (const key of keys) {
-    const previous = supplier[key] ?? null
+    const previous = key === 'notesHtml' ? toEditorHtml(supplier.notesHtml || '') : supplier[key] ?? null
     const current = next[key]
     if (Array.isArray(current)) {
       const prevList = Array.isArray(previous) ? [...previous].sort() : []

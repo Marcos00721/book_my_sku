@@ -18,8 +18,22 @@ import { askConfirm } from '../common/confirm'
 import { SelectField } from '../common/SelectField'
 import { purposeLabel } from './supplierPurposes'
 import { SupplierChildEditor } from './SupplierChildEditor'
+import { ListViewSwitch } from '../common/ListViewSwitch'
+import { useListView } from '../../hooks/useListView'
 
-function SupplierContactCard({ contact, actions }) {
+function SupplierContactCard({ contact, actions, view }) {
+  const details = <div className="supplier-contact-details">
+    <p><Mail size={15} aria-hidden="true" /><span>{contact.email || 'Email required before editing or restoring'}</span></p>
+    {contact.phone && <p><Phone size={15} aria-hidden="true" /><span>{formatNumber(contact.phone)}</span></p>}
+  </div>
+  const purposes = contact.purposes?.length > 0 && <ul className="supplier-contact-purposes" aria-label="Contact responsibilities">
+    {contact.purposes.map(value => <li key={value}>{purposeLabel(value)}</li>)}
+  </ul>
+  if (view === 'table') return <tr>
+    <td><strong>{contact.name || 'Saved contact'}</strong>{contact.jobTitle && <small className="muted">{contact.jobTitle}</small>}</td>
+    <td>{details}</td><td>{purposes || <span className="muted">None assigned</span>}</td>
+    <td><Status value={contact.status} /></td><td>{actions}</td>
+  </tr>
   return (
     <article className="supplier-contact-card">
       <header className="supplier-contact-heading">
@@ -32,27 +46,10 @@ function SupplierContactCard({ contact, actions }) {
         </div>
         <Status value={contact.status} />
       </header>
-      <div className="supplier-contact-details">
-        <p>
-          <Mail size={15} aria-hidden="true" />
-          <span>{contact.email || 'Email required before editing or restoring'}</span>
-        </p>
-        {contact.phone && (
-          <p>
-            <Phone size={15} aria-hidden="true" />
-            <span>{formatNumber(contact.phone)}</span>
-          </p>
-        )}
-      </div>
+      {details}
       {(contact.purposes?.length > 0 || actions) && (
         <footer className="supplier-contact-footer">
-          {contact.purposes?.length > 0 && (
-            <ul className="supplier-contact-purposes" aria-label="Contact responsibilities">
-              {contact.purposes.map((value) => (
-                <li key={value}>{purposeLabel(value)}</li>
-              ))}
-            </ul>
-          )}
+          {purposes}
           {actions}
         </footer>
       )}
@@ -60,7 +57,7 @@ function SupplierContactCard({ contact, actions }) {
   )
 }
 
-function SupplierAddressCard({ address: record, actions }) {
+function SupplierAddressCard({ address: record, actions, view }) {
   const address = record.address || {}
   const street = [address.line1, address.line2].filter(Boolean).join(', ')
   const locality = [
@@ -72,16 +69,7 @@ function SupplierAddressCard({ address: record, actions }) {
     .filter(Boolean)
     .join(', ')
 
-  return (
-    <article className="supplier-address-card">
-      <header className="supplier-address-heading">
-        <span className="supplier-address-icon" aria-hidden="true">
-          <MapPin size={18} />
-        </span>
-        <h3>{record.label || record.name || 'Saved address'}</h3>
-        <Status value={record.status} />
-      </header>
-      <div className="supplier-address-details">
+  const details = <div className="supplier-address-details">
         <p className="supplier-address-location">
           {street && <span>{street}</span>}
           {locality && <span>{locality}</span>}
@@ -95,14 +83,27 @@ function SupplierAddressCard({ address: record, actions }) {
           </p>
         )}
       </div>
+  const purposes = record.purposes?.length > 0 && <ul className="supplier-address-purposes" aria-label="Address purposes">
+    {record.purposes.map(value => <li key={value}>{purposeLabel(value)}</li>)}
+  </ul>
+  if (view === 'table') return <tr>
+    <td><strong>{record.label || record.name || 'Saved address'}</strong></td>
+    <td>{details}</td><td>{purposes || <span className="muted">None assigned</span>}</td>
+    <td><Status value={record.status} /></td><td>{actions}</td>
+  </tr>
+
+  return (
+    <article className="supplier-address-card">
+      <header className="supplier-address-heading">
+        <span className="supplier-address-icon" aria-hidden="true">
+          <MapPin size={18} />
+        </span>
+        <h3>{record.label || record.name || 'Saved address'}</h3>
+        <Status value={record.status} />
+      </header>
+      {details}
       <footer className="supplier-address-footer">
-        {record.purposes?.length > 0 && (
-          <ul className="supplier-address-purposes" aria-label="Address purposes">
-            {record.purposes.map((value) => (
-              <li key={value}>{purposeLabel(value)}</li>
-            ))}
-          </ul>
-        )}
+        {purposes}
         {actions}
       </footer>
     </article>
@@ -122,6 +123,7 @@ export function SupplierChildrenPanel({
   const [open, setOpen] = useState(null)
   const [pages, setPages] = useState([])
   const [status, setStatus] = useState('active')
+  const [view, setView] = useListView(`supplier-${kind}-view`, 'cards')
   const resource = useResource(
     queryPath(`${base}/${kind}`, { status, limit: 25, after: pages.at(-1) }),
   )
@@ -151,6 +153,18 @@ export function SupplierChildrenPanel({
     }
   }
 
+  const records = (resource.data?.items || []).map(child => {
+    const actions = (canEdit || canDelete) && <div className="actions">
+      {canEdit && child.status === 'active' && <Action variant="secondary" onClick={() => setOpen(child)}>Edit</Action>}
+      {(child.status === 'active' ? canDelete : canEdit) && <Action variant="secondary" disabled={mutation.pending || mutation.uncertain} onClick={() => lifecycle(child)}>
+        {child.status === 'active' ? 'Archive' : 'Restore'}
+      </Action>}
+    </div>
+    return kind === 'addresses'
+      ? <SupplierAddressCard key={child._id} address={child} actions={actions} view={view} />
+      : <SupplierContactCard key={child._id} contact={child} actions={actions} view={view} />
+  })
+
   return (
     <>
       <div className="supplier-children-toolbar">
@@ -179,6 +193,7 @@ export function SupplierChildrenPanel({
                   setPages([])
                 }}
               />
+              <ListViewSwitch view={view} onChange={setView} label={kind === 'contacts' ? 'Contact view' : 'Address view'} />
               {canCreate ? (
                 <Action onClick={() => setOpen({})}>Create</Action>
               ) : null}
@@ -203,46 +218,17 @@ export function SupplierChildrenPanel({
         }}
       />
       {resource.loading ? (
-        <ListSkeleton label={`Loading ${kind}…`} variant="list" rows={4} />
+        <ListSkeleton label={`Loading ${kind}…`} variant={view === 'cards' ? 'cards' : 'table'} columns={[kind === 'contacts' ? 'Contact' : 'Address', 'Details', 'Purposes', 'Status', 'Actions']} rows={4} />
       ) : resource.data?.items?.length ? (
-        <div className={kind === 'addresses' ? 'supplier-address-grid' : 'supplier-contact-cards'}>
-          {resource.data.items.map((child) => {
-            const actions = (canEdit || canDelete) && (
-              <div className="actions">
-                {canEdit && child.status === 'active' && (
-                  <Action variant="secondary" onClick={() => setOpen(child)}>
-                    Edit
-                  </Action>
-                )}
-                {(child.status === 'active' ? canDelete : canEdit) && <Action
-                  variant="secondary"
-                  disabled={mutation.pending || mutation.uncertain}
-                  onClick={() => lifecycle(child)}
-                >
-                  {child.status === 'active' ? 'Archive' : 'Restore'}
-                </Action>}
-              </div>
-            )
-
-            if (kind === 'addresses') {
-              return (
-                <SupplierAddressCard
-                  key={child._id}
-                  address={child}
-                  actions={actions}
-                />
-              )
-            }
-
-            return (
-              <SupplierContactCard
-                key={child._id}
-                contact={child}
-                actions={actions}
-              />
-            )
-          })}
-        </div>
+        view === 'cards' ? <div className={kind === 'addresses' ? 'supplier-address-grid' : 'supplier-contact-cards'}>{records}</div> : (
+          <div className="table-scroll directory-table-scroll" role="region" aria-label={`${kind === 'contacts' ? 'Contacts' : 'Addresses'} table`} tabIndex={0}>
+            <table className="data-table directory-table">
+              <caption className="sr-only">Supplier {kind}</caption>
+              <thead><tr><th scope="col">{kind === 'contacts' ? 'Contact' : 'Address'}</th><th scope="col">{kind === 'contacts' ? 'Contact details' : 'Postal details'}</th><th scope="col">{kind === 'contacts' ? 'Responsibilities' : 'Purposes'}</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>{records}</tbody>
+            </table>
+          </div>
+        )
       ) : (
         !resource.error && (
           <Empty title={`No ${kind} found`}>

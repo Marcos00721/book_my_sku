@@ -134,11 +134,13 @@ export function ClientFormFields({ disabled = false, autoFocusName = false, layo
         </div>
       </fieldset>
       <FormTextEditor
-        name="notes"
+        name="notesHtml"
         label="Notes"
         className={isPage ? 'client-edit-notes' : ''}
         hint={isPage ? 'Add useful context and preferences for your team.' : undefined}
-        maxLength={2000}
+        basicFormatting
+        maxLength={0}
+        maxBytes={16384}
         rows={5}
         placeholder="Write a note…"
         readOnly={disabled}
