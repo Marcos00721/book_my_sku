@@ -167,7 +167,7 @@ test('Clear resets a product image, rich text and supplier selection', async ({ 
     name: 'draft-cover.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH1EAAAAASUVORK5CYII=', 'base64'),
   })
-  await expect(dialog.getByText('draft-cover.png', { exact: true })).toBeVisible()
+  await expect(dialog.locator('.file-card-name').filter({ hasText: 'draft-cover.png' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Clear', exact: true }).click()
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Product name', exact: true })).toHaveValue('')

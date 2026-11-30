@@ -254,7 +254,7 @@
   max-width: 1180px;
   margin: 0 auto;
   flex: 1;
-  animation: workspace-enter 220ms var(--ease-decelerate) both;
+  animation: workspace-enter 220ms var(--ease-decelerate) backwards;
 }
 @keyframes workspace-enter {
   from {

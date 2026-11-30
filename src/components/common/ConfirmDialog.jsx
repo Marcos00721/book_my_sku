@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 import { Button } from './Button'
+import { isDialogBackdropEvent } from './dialogEvents'
 
 /**
  * Native confirm modal (top-layer dialog). Controlled by ConfirmProvider.
@@ -15,6 +16,7 @@ export function ConfirmDialog({
   onCancel,
 }) {
   const ref = useRef(null)
+  const backdropPointerDown = useRef(false)
   const titleId = useId()
   const messageId = useId()
 
@@ -37,8 +39,13 @@ export function ConfirmDialog({
         event.preventDefault()
         onCancel()
       }}
+      onPointerDown={(event) => {
+        backdropPointerDown.current = isDialogBackdropEvent(event)
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onCancel()
+        const dismiss = backdropPointerDown.current && isDialogBackdropEvent(event)
+        backdropPointerDown.current = false
+        if (dismiss) onCancel()
       }}
     >
       <header className="app-dialog-header">

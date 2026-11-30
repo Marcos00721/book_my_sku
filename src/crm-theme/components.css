@@ -111,13 +111,17 @@
       .company-setup-card, .sidebar, .admin-sidebar, .topbar, .admin-topbar,
       .app-dialog, .glass-modal, .glass-dropdown, .admin-drawer) {
     background: var(--glass-bg);
+}
+  :is(.glass, .glass-card, .metric, .welcome-panel, .auth-form,
+      .company-setup-card, .sidebar, .admin-sidebar, .topbar, .admin-topbar,
+      .glass-dropdown, .admin-drawer) {
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 }
   :is(.glass-card, .glass-panel, .panel):hover {
     background: var(--glass-bg-hover);
 }
-  :is(.topbar, .admin-topbar, .app-dialog, .glass-modal, .glass-dropdown, .admin-drawer) {
+  :is(.topbar, .admin-topbar, .glass-dropdown, .admin-drawer) {
     backdrop-filter: blur(var(--glass-header-blur)) saturate(var(--glass-saturation));
     -webkit-backdrop-filter: blur(var(--glass-header-blur)) saturate(var(--glass-saturation));
 }
@@ -129,6 +133,12 @@
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
+}
+/* Panels sit over the canvas; dialogs already have a blurred ::backdrop.
+   Extra filters here can leave compositing seams and stale control hit areas. */
+:is(.panel, .glass-panel, .app-dialog, .glass-modal) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 /* Functional controls deliberately have no backdrop filter. */
 .crm-button, .button, .crm-input, .search-input, .field input, .field select,

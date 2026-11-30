@@ -8,6 +8,7 @@ import { TextLink } from '../common/TextLink'
 import { PageHeader } from '../common/PageHeader'
 import { StickyPageChrome, PageTabs } from '../common/StickyPageChrome'
 import { askConfirm } from '../common/confirm'
+import { isDialogBackdropEvent } from '../common/dialogEvents'
 import { SectionHeading } from './SectionHeading'
 import { ActivityTimeline } from './ActivityTimeline'
 import { OffsetPager } from './OffsetPager'
@@ -168,6 +169,7 @@ export function Dialog({
 }) {
   const ref = useRef(null)
   const dirty = useRef(false)
+  const backdropPointerDown = useRef(false)
   const titleId = useId()
   const descriptionId = useId()
 
@@ -266,8 +268,13 @@ export function Dialog({
           if (ok) close()
         })
       }}
+      onPointerDown={(event) => {
+        backdropPointerDown.current = isDialogBackdropEvent(event)
+      }}
       onClick={(event) => {
-        if (event.target !== event.currentTarget || locked) return
+        const dismiss = backdropPointerDown.current && isDialogBackdropEvent(event)
+        backdropPointerDown.current = false
+        if (!dismiss || locked) return
         void allowDiscard().then((ok) => {
           if (ok) close()
         })
