@@ -117,6 +117,8 @@ focused lead screenshots are in `test-results/lead-final`.
 | `/team/accept`                             | Fragment removal, in-memory token during sign-in, acceptance without another subscription                                                                                      |
 | `/app/roles`                               | Owner role editor using catalog-supported grants/scopes, archive and assignment                                                                                                |
 | `/app/billing`                             | Owner billing status, reconciliation and recovery                                                                                                                              |
+| `/app/integrations`, `/app/integrations/sage` | Owner SAGE account configuration, explicit connection test, replacement and disconnect |
+| `/app/products/sage` | Permission-gated SAGE catalog search, cursor paging, profile preview and draft import |
 | `/admin`                                   | Platform authorization, authenticator enrollment/challenge, application review, draft offers, plan versions/history, permission catalog, billing status and extension previews |
 
 The HTTP client appends paths to `VITE_API_BASE_URL`, which must include `/api/v1`. The local `.env` and staging QA override now point to `https://bookmysku-staging-647834327133.asia-south1.run.app/api/v1`. To use a local backend, set `/api/v1` and Vite's `API_PROXY_TARGET` (default `http://127.0.0.1:3000`). `VITE_STRIPE_PUBLISHABLE_KEY` holds the supplied Stripe test publishable key; billing currently redirects to backend-created hosted Checkout and needs no browser secret key. Restart Vite or rebuild after environment changes. Supabase URL/publishable key must match the backend identity provider. Set Stripe return URLs to `/billing/return` (or `/setup`) and email invitation links to `/team/accept` on the correct frontend origin. Serve `index.html` for application routes when hosting a static build.
@@ -133,7 +135,7 @@ The HTTP client appends paths to `VITE_API_BASE_URL`, which must include `/api/v
 
 ## Scope and verification
 
-The frontend integrates Project draft listing/creation/details/activity, supplier directories, product configuration/activation, private catalog images and saved manual pricing. Stock, Project product lines and editing, orders, invoice creation, exports, hard client deletion and decoration execution remain outside this integration. Customer database selection and SAGE are deferred by the handoff. Password recovery uses Supabase email recovery and `/reset-password`.
+The frontend integrates Project draft listing/creation/details/activity, supplier directories, product configuration/activation, private catalog images, saved manual pricing and the SAGE flows described below. Stock, Project product lines and editing, orders, invoice creation, exports, hard client deletion and decoration execution remain outside this integration. Customer database selection remains deferred. Password recovery uses Supabase email recovery and `/reset-password`.
 
 Validation uses lint, a production build, and Playwright with test-only Supabase values and mocked API contracts. Browser tests use port 5174 so an existing dev server on 5173 stays available. They cover auth, exact writes, safe retries, workspace switching, permission removal, billing restrictions, cursors, contact conflicts, shared addresses, offer consent, payment recovery, unsafe redirects, setup revisions, invitation handling, and both themes on mobile/desktop.
 
@@ -142,6 +144,74 @@ Mocked browser checks do not validate live sign-in, tenant authorization, email 
 For Windows runs where automatic dev-server teardown stalls, an explicitly started test-only server on port 5174 can be reused with `PLAYWRIGHT_REUSE_TEST_SERVER=true`. Start it with the test Supabase URL/key and `/api/v1` from `playwright.config.js`, then stop it after testing. Reuse is off by default; never point mocked browser tests at an ordinary signed-in dev session. This is a test orchestration option, not a deployment setting.
 
 Validation passed lint, production build, a full 112-check mocked browser run and an additional completion-recovery regression. The auth input icon fix also passed 37 focused browser checks, including actual paint order, contrast, spacing and click behavior in light/dark themes on mobile/desktop login, signup and company forms. Coverage includes automatic Checkout after Finish, partial autosave staying on the form, changed-offer consent review, uncertain Checkout key/body reuse, existing-session recovery, unsafe redirects, explicit subscription Start, and persistent dark-mode icons. The request-contract check verifies a fresh setup GET revision, bearer JSON PATCH and `withCredentials: false`. Authorization/isolation, catalog operations, finite polling and two-tab ownership also remain covered. A rollout-enabled browser check covers active assisted company editing with journey GET, setup GET and explicit PATCH, without ordinary application/billing or assisted-list reads. Browser runs use `--trace=off` when temporary trace cleanup stalls in this Windows/OneDrive checkout; assertions are unchanged. Default trace retention remains available for diagnosis. These checks do not qualify real Supabase, SMTP, Stripe or a deployed schema.
+
+## SAGE frontend integration
+
+The frontend supports the deployed `sage.catalog.view`, `sage.catalog.import`
+and `sage.catalog.refresh` grants with their `all` scope, as well as the current
+`sage.view`, `sage.add` and `sage.edit` contract. It maps only explicit effective
+grants for access checks. Role and platform catalogs display both naming versions
+under **SAGE** with View/Add/Edit actions, and retain the exact server keys and
+supported scopes for saves. Product grants and owner-only cost checks still apply;
+Product access never implies SAGE access. This compatibility does not change backend
+roles, catalog entries or schemas.
+
+Workspace owners connect their own account at **Workspace → Integrations → SAGE**.
+The form accepts Account ID, optional Login ID and a new authentication key;
+saved credentials are never returned to the browser. Save, Test connection and
+Disconnect are separate explicit commands. Connection testing is not a claim of
+full catalog entitlement. Unknown provider settings routes are denied.
+
+Connected accounts show a compact summary with a masked account number, last
+connection check and a clear next action. The credential form opens only through
+**Change account**. Cancel clears entered secrets and retains the current account;
+successful replacement returns to the summary and resets the connection-check
+prompt. Disconnect is separated from the main catalog action and requires explicit
+confirmation. Desktop and mobile layouts use the existing light/dark themes.
+
+**Products → Browse SAGE** uses the existing `/sage` API. Search and bounded
+cursor paging run only on explicit actions, retaining the submitted query while
+filters are edited. SAGE View plus Products View permits catalog profiles;
+confidential commercial panels remain owner/cost-gated. Import additionally needs
+SAGE Add, Products Add and cost authority. The import preview selects a current
+Product-owned supplier, optional local category and up to three source images,
+then creates a draft. Images have separate status and bounded explicit recovery.
+No public provider image URLs or browser-direct SAGE calls are used.
+
+The Product **SAGE** tab offers explicit source previews, provider configuration,
+exact SKU tuple selection, per-variant supplier codes, confirmed shared packaging,
+ready-image association and a separately loaded pricing preview. Manual editing
+continues in Variants, Images and Pricing. Pricing mapping preserves decimal strings,
+null versus zero, selected tiers, padded exclusions, quantity/net basis, applicability
+references, premiums and selling-price choices. Only a successful reviewed mapping
+can create a new pricing draft; the existing draft editor opens for review.
+Publishing and product activation remain explicit existing actions.
+
+Source updates compare previously accepted, current local and incoming values.
+Only selected safe/unchanged fields can apply; conflicts and local overrides remain
+protected. The current Product DTO exposes no SAGE source metadata or operation
+directory. Import links therefore carry only public source/operation IDs into the
+SAGE tab. For older imports, the owner enters the known SAGE product ID to request
+an update preview; the backend verifies its actual source binding. SAGE controls
+are offered to eligible Product readers without inferring which products are linked.
+
+Writes hold their exact body and UUID in component memory while uncertain, lock
+competing actions, and allow an explicit same-request retry. Provider reads never
+automatically repeat. Secrets and preview tokens are never stored in browser
+storage or URLs. Account, workspace and effective-permission changes discard the
+old component state. Backend readiness, enabled rollout, schemas, entitlement,
+retention and live provider/private-storage acceptance remain operational gates.
+This frontend work does not enable SAGE or make live provider requests.
+
+Validation: all 22 mocked SAGE browser checks and 11 permission unit checks pass;
+the production build and changed-file ESLint checks pass. The broader 72-check
+catalog/permissions/pricing/sidebar run passed 68 checks. Four older catalog checks
+remain failing on native-select assumptions or error popovers intercepting clicks
+(variant correction conflict, private-image targeting and two decoration-matrix
+cases). Repository-wide lint also reports unrelated existing errors in the local
+intake preview, useDebouncedCallback and CustomProductEditPage. These checks use
+synthetic account/provider data; real SAGE and private-storage qualification is not
+claimed.
 
 ## Backend main update at `e70966f`
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { CustomProductCopy } from '../../components/customProducts/CustomProductCopy'
 import { CustomProductForm } from '../../components/customProducts/CustomProductForm'
@@ -26,6 +26,7 @@ import { customProductPaths } from '../../services/customProductApi'
 import { ProductConfiguration } from './ProductConfiguration'
 import { ProductMedia } from './ProductMedia'
 import { ProductPricing } from '../../components/productPricing/ProductPricing'
+import { SageProductTab } from '../../components/sage/SageProductTab'
 
 export function CustomProductDetailPage() {
   const workspace = useWorkspace()
@@ -38,12 +39,21 @@ function ProductRecord({ id }) {
   const workspace = useWorkspace()
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const productsBase = workspace.base
   const path = customProductPaths.detail(productsBase, id)
   const resource = useResource(path)
   const { saveProduct } = useCustomProducts({ autoFetch: false })
   const [flash, setFlash] = useState(location.state?.flash || '')
-  const [tab, setTab] = useState('details')
+  const [tab, setTab] = useState(searchParams.get('tab') === 'sage' && workspace.can('sage.view') ? 'sage' : 'details')
+  const [sageBusy, setSageBusy] = useState(false)
+  function changeTab(value) {
+    if (sageBusy) return
+    setTab(value)
+    const next = new URLSearchParams(searchParams)
+    if (value === 'sage') next.set('tab', 'sage'); else next.delete('tab')
+    setSearchParams(next, { replace: true })
+  }
   const [editing, setEditing] = useState(false)
   const [copying, setCopying] = useState(false)
   const mutation = useMutation()
@@ -92,6 +102,7 @@ function ProductRecord({ id }) {
     { value: 'details', label: 'Details' },
     { value: 'configuration', label: 'Variants' },
     { value: 'images', label: 'Images' },
+    ...(workspace.can('sage.view') ? [{ value: 'sage', label: 'SAGE' }] : []),
     ...(pricingAllowed ? [{ value: 'pricing', label: 'Pricing' }] : []),
     ...(workspace.can('products.view')
       ? [{ value: 'activity', label: 'Activity' }]
@@ -118,7 +129,7 @@ function ProductRecord({ id }) {
         description={`${product.productCode} · ${product.status} product`}
         actions={
           <div className="actions">
-            {workspace.writesAllowed && (
+            {workspace.writesAllowed && !sageBusy && (
               <>
                 {workspace.owner &&
                   workspace.can('products.edit') &&
@@ -212,12 +223,14 @@ function ProductRecord({ id }) {
         tabs={{
           label: 'Product information',
           value: tab,
-          onChange: setTab,
-          items: tabItems,
+          onChange: changeTab,
+          items: tabItems.map(item => ({ ...item, disabled: sageBusy && item.value !== tab })),
         }}
       >
         <section className="panel" role="tabpanel">
-          {tab === 'configuration' ? (
+          {tab === 'sage' ? (
+            <SageProductTab product={product} changed={(message) => { setFlash(message); resource.reload() }} showTab={changeTab} onBusyChange={setSageBusy} />
+          ) : tab === 'configuration' ? (
             <ProductConfiguration
               path={path}
               product={product}

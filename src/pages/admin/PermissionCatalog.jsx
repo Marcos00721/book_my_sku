@@ -13,7 +13,7 @@ import '../../styles/admin-permissions.css'
 
 const moduleIcons = { clients: Building2, contacts: Users, team: Users, roles: ShieldCheck, products: Package, suppliers: Truck }
 const moduleKey = entry => entry.key.split('.')[0]
-const titleCase = value => value.replaceAll('_', ' ').replace(/\b\w/g, character => character.toUpperCase())
+const titleCase = value => value === 'sage' ? 'SAGE' : value.replaceAll('_', ' ').replace(/\b\w/g, character => character.toUpperCase())
 const scopeLabel = scope => ({ all: 'All records', assigned: 'Assigned records', none: 'Create records' })[scope] || titleCase(scope)
 
 function PermissionStatus({ enabled }) {

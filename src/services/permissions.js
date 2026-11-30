@@ -24,6 +24,28 @@ const creationGrantAliases = Object.freeze({
   'projects.create': 'projects.add',
 })
 
+// The deployed SAGE contract uses three catalog capabilities, all scoped to
+// `all`. Translate effective grants for UI checks, but preserve catalog keys and
+// scopes in role/admin writes so the serving backend receives its own contract.
+const sageGrantAliases = Object.freeze({
+  'sage.catalog.view': 'sage.view',
+  'sage.catalog.import': 'sage.add',
+  'sage.catalog.refresh': 'sage.edit',
+})
+
+export function modulePermissionAction(key) {
+  if (Object.hasOwn(sageGrantAliases, key)) return sageGrantAliases[key].split('.')[1]
+  return isModulePermission(key) ? key.split('.')[1] : null
+}
+
+function effectiveGrant({ key, scope }) {
+  if (Object.hasOwn(sageGrantAliases, key) && scope === 'all') {
+    const canonical = sageGrantAliases[key]
+    return { key: canonical, scope: canonical.endsWith('.add') ? 'none' : 'all' }
+  }
+  return { key: Object.hasOwn(creationGrantAliases, key) ? creationGrantAliases[key] : key, scope }
+}
+
 // Permission names and scopes come from the backend's four-action contract.
 export function isModulePermission(key) {
   if (typeof key !== 'string') return false
@@ -32,11 +54,11 @@ export function isModulePermission(key) {
 }
 
 export function modulePermissionCatalog(items = []) {
-  return items.filter(({ key }) => isModulePermission(key)).map((entry) => ({
+  return items.filter(({ key }) => modulePermissionAction(key)).map((entry) => ({
     ...entry,
-    scopes: (entry.scopes || []).filter((scope) => scope === (entry.key.endsWith('.add') ? 'none' : 'all')),
+    scopes: (entry.scopes || []).filter((scope) => scope === (Object.hasOwn(sageGrantAliases, entry.key) ? 'all' : entry.key.endsWith('.add') ? 'none' : 'all')),
   })).sort((a, b) => a.key.split('.')[0].localeCompare(b.key.split('.')[0]) ||
-    permissionActions.indexOf(a.key.split('.')[1]) - permissionActions.indexOf(b.key.split('.')[1]))
+    permissionActions.indexOf(modulePermissionAction(a.key)) - permissionActions.indexOf(modulePermissionAction(b.key)))
 }
 
 const routeModules = {
@@ -52,7 +74,7 @@ const routeModules = {
 // substitutes for an enabled grant; the server returns owners' effective grants.
 export function createWorkspacePermissions(permissions, access) {
   const grants = new Set((permissions?.grants || [])
-    .map(({ key, scope }) => ({ key: Object.hasOwn(creationGrantAliases, key) ? creationGrantAliases[key] : key, scope }))
+    .map(effectiveGrant)
     .filter(({ key, scope }) => isModulePermission(key) && scope === (key.endsWith('.add') ? 'none' : 'all'))
     .map(({ key }) => key))
   const owner = permissions?.owner === true
@@ -66,6 +88,8 @@ export function createWorkspacePermissions(permissions, access) {
     if (app !== 'app') return false
     if (!section) return true
     if (['team', 'roles', 'billing'].includes(section)) return owner
+    if (section === 'integrations') return owner && (parts.length === 0 || (parts.length === 1 && parts[0] === 'sage'))
+    if (section === 'products' && parts[0] === 'sage') return parts.length === 1 && can('products.view') && can('sage.view')
     if (section === 'decoration-matrices') return owner && can('master_data.view')
     const module = routeModules[section]
     if (!module || !can(`${module}.view`)) return false

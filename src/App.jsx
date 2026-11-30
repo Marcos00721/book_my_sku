@@ -124,6 +124,8 @@ const ProductsPage = lazy(() =>
     default: page.CustomProductsPage,
   })),
 );
+const IntegrationsPage = lazy(() => import('./pages/workspace/IntegrationsPage').then(page => ({ default: page.IntegrationsPage })));
+const SageCatalogPage = lazy(() => import('./pages/workspace/SageCatalogPage').then(page => ({ default: page.SageCatalogPage })));
 const ProductDetailPage = lazy(() =>
   import("./pages/workspace/CustomProductDetailPage").then((page) => ({
     default: page.CustomProductDetailPage,
@@ -216,6 +218,9 @@ export default function App() {
           />
           <Route path="master-data" element={<MasterDataPage />} />
           <Route path="products" element={<ProductsPage />} />
+          <Route path="products/sage" element={<SageCatalogPage />} />
+          <Route path="integrations" element={<IntegrationsPage />} />
+          <Route path="integrations/:provider" element={<IntegrationsPage />} />
           <Route
             path="products/:productId/edit"
             element={<ProductEditPage />}

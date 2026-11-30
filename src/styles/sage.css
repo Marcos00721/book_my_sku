@@ -1,0 +1,89 @@
+.sage-stack { display: flex; flex-direction: column; gap: var(--space-lg); min-width: 0; }
+.sage-stack > :last-child { margin-bottom: 0; }
+.sage-stack fieldset, .sage-section { min-width: 0; }
+.sage-stack fieldset { border: 0; padding: 0; margin: 0; }
+.sage-stack legend { font-size: 1.125rem; font-weight: 600; margin-bottom: var(--space-md); }
+.sage-stack form > fieldset > .actions { margin-top: var(--space-md); }
+.sage-integration-card { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-lg); align-items: center; }
+.sage-provider-mark { display: grid; place-items: center; padding: var(--space-lg); border-radius: var(--radius-md); background: var(--glass-bg-muted); }
+.sage-integration-card h2 { margin-top: 0; }
+.sage-integration-card p { max-width: 42rem; }
+.sage-section { padding-block: var(--space-lg); border-top: 1px solid var(--glass-border); }
+.sage-section h3, .sage-section h4 { margin-top: 0; }
+.sage-table-wrap { overflow-x: auto; max-width: 100%; }
+.sage-table { border-collapse: collapse; width: 100%; text-align: left; font-size: 0.9375rem; }
+.sage-table th, .sage-table td { padding: var(--space-md); border-bottom: 1px solid var(--glass-border); vertical-align: top; }
+.sage-table th { font-weight: 600; white-space: nowrap; }
+.sage-table td { overflow-wrap: anywhere; }
+.sage-table .button { white-space: normal; }
+.sage-warnings { padding-left: var(--space-xl); margin: 0; }
+.sage-warnings li { margin-block: var(--space-xs); }
+.sage-change, .sage-variant-row { padding: var(--space-md); border: 1px solid var(--glass-border); border-radius: var(--radius-md); margin-block: var(--space-sm); }
+.sage-comparison { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-md); padding-block: var(--space-md); }
+.sage-comparison > div { overflow-wrap: anywhere; }
+.sage-stack .check-label { margin-block: var(--space-sm); }
+.sage-stack .actions { flex-wrap: wrap; }
+.sage-stack .app-link { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.sage-connection-page { gap: var(--space-md); }
+.sage-integrations-back { align-self: flex-start; margin-bottom: var(--space-xs); }
+.sage-account-panel { padding: 0; overflow: hidden; }
+.sage-account-heading { display: flex; align-items: flex-start; gap: var(--space-md); }
+.sage-account-heading h2 { margin: 0; font-size: var(--font-size-xl); line-height: var(--line-height-snug); }
+.sage-account-heading p { margin: var(--space-xs) 0 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); }
+.sage-connected-icon, .sage-setup-icon { display: grid; place-items: center; flex: 0 0 3rem; width: 3rem; height: 3rem; border-radius: var(--radius-lg); }
+.sage-connected-icon { color: rgb(var(--color-success)); background: rgb(var(--color-success-muted)); }
+.sage-setup-icon { background: var(--glass-bg-muted); color: rgb(var(--color-text-base)); }
+.sage-connected-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr); }
+.sage-account-summary { min-width: 0; padding: var(--space-xl); }
+.sage-account-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); margin: var(--space-xl) 0 var(--space-lg); }
+.sage-account-facts dt { color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); }
+.sage-account-facts dd { margin: var(--space-xs) 0 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.sage-key-saved { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); }
+.sage-key-saved svg { flex-shrink: 0; }
+.sage-next-action { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--space-md); padding: var(--space-xl); background: var(--glass-bg-muted); border-left: 1px solid var(--glass-border); }
+.sage-next-action h3, .sage-setup-help h3 { margin: 0; font-size: var(--font-size-lg); }
+.sage-next-action p { margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); line-height: var(--line-height-relaxed); }
+.sage-account-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-md); padding: var(--space-md) var(--space-xl); border-top: 1px solid var(--glass-border); }
+.sage-account-actions .actions { gap: var(--space-sm); }
+.sage-account-actions .sage-disconnect-action { color: rgb(var(--color-text-muted)); }
+.sage-account-actions .sage-disconnect-action:hover { color: rgb(var(--color-danger)); }
+.sage-connection-feedback { display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; padding: var(--space-sm) var(--space-md); font-size: var(--font-size-sm); border-left: 3px solid rgb(var(--color-success)); background: rgb(var(--color-success-muted)); border-radius: var(--radius-md); }
+.sage-connection-feedback svg { flex-shrink: 0; margin-top: 1px; color: rgb(var(--color-success)); }
+.sage-account-panel > .sage-account-heading { padding: var(--space-xl) var(--space-xl) 0; }
+.sage-connect-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(14rem, 1fr); gap: var(--space-xl); padding: var(--space-xl); }
+.sage-credential-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); }
+.sage-credential-key { grid-column: 1 / -1; }
+.sage-setup-help { align-self: start; border-left: 1px solid var(--glass-border); padding-left: var(--space-xl); }
+.sage-setup-help p { margin: var(--space-sm) 0 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); line-height: var(--line-height-relaxed); }
+.sage-account-panel > .notice { margin: var(--space-md) var(--space-xl); }
+.sage-retry-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); min-width: 0; padding: var(--space-lg); border: 1px solid rgb(var(--color-warning) / 0.35); border-radius: var(--radius-control); background: rgb(var(--color-warning-muted)); color: rgb(var(--color-text-base)); }
+.sage-retry-copy { display: flex; align-items: flex-start; flex: 1 1 24rem; gap: var(--space-sm); min-width: 0; }
+.sage-retry-copy > svg { flex-shrink: 0; margin-top: 2px; color: rgb(var(--color-warning)); }
+.sage-retry-copy > div { min-width: 0; }
+.sage-retry-copy strong { display: block; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); line-height: var(--line-height-normal); }
+.sage-retry-copy p { margin: var(--space-micro) 0 0; font-size: var(--font-size-sm); line-height: var(--line-height-relaxed); overflow-wrap: anywhere; }
+.sage-retry-details { margin-top: var(--space-xs); font-size: var(--font-size-sm); }
+.sage-retry-details summary { cursor: pointer; width: fit-content; }
+.sage-retry-details summary:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 3px; }
+.sage-retry-notice > .crm-button { flex-shrink: 0; margin-left: auto; }
+.sage-account-panel > .sage-retry-notice { margin: 0 var(--space-xl) var(--space-xl); }
+@media (max-width: 1000px) {
+  .sage-connected-layout { grid-template-columns: minmax(0, 1.3fr) minmax(14rem, 1fr); }
+  .sage-connect-layout { grid-template-columns: minmax(0, 1fr); }
+  .sage-setup-help { border-left: 0; border-top: 1px solid var(--glass-border); padding: var(--space-lg) 0 0; }
+}
+@media (max-width: 680px) {
+  .sage-integration-card { grid-template-columns: auto 1fr; }
+  .sage-integration-card > .app-link { grid-column: 1 / -1; }
+  .sage-comparison { grid-template-columns: 1fr; }
+  .sage-connected-layout, .sage-credential-grid { grid-template-columns: minmax(0, 1fr); }
+  .sage-account-summary, .sage-next-action, .sage-connect-layout { padding: var(--space-lg); }
+  .sage-next-action { border-left: 0; border-top: 1px solid var(--glass-border); }
+  .sage-account-actions { padding: var(--space-md) var(--space-lg); }
+  .sage-account-panel > .sage-account-heading { padding: var(--space-lg) var(--space-lg) 0; }
+  .sage-account-facts { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); margin-top: var(--space-lg); }
+  .sage-next-action > .crm-button { width: 100%; }
+  .sage-retry-notice { padding: var(--space-md); }
+  .sage-retry-notice > .crm-button { width: 100%; margin-left: 0; }
+  .sage-account-panel > .sage-retry-notice { margin: 0 var(--space-lg) var(--space-lg); }
+}

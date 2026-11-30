@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { CustomProductForm } from '../../components/customProducts/CustomProductForm'
 import { CustomProductSearch } from '../../components/customProducts/CustomProductSearch'
@@ -71,7 +71,7 @@ export function CustomProductsPage() {
       <PageHeader
         title="Products"
         description="Supplier-linked products, configurations and saved commercial terms."
-        actions={create}
+        actions={<div className="actions">{workspace.can('sage.view') && <Link className="app-link" to="/app/products/sage">Browse SAGE</Link>}{create}</div>}
       />
       <section className="panel">
         <CustomProductSearch

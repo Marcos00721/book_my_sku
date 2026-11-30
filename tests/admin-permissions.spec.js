@@ -11,13 +11,13 @@ const catalog = [
   { key: 'suppliers.view', label: 'View suppliers', scopes: [], enabled: true, revision: 1 },
 ]
 
-async function setup(page, mode = 'light') {
+async function setup(page, mode = 'light', catalogEntries = catalog) {
   await mockSignedIn(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.addInitScript(theme => localStorage.setItem('theme', theme), mode)
   await page.route('https://fonts.googleapis.com/**', route => route.abort())
   await page.route('https://fonts.gstatic.com/**', route => route.abort())
-  const items = structuredClone(catalog)
+  const items = structuredClone(catalogEntries)
   const writes = []
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
@@ -36,6 +36,21 @@ async function setup(page, mode = 'light') {
   })
   return { writes }
 }
+
+test('deployed SAGE permissions remain visible and admin edits use their original API key and all scope', async ({ page }) => {
+  const { writes } = await setup(page, 'light', [
+    { key: 'sage.catalog.import', label: 'Import SAGE products', scopes: ['all'], enabled: true, revision: 4 },
+    { key: 'sage.catalog.view', label: 'View SAGE catalog', scopes: ['all'], enabled: true, revision: 2 },
+  ])
+  await page.goto('/admin?section=catalog')
+  await expect(page.getByRole('heading', { name: 'SAGE', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Configure Import SAGE products', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Configure permission' })
+  await dialog.getByLabel('Display label').fill('Add products from SAGE')
+  await dialog.getByRole('button', { name: 'Save catalog entry', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes).toEqual([{ path: '/admin/permissions/sage.catalog.import', body: { expectedRevision: 4, label: 'Add products from SAGE', enabled: true, scopes: ['all'] } }])
+})
 
 for (const mode of ['light', 'dark']) {
   for (const width of [390, 1440]) {

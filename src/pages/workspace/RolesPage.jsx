@@ -4,7 +4,7 @@ import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
 import { queryPath } from '../../services/workspace'
-import { modulePermissionCatalog, permissionLabels } from '../../services/permissions'
+import { modulePermissionAction, modulePermissionCatalog, permissionLabels } from '../../services/permissions'
 import {
   Action,
   Dialog,
@@ -28,6 +28,7 @@ function scopeLabel(scope) {
 }
 
 function groupTitle(prefix) {
+  if (prefix === 'sage') return 'SAGE'
   return String(prefix || 'other')
     .replaceAll('_', ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase())
@@ -85,7 +86,7 @@ function PermissionGroup({ prefix, entries, grants, locked, filtered, toggleGran
                   aria-label={entry.label || entry.key}
                   onChange={(event) => toggleGrant(entry, event.target.checked)}
                 />
-                <span>{permissionLabels[entry.key.split('.')[1]]}</span>
+                <span>{permissionLabels[modulePermissionAction(entry.key)]}</span>
               </label>
               {unavailable ? (
                 <span className="role-editor-access-note">Unavailable</span>
@@ -273,7 +274,7 @@ function RoleEditor({ role, catalog, close, saved }) {
   const groups = useMemo(() => {
     const query = search.trim().toLowerCase()
     return groupCatalog(catalog.filter((entry) =>
-      `${groupTitle(entry.key.split('.')[0])} ${entry.label || ''} ${entry.key}`.toLowerCase().includes(query),
+      `${groupTitle(entry.key.split('.')[0])} ${permissionLabels[modulePermissionAction(entry.key)]} ${entry.label || ''} ${entry.key}`.toLowerCase().includes(query),
     ))
   }, [catalog, search])
   const available = catalog.filter((entry) => entry.enabled && entry.scopes.length)

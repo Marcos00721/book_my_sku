@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   ListTree,
   Paintbrush,
+  Plug,
   Shield,
   UserRoundSearch,
   Users,
@@ -53,6 +54,7 @@ export function WorkspaceLayout() {
     { to: '/app/team', label: 'Team', Icon: Users },
     { to: '/app/roles', label: 'Roles & permissions', Icon: Shield },
     { to: '/app/billing', label: 'Billing', Icon: CreditCard },
+    { to: '/app/integrations', label: 'Integrations', Icon: Plug },
   ].filter((link) => workspace.canVisit(link.to))
   const activeLinks = links.map((link) => ({
     ...link,
@@ -64,7 +66,7 @@ export function WorkspaceLayout() {
     { label: 'Overview', paths: ['/app'] },
     { label: 'Relationships', paths: ['/app/leads', '/app/projects', '/app/clients', '/app/suppliers'] },
     { label: 'Catalog', paths: ['/app/products', '/app/decoration-matrices'] },
-    { label: 'Workspace', paths: ['/app/master-data', '/app/team', '/app/roles', '/app/billing'] },
+    { label: 'Workspace', paths: ['/app/master-data', '/app/team', '/app/roles', '/app/billing', '/app/integrations'] },
   ].map(({ label, paths }) => ({ label, items: activeLinks.filter((link) => paths.includes(link.to)) }))
   async function signOut() {
     setSigningOut(true)

@@ -1,11 +1,68 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createWorkspacePermissions, isModulePermission, modulePermissionCatalog } from '../src/services/permissions.js'
+import { createWorkspacePermissions, isModulePermission, modulePermissionAction, modulePermissionCatalog } from '../src/services/permissions.js'
 
 const policy = (keys = [], options = {}) => createWorkspacePermissions({
   owner: options.owner === true,
   grants: keys.map((key) => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })),
 }, { writesAllowed: options.writesAllowed !== false })
+
+test('SAGE catalog and integration routes enforce distinct workspace authorities', () => {
+  const member = policy(['products.view', 'sage.view'])
+  assert.equal(member.canVisit('/app/products/sage'), true)
+  assert.equal(member.canVisit('/app/integrations'), false)
+  assert.equal(member.canVisit('/app/integrations/sage'), false)
+  assert.equal(policy(['products.view'], { owner: true }).canVisit('/app/products/sage'), false)
+  assert.equal(policy(['sage.view']).canVisit('/app/products/sage'), false)
+  assert.equal(policy([], { owner: true }).canVisit('/app/integrations/sage'), true)
+  assert.equal(policy([], { owner: true }).canVisit('/app/integrations/email'), false)
+  assert.equal(member.canVisit('/app/products/sage/unknown'), false)
+})
+
+test('deployed SAGE catalog grants authorize only their exact action and supported scope', () => {
+  for (const owner of [false, true]) {
+    const response = { owner, grants: [
+      { key: 'products.view', scope: 'all' },
+      { key: 'sage.catalog.view', scope: 'all' },
+    ] }
+    const before = structuredClone(response)
+    const viewer = createWorkspacePermissions(response, { writesAllowed: true })
+    assert.equal(viewer.canVisit('/app/products/sage'), true)
+    assert.equal(viewer.can('sage.view'), true)
+    assert.equal(viewer.can('sage.add'), false)
+    assert.equal(viewer.can('sage.edit'), false)
+    assert.deepEqual(response, before)
+    assert.equal(createWorkspacePermissions({ owner, grants: [{ key: 'products.view', scope: 'all' }] }).canVisit('/app/products/sage'), false)
+    assert.equal(createWorkspacePermissions({ owner, grants: [{ key: 'sage.catalog.view', scope: 'all' }] }).canVisit('/app/products/sage'), false)
+    for (const [key, action] of [['sage.catalog.view', 'view'], ['sage.catalog.import', 'add'], ['sage.catalog.refresh', 'edit']]) {
+      const rights = createWorkspacePermissions({ owner, grants: [{ key, scope: 'all' }] }, { writesAllowed: true })
+      for (const target of ['view', 'add', 'edit']) assert.equal(rights.can(`sage.${target}`), target === action)
+      assert.equal(rights.can('products.add'), false)
+      assert.equal(rights.can('products.edit'), false)
+      const paused = createWorkspacePermissions({ owner, grants: [{ key, scope: 'all' }] }, { writesAllowed: false })
+      assert.equal(paused.canWrite(`sage.${action}`), false)
+      for (const scope of ['none', 'assigned', undefined]) {
+        assert.equal(createWorkspacePermissions({ owner, grants: [{ key, scope }] }).can(`sage.${action}`), false)
+      }
+    }
+  }
+})
+
+test('deployed SAGE catalog entries keep their raw save keys, scopes and disabled state', () => {
+  const raw = [
+    { key: 'sage.catalog.refresh', label: 'Refresh SAGE', scopes: ['all', 'assigned'], enabled: false },
+    { key: 'sage.catalog.import', label: 'Import SAGE', scopes: ['all', 'none'], enabled: true },
+    { key: 'sage.catalog.view', label: 'View SAGE', scopes: ['all'], enabled: true },
+    { key: 'sage.catalog.delete', scopes: ['all'], enabled: true },
+  ]
+  const before = structuredClone(raw)
+  const entries = modulePermissionCatalog(raw)
+  assert.deepEqual(entries.map(entry => entry.key), ['sage.catalog.view', 'sage.catalog.import', 'sage.catalog.refresh'])
+  assert.deepEqual(entries.map(entry => entry.scopes), [['all'], ['all'], ['all']])
+  assert.deepEqual(entries.map(entry => modulePermissionAction(entry.key)), ['view', 'add', 'edit'])
+  assert.equal(entries[2].enabled, false)
+  assert.deepEqual(raw, before)
+})
 
 test('only current four-action keys and scopes grant access, including for owners', () => {
   for (const key of ['clients.create', 'clients.history.view', 'products.pricing.cost', 'inquiries.delete', 'pricing.edit', 'constructor.edit']) {

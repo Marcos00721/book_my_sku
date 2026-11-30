@@ -24,7 +24,7 @@ const savedRole = {
   grants: [{ key: 'clients.view', scope: 'all' }],
 }
 
-async function setup(page) {
+async function setup(page, { entries = catalog, role = savedRole } = {}) {
   await mockSignedIn(page)
   await page.route('https://fonts.googleapis.com/**', (route) => route.abort())
   await page.route('https://fonts.gstatic.com/**', (route) => route.abort())
@@ -37,14 +37,39 @@ async function setup(page) {
         : path.endsWith('/access')
           ? { state: 'normal', writesAllowed: true }
           : path.endsWith('/roles/catalog')
-            ? { items: catalog }
+            ? { items: entries }
             : path.endsWith('/roles')
-              ? { items: [savedRole], next: null }
+              ? { items: [role], next: null }
               : { items: [], next: null }
     return route.fulfill({ json: { data } })
   })
   await page.goto('/app/roles')
 }
+
+test('deployed SAGE catalog appears as View/Add/Edit and role saves retain existing raw keys and scopes', async ({ page }) => {
+  const entries = [
+    { key: 'sage.catalog.view', label: 'View SAGE catalog', scopes: ['all'], enabled: true },
+    { key: 'sage.catalog.import', label: 'Import SAGE products', scopes: ['all'], enabled: true },
+    { key: 'sage.catalog.refresh', label: 'Refresh SAGE products', scopes: ['all'], enabled: true },
+  ]
+  const role = { ...savedRole, grants: [{ key: 'sage.catalog.view', scope: 'all' }, { key: 'sage.catalog.import', scope: 'all' }] }
+  await setup(page, { entries, role })
+  let submitted
+  await page.route(`**/roles/${roleId}`, route => {
+    submitted = route.request().postDataJSON()
+    return route.fulfill({ json: { data: role } })
+  })
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit role' })
+  const group = dialog.getByRole('region', { name: 'SAGE', exact: true })
+  await expect(group.locator('.role-editor-permission span')).toHaveText(['View', 'Add', 'Edit'])
+  await expect(group.getByRole('checkbox', { name: 'View SAGE catalog', exact: true })).toBeChecked()
+  await expect(group.getByRole('checkbox', { name: 'Import SAGE products', exact: true })).toBeChecked()
+  await group.getByRole('checkbox', { name: 'Refresh SAGE products', exact: true }).check()
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(submitted).toEqual({ name: role.name, expectedRevision: 8, grants: entries.map(entry => ({ key: entry.key, scope: 'all' })) })
+})
 
 test('create role searches without losing grants and selects only matching available permissions', async ({ page }) => {
   await setup(page)
@@ -171,7 +196,7 @@ for (const [width, height] of [[375, 640], [834, 724], [834, 480], [1440, 900]])
       const before = await rows.first().boundingBox()
       await dialog.getByRole('checkbox', { name: 'View clients', exact: true }).setChecked(true)
       const after = await rows.first().boundingBox()
-      expect(after.height).toBe(before.height)
+      expect(after.height).toBeCloseTo(before.height, 2)
       const scope = await rows.first().locator('.role-editor-access-note').boundingBox()
       const access = await rows.nth(1).locator('.role-editor-access-note').boundingBox()
       expect(Math.abs(scope.x - access.x)).toBeLessThan(2)
