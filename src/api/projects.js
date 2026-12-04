@@ -2,6 +2,7 @@
 // `base` is the organization URL from the workspace, e.g. `/organizations/<id>`.
 // Reads return plain paths for `useResource(path)`; writes call `mutate`,
 // which adds the Idempotency-Key header and safely retries uncertain saves.
+import { api, downloadBytes } from '../services/api'
 import { mutate, queryPath, readData } from '../services/workspace'
 
 // ---------- Projects ----------
@@ -99,4 +100,182 @@ export async function loadAllVariants(path, { signal } = {}) {
     after = data.next || undefined
   } while (after)
   return { ...data, items, next: null }
+}
+
+// ---------- Customer quote (step 4) ----------
+// Every quote write needs `expectedQuoteRevision`: the current quote.quoteRevision,
+// or 0 before the quote is first saved.
+
+function quotePath(base, reference) {
+  return `${projectPath(base, reference)}/quote`
+}
+
+export function customerQuotePath(base, reference) {
+  return quotePath(base, reference)
+}
+
+export function issuedQuotesPath(base, reference) {
+  return `${quotePath(base, reference)}/issued-revisions`
+}
+
+// Saves the whole preparation form. The API replaces it, it does not merge.
+export function saveQuotePreparationRequest(base, reference, expectedQuoteRevision, preparation) {
+  return ['put', `${quotePath(base, reference)}/preparation`, { expectedQuoteRevision, preparation }]
+}
+
+// Read-only check that returns the customer document preview and a review digest.
+export async function reviewQuoteForIssue(base, reference, expectedQuoteRevision) {
+  const response = await api.post(`${quotePath(base, reference)}/issue-review`, { expectedQuoteRevision })
+  return response.data
+}
+
+export function issueQuoteRequest(base, reference, expectedQuoteRevision, expectedReviewDigest) {
+  return ['post', issuedQuotesPath(base, reference), { expectedQuoteRevision, expectedReviewDigest }]
+}
+
+export function withdrawQuoteRequest(base, reference, expectedQuoteRevision, issuedRevisionId, reason) {
+  return ['post', `${quotePath(base, reference)}/withdraw`, { expectedQuoteRevision, issuedRevisionId, reason }]
+}
+
+export function reopenQuoteRequest(base, reference, expectedQuoteRevision, issuedRevisionId, reason, validity) {
+  return ['post', `${quotePath(base, reference)}/reopen`, { expectedQuoteRevision, issuedRevisionId, reason, validity }]
+}
+
+// ---------- Quote PDF ----------
+
+// Creates the PDF for the current issued quote, or returns the one that already exists.
+// Answers right away; `readiness` is "ready" or "pending_or_interrupted".
+export function requestQuotePdf(base, reference, issued) {
+  return mutate('post', `${quotePath(base, reference)}/pdf-artifacts`, {
+    issuedRevisionId: issued.issuedRevisionId,
+    expectedDocumentHash: issued.documentHash,
+    validityOperationId: issued.validityOperationId,
+    selection: 'current',
+  })
+}
+
+export function readQuotePdf(base, reference, artifactId) {
+  return readData(`${quotePath(base, reference)}/pdf-artifacts/${artifactId}`)
+}
+
+// `downloadPath` from the API already starts with /api/v1; our client adds that itself.
+export function downloadQuotePdf(downloadPath) {
+  return downloadBytes(downloadPath.replace(/^\/api\/v1/, ''))
+}
+
+// ---------- Client details used by the quote form ----------
+
+export function clientPath(base, clientId) {
+  return `${base}/clients/${clientId}`
+}
+
+export function clientAddressesPath(base, clientId, usage) {
+  return queryPath(`${clientPath(base, clientId)}/addresses`, { usage, state: 'active', limit: 50 })
+}
+
+export function clientContactsPath(base, clientId) {
+  return queryPath(`${clientPath(base, clientId)}/contacts`, { state: 'active', limit: 50 })
+}
+
+// ---------- Step 1: product prices ----------
+// "Review" calls are read-only checks that return a reviewDigest.
+// "Save" sends the same body again (without reviewForSave) plus that digest.
+
+function pricingHeadPaths(base, reference, kind) {
+  const root = `${projectPath(base, reference)}/${kind}`
+  return { current: `${root}/current`, history: root }
+}
+
+export const goodsPricingPaths = (base, reference) => pricingHeadPaths(base, reference, 'goods-pricing-revisions')
+export const decorationPricingPaths = (base, reference) => pricingHeadPaths(base, reference, 'decoration-pricing-revisions')
+export const quoteDraftPaths = (base, reference) => pricingHeadPaths(base, reference, 'quote-draft-revisions')
+
+export async function reviewGoodsPricing(base, reference, body) {
+  const response = await api.post(`${linesPath(base, reference)}/goods-preview`, { ...body, reviewForSave: true })
+  return response.data
+}
+
+export function saveGoodsPricingRequest(base, reference, body, reviewDigest) {
+  return ['post', goodsPricingPaths(base, reference).history, { ...body, expectedReviewDigest: reviewDigest }]
+}
+
+/**
+ * Price schedules a product can be priced with right now. Each choice is
+ * { key, label, pricing } where `pricing` is the selector the API expects.
+ */
+export async function loadPricingChoices(base, productId, now = new Date()) {
+  const root = `${productPath(base, productId)}/pricing`
+  const choices = []
+
+  const tables = await readData(`${root}/tables`).catch(() => null)
+  const tableVersionId = tables?.source?.current?.versionId
+  if (tableVersionId) {
+    choices.push({ key: `tables:${tableVersionId}`, label: 'Price tables', pricing: { kind: 'price-tables', versionId: tableVersionId } })
+  }
+
+  // Published schedules include old versions too, so keep only the one active now.
+  let after
+  do {
+    const page = await readData(queryPath(`${root}/schedules`, { kind: 'published', limit: 50, after }))
+    for (const item of page.items || []) {
+      const started = new Date(item.start) <= now
+      const notEnded = !item.end || now < new Date(item.end)
+      if (!started || !notEnded) continue
+      if (item.pricingMode === 'basic') {
+        choices.push({ key: `basic:${item.id}`, label: 'Basic pricing', pricing: { kind: 'basic', versionId: item.id } })
+      } else {
+        const { agreementId, accountId, warehouseId } = item
+        choices.push({
+          key: `manual:${item.id}`,
+          label: `Price list · ${[agreementId, accountId, warehouseId].join(' / ')}`,
+          pricing: { versionId: item.id, agreementId, accountId, warehouseId },
+        })
+      }
+    }
+    after = page.next || undefined
+  } while (after)
+  return choices
+}
+
+// ---------- Step 2: decoration prices ----------
+
+export async function loadDecorationOptions(base, reference) {
+  let before
+  let items = []
+  do {
+    const page = await readData(queryPath(`${projectPath(base, reference)}/decoration-options`, { limit: 20, before }))
+    items = items.concat(page.items || [])
+    before = page.next || undefined
+  } while (before)
+  return items
+}
+
+export function decorationLocationsPath(base) {
+  return queryPath(`${base}/master-data/decoration_location`, { status: 'active', limit: 50 })
+}
+
+export async function reviewDecorationPricing(base, reference, body) {
+  const response = await api.post(`${linesPath(base, reference)}/decoration-preview`, { ...body, reviewForSave: true })
+  return response.data
+}
+
+export function saveDecorationPricingRequest(base, reference, body, reviewDigest) {
+  return ['post', decorationPricingPaths(base, reference).history, { ...body, expectedReviewDigest: reviewDigest }]
+}
+
+// ---------- Step 3: combine into a quote draft ----------
+
+// Plain preview: works even before every charge has a choice, and lists all charges.
+export async function previewQuoteDraft(base, reference, body) {
+  const response = await api.post(`${projectPath(base, reference)}/quote-draft-preview`, body)
+  return response.data
+}
+
+export async function reviewQuoteDraft(base, reference, body) {
+  const response = await api.post(`${projectPath(base, reference)}/quote-draft-preview`, { ...body, reviewForSave: true })
+  return response.data
+}
+
+export function saveQuoteDraftRequest(base, reference, body, reviewDigest) {
+  return ['post', quoteDraftPaths(base, reference).history, { ...body, expectedReviewDigest: reviewDigest }]
 }

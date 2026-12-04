@@ -1,0 +1,110 @@
+/* Quote tab on the project page. Uses the shared theme tokens only. */
+
+/* ---------- Step bar ---------- */
+.quote-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-xs); margin: 0 0 var(--space-lg); padding: 0; list-style: none; counter-reset: none; }
+.quote-steps li { position: relative; min-width: 0; }
+.quote-steps button { display: flex; align-items: center; gap: var(--space-sm); width: 100%; padding: var(--space-sm) var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md);
+  background: rgb(var(--color-surface-muted) / .25); color: rgb(var(--color-text-muted)); font: inherit; font-size: .875rem; text-align: left; cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.quote-steps button:hover { border-color: rgb(var(--color-primary) / .45); color: rgb(var(--color-text-base)); }
+.quote-steps button:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
+.quote-step-number { flex-shrink: 0; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: var(--radius-pill); background: rgb(var(--color-surface-muted)); font-weight: 600; font-size: .8125rem; }
+.quote-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.quote-steps .is-active button { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary-soft) / .55); color: rgb(var(--color-text-base)); }
+.quote-steps .is-active .quote-step-number { background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
+.quote-steps .is-done .quote-step-number { background: rgb(var(--color-success)); color: rgb(var(--color-surface)); }
+
+/* ---------- Step panels ---------- */
+.quote-step { display: grid; gap: var(--space-md); animation: project-fade-in var(--duration-normal) var(--ease-decelerate); }
+.quote-step-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
+.quote-step-head h2 { margin: 0 0 var(--space-tiny); font-size: 1.125rem; }
+.quote-step-head p { margin: 0; max-width: 42rem; }
+.quote-step-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.quote-callout { display: flex; gap: var(--space-sm); align-items: flex-start; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md);
+  background: rgb(var(--color-info-muted) / .5); border: 1px solid rgb(var(--color-info) / .3); font-size: .875rem; }
+.quote-callout > svg { flex-shrink: 0; margin-top: .1rem; color: rgb(var(--color-info)); }
+.quote-callout.is-warning { background: rgb(var(--color-warning-muted) / .55); border-color: rgb(var(--color-warning) / .35); }
+.quote-callout.is-warning > svg { color: rgb(var(--color-warning)); }
+.quote-callout p { margin: 0; }
+
+/* ---------- Price tables ---------- */
+.quote-table-wrap { overflow-x: auto; border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
+.quote-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.quote-table th { text-align: left; font-weight: 500; font-size: .8125rem; color: rgb(var(--color-text-muted)); padding: var(--space-sm) var(--space-md); background: rgb(var(--color-surface-muted) / .35); }
+.quote-table td { padding: var(--space-sm) var(--space-md); border-top: 1px solid rgb(var(--color-border-subtle)); vertical-align: top; overflow-wrap: anywhere; }
+.quote-table .is-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.quote-table tfoot td { font-weight: 600; background: rgb(var(--color-surface-muted) / .25); }
+.quote-table small { display: block; color: rgb(var(--color-text-muted)); }
+.quote-table .quote-problem { color: rgb(var(--color-danger)); font-size: .8125rem; }
+.quote-table select, .quote-table input { max-width: 100%; }
+
+.quote-total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-md); padding: var(--space-md); border-radius: var(--radius-md); background: rgb(var(--color-primary-soft) / .45); }
+.quote-total strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
+.quote-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-sm); }
+.quote-summary-grid > div { padding: var(--space-sm) var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
+.quote-summary-grid dt { color: rgb(var(--color-text-muted)); font-size: .8125rem; }
+.quote-summary-grid dd { margin: var(--space-tiny) 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---------- Toggle buttons (Charge separately / Included) ---------- */
+.quote-toggle { display: inline-flex; border: 1px solid rgb(var(--color-border-control)); border-radius: var(--radius-pill); overflow: hidden; }
+.quote-toggle button { padding: .3rem .75rem; border: 0; background: transparent; color: rgb(var(--color-text-muted)); font: inherit; font-size: .8125rem; cursor: pointer; white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.quote-toggle button[aria-pressed="true"] { background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
+.quote-toggle button:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: -2px; }
+
+/* ---------- Forms inside steps ---------- */
+.quote-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.quote-form-grid .is-wide { grid-column: 1 / -1; }
+.quote-check { display: flex; gap: var(--space-sm); align-items: flex-start; font-size: .9rem; cursor: pointer; }
+.quote-check input { margin-top: .2rem; width: 1rem; height: 1rem; accent-color: rgb(var(--color-primary)); }
+.quote-placement-list { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
+.quote-placement-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-sm) var(--space-md);
+  border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); animation: project-slide-in var(--duration-normal) var(--ease-decelerate); }
+.quote-placement-list li > div { min-width: 0; display: grid; }
+
+/* ---------- Issued quote card ---------- */
+.quote-issued { display: grid; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border: 1px solid rgb(var(--color-success) / .4); border-radius: var(--radius-lg); background: rgb(var(--color-success-muted) / .3); }
+.quote-issued-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); align-items: center; }
+.quote-issued-head h3 { margin: 0; font-size: 1.25rem; letter-spacing: .02em; }
+.quote-document { display: grid; gap: var(--space-md); }
+
+/* ---------- History ---------- */
+.quote-history { border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
+.quote-history summary { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); cursor: pointer; list-style: none; font-size: .875rem; font-weight: 500; }
+.quote-history summary::-webkit-details-marker { display: none; }
+.quote-history summary > span { flex: 1; }
+.quote-history[open] summary > svg:last-child { transform: rotate(180deg); }
+.quote-history-body { padding: 0 var(--space-md) var(--space-md); }
+.quote-history-body ol { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.quote-history-body li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); padding: var(--space-xs) 0; border-top: 1px solid rgb(var(--color-border-subtle)); font-size: .875rem; }
+.quote-history-pager { display: flex; justify-content: flex-end; gap: var(--space-sm); }
+
+@media (prefers-reduced-motion: reduce) {
+  .quote-step, .quote-placement-list li { animation: none; }
+}
+
+@media (max-width: 760px) {
+  .quote-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quote-form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .quote-steps button { padding: var(--space-xs) var(--space-sm); }
+  .quote-step-actions { width: 100%; }
+  .quote-step-actions > button { flex: 1; }
+}
+
+/* ---------- Small extras ---------- */
+.quote-saved-badge { display: inline-flex; align-items: center; gap: var(--space-xs); padding: .25rem .7rem; border-radius: var(--radius-pill);
+  background: rgb(var(--color-success-muted) / .7); color: rgb(var(--color-success)); font-size: .8125rem; font-weight: 600; }
+.quote-fieldset { display: grid; gap: var(--space-sm); min-width: 0; margin: 0; padding: var(--space-sm) var(--space-md) var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
+.quote-fieldset legend { padding: 0 var(--space-xs); font-size: .875rem; font-weight: 600; }
+.quote-textarea { display: grid; gap: var(--space-xs); font-size: .875rem; font-weight: 500; }
+.quote-textarea textarea { width: 100%; padding: .6rem .75rem; border: 1px solid rgb(var(--color-border-control)); border-radius: var(--radius-control);
+  background: rgb(var(--color-surface)); color: rgb(var(--color-text-base)); font: inherit; font-weight: 400; resize: vertical; }
+.quote-textarea textarea:focus { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 1px; }
+.quote-problems { margin: 0; padding-left: 1.25rem; color: rgb(var(--color-danger)); font-size: .875rem; }
+.quote-callout ul { margin: var(--space-xs) 0 0; padding-left: 1.1rem; }
+.quote-subheading { margin: 0 0 var(--space-xs); font-size: .9375rem; }
+.quote-terms { margin: 0; white-space: pre-wrap; font-size: .875rem; }
+.quote-summary-grid[aria-busy="true"] dd { opacity: .55; transition: opacity var(--duration-fast) var(--ease-standard); }
+.project-quote > .panel { display: grid; gap: var(--space-md); }

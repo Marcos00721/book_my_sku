@@ -74,6 +74,17 @@ export async function uploadBytes(path, bytes, type, signal, onProgress) {
     .catch(handleError)
 }
 
+// Authenticated binary download (e.g. a quote PDF). Tokens stay in headers,
+// never in the URL. Returns the file as a Blob.
+export async function downloadBytes(path, signal) {
+  const headers = await authHeaders({})
+  headers.set('Accept', 'application/pdf, application/octet-stream')
+  return client
+    .get(path, { headers, signal, responseType: 'blob' })
+    .then((response) => response.data)
+    .catch(handleError)
+}
+
 // Headerless calls still send JSON headers, but never an Authorization header.
 function jsonHeaders({ headers, idempotencyKey } = {}) {
   const result = new axios.AxiosHeaders(headers)
