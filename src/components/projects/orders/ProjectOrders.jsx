@@ -9,6 +9,7 @@ import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elemen
 import { SuccessNotice } from '../SuccessNotice'
 import { QuoteDocument } from '../quote/QuoteDocument'
 import { AcceptanceDialog } from './AcceptanceDialog'
+import { PurchasingPlan } from '../procurement/PurchasingPlan'
 import '../../../styles/project-quote.css'
 
 const requiredGrants = { 'products.view': 'Products', 'master_data.view': 'Master data', 'clients.view': 'Clients' }
@@ -120,5 +121,6 @@ function OrderDetail({ reference, orderId }) {
         <div><dt>Recorded</dt><dd>{dateLabel(acceptance.recordedAt)}</dd></div>
       </dl>
     </details>
+    <PurchasingPlan reference={reference} order={order.data} />
   </div>
 }

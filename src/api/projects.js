@@ -300,3 +300,46 @@ export function salesOrdersPath(base, reference, before) {
 export function salesOrderPath(base, reference, orderId) {
   return `${projectPath(base, reference)}/sales-orders/${orderId}`
 }
+
+// ---------- Purchasing plan (procurement) ----------
+// One plan per Sales Order. "Review" is read-only; "apply" saves the reviewed plan.
+
+function procurementPath(base, reference, orderId) {
+  return salesOrderPath(base, reference, orderId)
+}
+
+// Read-only review. With only { orderRevisionId, expectedDocumentHash } it returns the
+// order's products and decorations (`source`). With { intent, expectedPlanRevision, drafts }
+// it reviews a full plan and returns a reviewDigest for saving.
+export async function reviewProcurement(base, reference, orderId, body) {
+  const response = await api.post(`${procurementPath(base, reference, orderId)}/procurement-review`, body)
+  return response.data
+}
+
+export function procurementPlanPath(base, reference, orderId, revision) {
+  return queryPath(`${procurementPath(base, reference, orderId)}/procurement-plan`, { revision })
+}
+
+export function applyPlanRequest(base, reference, orderId, envelope, reviewDigest) {
+  return ['post', `${procurementPath(base, reference, orderId)}/procurement-plan`,
+    { ...envelope, action: 'apply', expectedReviewDigest: reviewDigest }]
+}
+
+// Records a "check for changes" against the current suppliers, addresses and products.
+export function inspectPlan(base, reference, orderId, expectedPlanRevision) {
+  return mutate('post', `${procurementPath(base, reference, orderId)}/procurement-plan`, { action: 'inspect', expectedPlanRevision })
+}
+
+// ---------- Suppliers (for the purchasing plan) ----------
+
+export function readSupplier(base, supplierId) {
+  return readData(`${base}/suppliers/${supplierId}`)
+}
+
+export async function readSupplierReceivingAddresses(base, supplierId) {
+  const [list, defaults] = await Promise.all([
+    readData(queryPath(`${base}/suppliers/${supplierId}/addresses`, { purpose: 'receiving', status: 'active', limit: 50 })),
+    readData(`${base}/suppliers/${supplierId}/defaults`).catch(() => null),
+  ])
+  return { items: list.items || [], defaultId: defaults?.receivingAddressId || null }
+}
