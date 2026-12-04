@@ -72,7 +72,7 @@ test('Projects navigation loads real list columns and opens detail and activity 
   await page.goto('/app')
   await page.getByRole('navigation', { name: 'Workspace navigation' }).getByRole('link', { name: 'Projects', exact: true }).click()
   await expect(page).toHaveURL(/\/app\/projects$/)
-  await expect(page.getByRole('columnheader')).toHaveText(['Project', 'Client', 'Owner', 'Requested in-hands', 'Created'])
+  await expect(page.getByRole('columnheader')).toHaveText(['Project', 'Client', 'Owner', 'Requested in-hands', 'Created', 'Actions'])
   await expect(page.getByRole('cell', { name: 'Acme Studio' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Alex Smith' })).toBeVisible()
   expect(requests.find(item => item.url.pathname === endpoint).url.searchParams.get('limit')).toBe('25')
@@ -233,7 +233,7 @@ test('backend unavailable renders retry without inventing an empty list', async 
   } })
   await page.goto('/app/projects')
   await expect(page.getByRole('alert')).toContainText('Projects are not available for this workspace yet.')
-  await expect(page.getByRole('heading', { name: 'Your next project starts here' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'No projects yet' })).toHaveCount(0)
   unavailable = false
   await page.getByRole('button', { name: 'Reload latest data' }).click()
   await expect(page.getByRole('link', { name: /Conference merchandise PRJ-/ })).toBeVisible()
@@ -246,11 +246,11 @@ test('empty and filtered empty states preserve filters and offer a reset', async
     return true
   } })
   await page.goto('/app/projects')
-  await expect(page.getByRole('heading', { name: 'Your next project starts here' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible()
   await page.getByRole('searchbox', { name: 'Search projects' }).fill('Missing project')
   await expect(page.getByRole('heading', { name: 'No matching projects' })).toBeVisible()
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Your next project starts here' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible()
 })
 
 test('Quick create opens Add project and uses the returned Project reference', async ({ page }) => {
