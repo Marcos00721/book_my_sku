@@ -11,6 +11,7 @@ import { ProjectClient, ProjectMember } from '../../components/projects/ProjectR
 import { ProjectForm } from '../../components/projects/ProjectForm'
 import { ProjectProducts } from '../../components/projects/ProjectProducts'
 import { ProjectQuote } from '../../components/projects/quote/ProjectQuote'
+import { ProjectOrders } from '../../components/projects/orders/ProjectOrders'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { TextLink } from '../../components/common/TextLink'
 import { RichText } from '../../components/common/RichText'
@@ -61,6 +62,7 @@ function ProjectDetail({ reference }) {
       { value: 'overview', label: 'Overview' },
       { value: 'products', label: 'Products' },
       { value: 'quote', label: 'Quote' },
+      { value: 'order', label: 'Order' },
       { value: 'activity', label: 'Activity' },
     ],
   }
@@ -71,7 +73,8 @@ function ProjectDetail({ reference }) {
 
     {tab === 'overview' && <ProjectOverview project={project} owners={owners} onAddProducts={() => setTab('products')} />}
     {tab === 'products' && <ProjectProducts reference={project.reference} />}
-    {tab === 'quote' && <ProjectQuote project={project} goToProducts={() => setTab('products')} />}
+    {tab === 'quote' && <ProjectQuote project={project} goToProducts={() => setTab('products')} goToOrders={() => setTab('order')} />}
+    {tab === 'order' && <ProjectOrders project={project} goToQuote={() => setTab('quote')} />}
     {tab === 'activity' && <ProjectActivity key={project.revision} reference={project.reference} />}
 
     {editing && <ProjectForm project={project} close={() => setEditing(false)}

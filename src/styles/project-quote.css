@@ -108,3 +108,18 @@
 .quote-terms { margin: 0; white-space: pre-wrap; font-size: .875rem; }
 .quote-summary-grid[aria-busy="true"] dd { opacity: .55; transition: opacity var(--duration-fast) var(--ease-standard); }
 .project-quote > .panel { display: grid; gap: var(--space-md); }
+
+/* ---------- Sales orders (Order tab) ---------- */
+.project-quote { display: grid; gap: var(--space-md); }
+.order-list { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
+.order-list > li { border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); overflow: hidden; animation: project-slide-in var(--duration-normal) var(--ease-decelerate); }
+.order-row { display: flex; align-items: center; gap: var(--space-md); width: 100%; padding: var(--space-sm) var(--space-md); border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard); }
+.order-row:hover { background: rgb(var(--color-surface-muted) / .4); }
+.order-row:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: -2px; }
+.order-row > svg:first-child { color: rgb(var(--color-primary-ink)); flex-shrink: 0; }
+.order-row-main { flex: 1; min-width: 0; display: grid; }
+.order-row-main .muted { font-size: .8125rem; }
+.order-row[aria-expanded="true"] .order-row-chevron { transform: rotate(180deg); }
+.order-detail { display: grid; gap: var(--space-md); padding: var(--space-md); border-top: 1px solid rgb(var(--color-border-subtle)); }
+@media (prefers-reduced-motion: reduce) { .order-list > li { animation: none; } }

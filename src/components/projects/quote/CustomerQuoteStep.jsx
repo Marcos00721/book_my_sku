@@ -11,7 +11,7 @@ import { QuoteDocument } from './QuoteDocument'
 import { buildPreparation, chargeChoices, checkForm, formFromPreparation, quoteBlockerMessages } from './quoteForm'
 
 /** Step 4: customer details, tax/freight, terms and dates; then review and issue. */
-export function CustomerQuoteStep({ reference, project, lines, draft, draftReady, quoteData, canEdit, saved, goToStep }) {
+export function CustomerQuoteStep({ reference, project, lines, draft, draftReady, quoteData, canEdit, saved, goToStep, goToOrders }) {
   const workspace = useWorkspace()
   const quote = quoteData.quote
   const issued = quoteData.issued
@@ -27,7 +27,7 @@ export function CustomerQuoteStep({ reference, project, lines, draft, draftReady
       {issued && !showForm && canEdit && <Action variant="secondary" onClick={() => setShowForm(true)}>Make a new version</Action>}
     </div>
 
-    {issued && <IssuedQuoteCard reference={reference} quote={quote} issued={issued} canEdit={canEdit} changed={saved} />}
+    {issued && <IssuedQuoteCard reference={reference} quote={quote} issued={issued} canEdit={canEdit} changed={saved} goToOrders={goToOrders} />}
 
     {!draftReady && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
       <p>Save the quote draft in step 3 first. The quote is built from that draft.</p>

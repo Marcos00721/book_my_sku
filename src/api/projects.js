@@ -279,3 +279,24 @@ export async function reviewQuoteDraft(base, reference, body) {
 export function saveQuoteDraftRequest(base, reference, body, reviewDigest) {
   return ['post', quoteDraftPaths(base, reference).history, { ...body, expectedReviewDigest: reviewDigest }]
 }
+
+// ---------- Client approval and Sales Orders ----------
+
+// Read-only check of the approval details against the issued quote.
+export async function reviewAcceptance(base, reference, body) {
+  const response = await api.post(`${quotePath(base, reference)}/acceptance-review`, body)
+  return response.data
+}
+
+// Confirms the approval and creates the Sales Order (same body + review digest).
+export function recordAcceptanceRequest(base, reference, body, reviewDigest) {
+  return ['post', `${quotePath(base, reference)}/acceptances`, { ...body, expectedReviewDigest: reviewDigest }]
+}
+
+export function salesOrdersPath(base, reference, before) {
+  return queryPath(`${projectPath(base, reference)}/sales-orders`, { limit: 10, before })
+}
+
+export function salesOrderPath(base, reference, orderId) {
+  return `${projectPath(base, reference)}/sales-orders/${orderId}`
+}

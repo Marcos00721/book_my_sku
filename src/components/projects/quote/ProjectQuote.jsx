@@ -20,7 +20,7 @@ const requiredGrants = {
 }
 
 /** "Quote" tab: 1 Prices → 2 Decoration → 3 Combine → 4 Quote. */
-export function ProjectQuote({ project, goToProducts }) {
+export function ProjectQuote({ project, goToProducts, goToOrders }) {
   const workspace = useWorkspace()
   const missing = Object.entries(requiredGrants).filter(([grant]) => !workspace.can(grant)).map(([, name]) => name)
   if (missing.length) {
@@ -28,10 +28,10 @@ export function ProjectQuote({ project, goToProducts }) {
       To work on quotes you also need view access to: {missing.join(', ')}. Ask your workspace owner.
     </Empty>
   }
-  return <QuoteWorkspace project={project} goToProducts={goToProducts} />
+  return <QuoteWorkspace project={project} goToProducts={goToProducts} goToOrders={goToOrders} />
 }
 
-function QuoteWorkspace({ project, goToProducts }) {
+function QuoteWorkspace({ project, goToProducts, goToOrders }) {
   const workspace = useWorkspace()
   const reference = project.reference
   const lines = useResource(projectLinesPath(workspace.base, reference), { load: loadAllLines })
@@ -78,7 +78,7 @@ function QuoteWorkspace({ project, goToProducts }) {
         ? <ListSkeleton variant="list" label="Loading quote…" />
         : quote.error
           ? <ErrorNotice error={quote.error} retry={quote.reload} />
-          : <CustomerQuoteStep {...shared} draft={draft.data} draftReady={draftReady} quoteData={quote.data} />)}
+          : <CustomerQuoteStep {...shared} draft={draft.data} draftReady={draftReady} quoteData={quote.data} goToOrders={goToOrders} />)}
     </section>
   </div>
 }

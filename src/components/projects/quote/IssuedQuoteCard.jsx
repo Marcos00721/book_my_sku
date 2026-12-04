@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, FileText, RotateCcw, XCircle } from 'lucide-react'
+import { ClipboardCheck, Download, FileText, RotateCcw, XCircle } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { downloadQuotePdf, readQuotePdf, reopenQuoteRequest, requestQuotePdf, withdrawQuoteRequest } from '../../../api/projects'
 import { Badge } from '../../common/Badge'
@@ -10,7 +10,7 @@ import { ReasonDialog } from './ReasonDialog'
 import { statusLabel, statusTone, validityLabel } from './quoteForm'
 
 /** The issued quote: number, status, document, PDF download, withdraw and reopen. */
-export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed }) {
+export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed, goToOrders }) {
   const [dialog, setDialog] = useState(null) // 'withdraw' | 'reopen' | null
   const [showDocument, setShowDocument] = useState(false)
   const status = quote.status
@@ -34,6 +34,9 @@ export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed }) 
 
     <div className="quote-step-actions">
       {status === 'active' && <PdfButton reference={reference} issued={issued} />}
+      {status === 'active' && goToOrders && <Action variant="secondary" onClick={goToOrders}>
+        <ClipboardCheck size={16} aria-hidden="true" />Client approved? Record it
+      </Action>}
       <Action variant="text-button" onClick={() => setShowDocument(value => !value)}>
         <FileText size={16} aria-hidden="true" />{showDocument ? 'Hide quote' : 'View quote'}
       </Action>
