@@ -138,3 +138,10 @@
 .po-card-ship { display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; font-size: .8125rem; color: rgb(var(--color-text-muted)); overflow-wrap: anywhere; }
 .po-card-ship > svg { flex-shrink: 0; margin-top: .1rem; }
 @media (prefers-reduced-motion: reduce) { .po-card { animation: none; } }
+
+/* ---------- Owner: costs and purchase orders ---------- */
+.owner-purchasing { display: grid; gap: var(--space-md); padding: var(--space-md); border: 1px dashed rgb(var(--color-warning) / .45); border-radius: var(--radius-lg); }
+.owner-purchasing .quote-subheading { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.issued-po { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); padding: var(--space-sm) var(--space-md); }
+.issued-po > svg:first-child { color: rgb(var(--color-primary-ink)); flex-shrink: 0; }
+.issued-po .order-row-main { flex: 1 1 14rem; }

@@ -220,7 +220,9 @@ test('the full quote journey sends the exact contract bodies and downloads the P
   expect(goodsReview.asOf).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
   await page.getByRole('button', { name: 'Save prices' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Product prices saved.' })).toBeVisible()
-  const { reviewForSave: _ignored, ...goodsSaveExpected } = goodsReview
+  // Save sends the reviewed body again, without reviewForSave.
+  const goodsSaveExpected = { ...goodsReview }
+  delete goodsSaveExpected.reviewForSave
   expect(last(requests, 'POST', `${projectUrl}/goods-pricing-revisions`).body).toEqual({ ...goodsSaveExpected, expectedReviewDigest: 'd'.repeat(64) })
 
   // Step 2: the next unfinished step opens on its own.

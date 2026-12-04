@@ -8,6 +8,7 @@ import { Action, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elemen
 import { SuccessNotice } from '../SuccessNotice'
 import { PlanEditor } from './PlanEditor'
 import { PurchaseOrderCards } from './PurchaseOrderCards'
+import { OwnerPurchasing } from './OwnerPurchasing'
 import { planBlockerMessages } from './planBuilder'
 
 // Access the purchasing plan needs on top of the order screens.
@@ -26,7 +27,8 @@ export function PurchasingPlan({ reference, order }) {
 function PlanSection({ reference, order }) {
   const workspace = useWorkspace()
   const [viewRevision, setViewRevision] = useState('')
-  const plan = useResource(procurementPlanPath(workspace.base, reference, order.orderId, viewRevision || undefined))
+  // The Owner also gets costs and issued PO documents.
+  const plan = useResource(procurementPlanPath(workspace.base, reference, order.orderId, viewRevision || undefined, { includeCosts: workspace.owner }))
   const [editing, setEditing] = useState(false)
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState(null)
@@ -95,6 +97,7 @@ function PlanSection({ reference, order }) {
               <PurchaseOrderCards drafts={saved.drafts} intent={saved.intent} review={saved.review} />
               {planBlockerMessages(saved.blockers).length > 0 && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
                 <div><p>To fix before ordering:</p><ul>{planBlockerMessages(saved.blockers).map(text => <li key={text}>{text}</li>)}</ul></div></div>}
+              {workspace.owner && !showingOld && <OwnerPurchasing reference={reference} orderId={order.orderId} data={plan.data} reload={plan.reload} />}
             </>}
   </section>
 }

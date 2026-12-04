@@ -316,8 +316,9 @@ export async function reviewProcurement(base, reference, orderId, body) {
   return response.data
 }
 
-export function procurementPlanPath(base, reference, orderId, revision) {
-  return queryPath(`${procurementPath(base, reference, orderId)}/procurement-plan`, { revision })
+// `includeCosts: true` adds the Owner-only costs and issued PO documents.
+export function procurementPlanPath(base, reference, orderId, revision, { includeCosts } = {}) {
+  return queryPath(`${procurementPath(base, reference, orderId)}/procurement-plan`, { revision, includeCosts: includeCosts ? 'true' : undefined })
 }
 
 export function applyPlanRequest(base, reference, orderId, envelope, reviewDigest) {
@@ -342,4 +343,58 @@ export async function readSupplierReceivingAddresses(base, supplierId) {
     readData(`${base}/suppliers/${supplierId}/defaults`).catch(() => null),
   ])
   return { items: list.items || [], defaultId: defaults?.receivingAddressId || null }
+}
+
+// ---------- Purchase orders (Owner only) ----------
+// Costs, issuing and withdrawing reuse the review endpoint with the saved plan "envelope".
+
+// The saved plan in the exact shape the review endpoint accepts.
+export function planEnvelope(plan) {
+  return {
+    intent: plan.intent,
+    expectedPlanRevision: plan.revision,
+    drafts: plan.drafts.map(draft => ({
+      id: draft.id,
+      label: draft.label,
+      lines: draft.lines.map(line => ({ id: line.id, shipmentId: line.shipmentId, quantityEach: line.quantityEach })),
+    })),
+  }
+}
+
+function planCommandPath(base, reference, orderId) {
+  return `${procurementPath(base, reference, orderId)}/procurement-plan`
+}
+
+export function saveCostsRequest(base, reference, orderId, body) {
+  return ['post', planCommandPath(base, reference, orderId), { action: 'save_costs', ...body }]
+}
+
+export function issuePosRequest(base, reference, orderId, body) {
+  return ['post', planCommandPath(base, reference, orderId), { action: 'issue_pos', ...body }]
+}
+
+export function withdrawPosRequest(base, reference, orderId, body) {
+  return ['post', planCommandPath(base, reference, orderId), { action: 'withdraw_pos', ...body }]
+}
+
+// Printable HTML views of issued POs; their hashes are needed to make the PDF.
+export function readPoPrintViews(base, reference, orderId, poIds) {
+  const query = new URLSearchParams({ includeCosts: 'true', documentView: 'html' })
+  for (const id of poIds) query.append('documentIds', id)
+  return readData(`${planCommandPath(base, reference, orderId)}?${query}`)
+}
+
+export function preparePoDocuments(base, reference, orderId, documents) {
+  return mutate('post', planCommandPath(base, reference, orderId), { action: 'prepare_po_documents', documents })
+}
+
+// `downloadPath` from the API already starts with /api/v1; our client adds that itself.
+export function downloadPoPdf(downloadPath) {
+  return downloadBytes(downloadPath.replace(/^\/api\/v1/, ''))
+}
+
+export function readSupplierOrderingAddress(base, supplierId) {
+  return readData(queryPath(`${base}/suppliers/${supplierId}/addresses`, { purpose: 'ordering', status: 'active', limit: 50 }))
+    .then(list => list.items?.[0] || null)
+    .catch(() => null)
 }
