@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
+const WARM_WINDOW = 400
+let lastHoverClose = -Infinity
+
 /** A themed tooltip without a wrapper that could change its trigger's layout. */
 export function Tooltip({ content, children }) {
   const id = useId()
@@ -18,13 +21,18 @@ export function Tooltip({ content, children }) {
   function show(element, immediate = false) {
     cancelTimer()
     setAnchor(element)
-    if (immediate) setOpen(true)
+    // Scanning a row of controls should not pay the hover delay on each one.
+    if (immediate || performance.now() - lastHoverClose < WARM_WINDOW) setOpen(true)
     else timer.current = setTimeout(() => setOpen(true), 350)
   }
 
   function leave() {
     cancelTimer()
-    if (!focused.current) timer.current = setTimeout(() => setOpen(false), 120)
+    if (focused.current) return
+    timer.current = setTimeout(() => {
+      if (tipRef.current && !tipRef.current.hidden) lastHoverClose = performance.now()
+      setOpen(false)
+    }, 120)
   }
 
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -38,7 +46,11 @@ export function Tooltip({ content, children }) {
     const { width, height } = tip.getBoundingClientRect()
     const gap = 10
     const margin = 10
-    const below = rect.top < height + gap + margin
+    const spaceAbove = rect.top - gap - margin
+    const spaceBelow = window.innerHeight - rect.bottom - gap - margin
+    // Prefer above; drop below only when that side actually has more room.
+    const below = height > spaceAbove && spaceBelow > spaceAbove
+    tip.dataset.side = below ? 'bottom' : 'top'
     const left = Math.max(margin, Math.min(
       rect.left + rect.width / 2 - width / 2,
       window.innerWidth - width - margin,
@@ -106,8 +118,15 @@ export function Tooltip({ content, children }) {
       hovered.current = false
       leave()
     }}
+    onPointerDown={(event) => {
+      props.onPointerDown?.(event)
+      // Acting on the control before the delay ends means the hint is not wanted.
+      cancelTimer()
+    }}
     onFocus={(event) => {
       props.onFocus?.(event)
+      // A mouse click also focuses the control; only keyboard focus needs the hint.
+      if (!event.currentTarget.matches(':focus-visible')) return
       focused.current = true
       show(event.currentTarget, true)
     }}

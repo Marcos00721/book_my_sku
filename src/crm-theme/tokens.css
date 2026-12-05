@@ -82,16 +82,16 @@
   --layer-skip: 100;
   --layer-confirm: 1000;
   /* Lagoon teal brand with slate surfaces and a peach accent. */
-  --color-canvas: 241 244 249;
+  --color-canvas: 236 240 246;
   --color-surface: 250 251 253;
   --color-surface-muted: 229 234 242;
   --color-surface-raised: 255 255 255;
-  --color-primary: 15 143 132;
-  --color-primary-hover: 18 160 147;
+  /* The fill is deep enough for white labels (5.5:1); hover goes deeper. */
+  --color-primary: 11 118 109;
+  --color-primary-hover: 8 102 94;
   --color-primary-soft: 204 240 236;
-  --color-primary-disabled: 178 207 205;
-  /* Deep ink keeps small labels readable on the brand fill. */
-  --color-on-primary: 3 20 24;
+  --color-primary-disabled: 133 176 171;
+  --color-on-primary: 255 255 255;
   --color-primary-ink: 8 102 94;
   --color-primary-ink-hover: 7 81 75;
   --color-secondary: var(--color-accent);
@@ -103,8 +103,8 @@
   --color-accent-soft: 247 231 218;
   --color-on-accent: 30 26 24;
   --color-text-base: 25 33 49;
-  --color-text-muted: 73 84 104;
-  --color-text-subtle: 88 99 119;
+  --color-text-muted: 60 70 90;
+  --color-text-subtle: 94 105 125;
   --color-border-subtle: 196 205 219;
   --color-border-control: 122 135 155;
   --color-danger: 171 37 48;
@@ -161,7 +161,7 @@
   --glass-blur: 32px;
   --glass-header-blur: 44px;
   --modal-backdrop-blur: 8px;
-  --glass-saturation: 200%;
+  --glass-saturation: 150%;
   --canvas-glow-opacity-1: 0.06;
   --canvas-glow-opacity-2: 0.05;
   --canvas-glow-opacity-3: 0.02;
@@ -191,20 +191,23 @@
 .dark {
   color-scheme: dark;
   --color-canvas: 15 23 42;
-  --color-surface: 58 65 80;
-  --color-surface-muted: 45 52 67;
-  --color-surface-raised: 65 71 86;
+  /* Surface matches what the 8% glass tint renders over the canvas. */
+  --color-surface: 34 42 59;
+  --color-surface-muted: 25 33 51;
+  --color-surface-raised: 42 50 68;
   --color-primary: 18 182 166;
   --color-primary-hover: 45 202 185;
-  --color-primary-soft: 8 48 52;
+  --color-primary-soft: 12 66 68;
   --color-primary-disabled: 42 88 89;
+  /* The dark-theme fill is bright, so labels on it stay deep ink. */
+  --color-on-primary: 3 20 24;
   --color-primary-ink: 96 222 204;
   --color-primary-ink-hover: 153 246 228;
   --color-accent-soft: 73 54 44;
   --color-text-base: 248 250 252;
   --color-text-muted: 212 217 226;
   --color-text-subtle: 187 195 208;
-  --color-border-subtle: 105 114 132;
+  --color-border-subtle: 71 81 100;
   --color-border-control: 153 165 184;
   --color-danger: 255 163 169;
   --color-danger-muted: 61 29 34;
@@ -214,12 +217,12 @@
   --color-warning-muted: 56 43 20;
   --color-info: 148 194 255;
   --color-info-muted: 26 43 66;
-  /* Reference Strong preset: 18% white, 32px blur, 25% border, 200% saturation. */
-  --glass-opacity: 0.18;
-  --glass-hover-opacity: 0.2;
-  --glass-border-opacity: 0.25;
-  --glass-border-hover-opacity: 0.3;
-  --glass-highlight-opacity: 0.12;
+  /* A light 8% tint keeps cards close to the navy canvas. */
+  --glass-opacity: 0.08;
+  --glass-hover-opacity: 0.1;
+  --glass-border-opacity: 0.14;
+  --glass-border-hover-opacity: 0.2;
+  --glass-highlight-opacity: 0.08;
   --canvas-glow-opacity-1: 0.12;
   --canvas-glow-opacity-2: 0.1;
   --canvas-glow-opacity-3: 0.04;

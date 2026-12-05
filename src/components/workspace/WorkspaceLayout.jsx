@@ -25,6 +25,7 @@ import { getAuthClient } from '../../services/auth'
 import { GlassSidebar } from '../common/GlassSidebar'
 import { AppTopbar } from '../common/AppTopbar'
 import { QuickCreate } from './QuickCreate'
+import { SettingsMenu } from './SettingsMenu'
 import { Action, ErrorNotice, ListSkeleton, Loading, PermissionDenied } from './Elements'
 
 export function WorkspaceLayout() {
@@ -49,12 +50,12 @@ export function WorkspaceLayout() {
     { to: '/app/clients', label: 'Clients', Icon: Building2 },
     { to: '/app/suppliers', label: 'Suppliers', Icon: Truck },
     { to: '/app/products', label: 'Products', Icon: Boxes },
-    { to: '/app/master-data', label: 'Reference lists', Icon: ListTree },
     { to: '/app/decoration-matrices', label: 'Decoration matrices', Icon: Paintbrush },
-    { to: '/app/team', label: 'Team', Icon: Users },
-    { to: '/app/roles', label: 'Roles & permissions', Icon: Shield },
-    { to: '/app/billing', label: 'Billing', Icon: CreditCard },
-    { to: '/app/integrations', label: 'Integrations', Icon: Plug },
+    { to: '/app/master-data', label: 'Reference lists', description: 'Dropdown values used across records', Icon: ListTree },
+    { to: '/app/team', label: 'Team', description: 'Invite and manage teammates', Icon: Users },
+    { to: '/app/roles', label: 'Roles & permissions', description: 'Control who can see and do what', Icon: Shield },
+    { to: '/app/billing', label: 'Billing', description: 'Plan, invoices and payment details', Icon: CreditCard },
+    { to: '/app/integrations', label: 'Integrations', description: 'Connect SAGE and other services', Icon: Plug },
   ].filter((link) => workspace.canVisit(link.to))
   const activeLinks = links.map((link) => ({
     ...link,
@@ -66,7 +67,11 @@ export function WorkspaceLayout() {
     { label: 'Overview', paths: ['/app'] },
     { label: 'Relationships', paths: ['/app/leads', '/app/projects', '/app/clients', '/app/suppliers'] },
     { label: 'Catalog', paths: ['/app/products', '/app/decoration-matrices'] },
-    { label: 'Workspace', paths: ['/app/master-data', '/app/team', '/app/roles', '/app/billing', '/app/integrations'] },
+  ].map(({ label, paths }) => ({ label, items: activeLinks.filter((link) => paths.includes(link.to)) }))
+  // Administration pages live in the topbar Settings menu instead of the sidebar.
+  const settingsSections = [
+    { label: 'Workspace', paths: ['/app/master-data', '/app/team', '/app/roles'] },
+    { label: 'Account', paths: ['/app/billing', '/app/integrations'] },
   ].map(({ label, paths }) => ({ label, items: activeLinks.filter((link) => paths.includes(link.to)) }))
   async function signOut() {
     setSigningOut(true)
@@ -120,6 +125,7 @@ export function WorkspaceLayout() {
               {workspace.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
             </select>}
             <QuickCreate key={`${workspace.base}:${location.key}`} />
+            <SettingsMenu key={location.key} sections={settingsSections} scope={workspace.organization.name} />
           </>}
         />
         <main id="workspace-main" ref={content} tabIndex={-1} className="workspace-main">

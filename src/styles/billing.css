@@ -325,3 +325,26 @@
     text-align: left;
   }
 }
+/* Checkout offer: per-seat rate on the left, seat total on the right; stacks when narrow. */
+.price-phase--split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md) var(--space-lg);
+}
+
+.price-phase--split > div {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.billing-panel .billing-phases {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+
+.billing-offer-details > .notice {
+  margin-bottom: var(--space-md);
+}
+
+.billing-consent > .crm-button + .crm-button {
+  margin-top: var(--space-sm);
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Archive, Pencil, Plus, RefreshCw, RotateCcw, Search, X } from 'lucide-react'
+import { Mail, Phone, Plus, RefreshCw, Search, UserRound, X } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
@@ -12,10 +12,12 @@ import { Action, Empty, ErrorNotice, ListSkeleton, PermissionDenied, Status } fr
 import { CursorPager } from '../../components/workspace/CursorPager'
 import { MutationRetry } from '../../components/workspace/RecordTools'
 import { formatNumber, stripPhoneFormatting } from '../../utils/phone'
-import { ClientContactDefaults } from './ClientContactDefaults'
+import { DefaultBadges, DefaultToggle } from '../../components/common/DefaultToggle'
 import { ListViewSwitch } from '../../components/common/ListViewSwitch'
 import { useListView } from '../../hooks/useListView'
 import { useDebouncedCallback } from '../../hooks/useDebouncedCallback'
+
+const ROLES = [{ key: 'primary', label: 'Primary' }, { key: 'billing', label: 'Billing' }]
 
 export function ClientContacts(props) {
   const workspace = useWorkspace()
@@ -26,7 +28,6 @@ export function ClientContacts(props) {
 function ContactDirectory({ path, archived, reloadClient }) {
   const workspace = useWorkspace()
   const [editing, setEditing] = useState(null)
-  const [version, setVersion] = useState(0)
   const [state, setState] = useState('active')
   const [draft, setDraft] = useState('')
   const [search, setSearch] = useState('')
@@ -38,6 +39,8 @@ function ContactDirectory({ path, archived, reloadClient }) {
   const [view, setView] = useListView('client-contacts-view')
   const lifecycle = useMutation()
   const resource = useResource(queryPath(path, { state, search, limit: 25, after: pages.at(-1) }))
+  // Which contact is the client's primary / billing contact.
+  const defaults = useResource(`${path}/defaults`)
   const items = resource.data?.items || []
   const editable = !archived && workspace.canWrite('contacts.edit')
   const canCreate = !archived && workspace.canWrite('contacts.add')
@@ -46,7 +49,7 @@ function ContactDirectory({ path, archived, reloadClient }) {
 
   function changed() {
     resource.reload()
-    setVersion(value => value + 1)
+    defaults.reload()
     reloadClient()
   }
 
@@ -65,25 +68,51 @@ function ContactDirectory({ path, archived, reloadClient }) {
     })) changed()
   }
 
+  // Make this contact the primary/billing contact, or clear it if it already is.
+  async function toggleRole(contact, role) {
+    if (!defaults.data || locked) return
+    const held = defaults.data[`${role.key}ContactId`] === contact._id
+    if (await lifecycle.run('patch', `${path}/defaults`, {
+      expectedClientVersion: defaults.data.clientVersion,
+      [role.key]: held ? null : { contactId: contact._id, expectedVersion: contact.__v },
+    })) changed()
+  }
+
   const create = canCreate && <Action onClick={() => setEditing({})}><Plus size={16} aria-hidden="true" />Add contact</Action>
 
   function renderContact(contact) {
-    const channels = <div className="client-contact-channels">
-      {contact.email && <a className="app-link" href={`mailto:${contact.email}`}>{contact.email}</a>}
-      {contact.phone && <a className="app-link" href={`tel:+1${stripPhoneFormatting(formatNumber(contact.phone))}`}>{formatNumber(contact.phone)}</a>}
-      {!contact.email && !contact.phone && <span className="muted">No contact details</span>}
+    const active = contact.active !== false
+    const details = <div className="supplier-contact-details">
+      {contact.email && <p><Mail size={15} aria-hidden="true" /><a className="app-link" href={`mailto:${contact.email}`}>{contact.email}</a></p>}
+      {contact.phone && <p><Phone size={15} aria-hidden="true" /><a className="app-link" href={`tel:+1${stripPhoneFormatting(formatNumber(contact.phone))}`}>{formatNumber(contact.phone)}</a></p>}
+      {!contact.email && !contact.phone && <p className="muted">No contact details</p>}
     </div>
-    const status = <Status value={contact.active === false ? 'archived' : 'active'} />
-    const actions = <div className="client-contact-actions">
-      {editable && contact.active !== false && <Action variant="icon-button" aria-label={`Edit ${contact.name}`} title="Edit contact" disabled={locked} onClick={() => setEditing(contact)}><Pencil size={16} aria-hidden="true" /></Action>}
-      {(contact.active === false ? editable : canDelete) && <Action variant="icon-button" aria-label={`${contact.active === false ? 'Restore' : 'Archive'} ${contact.name}`} title={contact.active === false ? 'Restore contact' : 'Archive contact'} disabled={locked} onClick={() => changeStatus(contact)}>{contact.active === false ? <RotateCcw size={16} aria-hidden="true" /> : <Archive size={16} aria-hidden="true" />}</Action>}
+    const status = <Status value={active ? 'active' : 'archived'} />
+    const held = ROLES.filter(role => defaults.data?.[`${role.key}ContactId`] === contact._id)
+    const roles = editable && active && defaults.data
+      ? <div className="default-toggles">{ROLES.map(role => <DefaultToggle key={role.key} label={role.label} active={held.includes(role)} disabled={locked}
+        setLabel={`Set ${contact.name} as ${role.label.toLowerCase()} contact`} clearLabel={`Clear ${contact.name} as ${role.label.toLowerCase()} contact`}
+        onClick={() => toggleRole(contact, role)} />)}</div>
+      : <DefaultBadges labels={held.map(role => role.label)} />
+    const showEdit = editable && active
+    const showStatus = active ? canDelete : editable
+    const actions = (showEdit || showStatus) && <div className="actions">
+      {showEdit && <Action variant="secondary" aria-label={`Edit ${contact.name}`} disabled={locked} onClick={() => setEditing(contact)}>Edit</Action>}
+      {showStatus && <Action variant="secondary" aria-label={`${active ? 'Archive' : 'Restore'} ${contact.name}`} disabled={locked} onClick={() => changeStatus(contact)}>{active ? 'Archive' : 'Restore'}</Action>}
     </div>
-    return view === 'cards'
-      ? <article className="client-contact-card" key={contact._id} aria-label={contact.name}>
-        <header><div><h3>{contact.name}</h3>{contact.jobTitle && <small>{contact.jobTitle}</small>}</div>{status}</header>
-        {channels}{actions}
-      </article>
-      : <tr key={contact._id}><td><strong>{contact.name}</strong>{contact.jobTitle && <small>{contact.jobTitle}</small>}</td><td>{channels}</td><td>{status}</td><td>{actions}</td></tr>
+    if (view !== 'cards') return <tr key={contact._id}>
+      <td><strong>{contact.name}</strong>{contact.jobTitle && <small className="muted">{contact.jobTitle}</small>}</td>
+      <td>{details}</td><td>{roles || <span className="muted">None</span>}</td><td>{status}</td><td>{actions}</td>
+    </tr>
+    return <article className="supplier-contact-card" key={contact._id} aria-label={contact.name}>
+      <header className="supplier-contact-heading">
+        <span className="supplier-contact-icon" aria-hidden="true"><UserRound size={18} /></span>
+        <div className="supplier-contact-identity"><h3>{contact.name}</h3>{contact.jobTitle && <p>{contact.jobTitle}</p>}</div>
+        {status}
+      </header>
+      {details}
+      {(roles || actions) && <footer className="supplier-contact-footer">{roles || <span />}{actions}</footer>}
+    </article>
   }
 
   return (
@@ -92,7 +121,6 @@ function ContactDirectory({ path, archived, reloadClient }) {
         <h2>Contacts</h2>
         {create}
       </div>
-      <ClientContactDefaults key={version} path={path} editable={editable} saved={reloadClient} />
       <div className="client-contacts-toolbar">
         <form className="client-contacts-filter-search" role="search" aria-label="Contact search" onSubmit={event => {
           event.preventDefault()
@@ -125,15 +153,16 @@ function ContactDirectory({ path, archived, reloadClient }) {
         </div>
       </div>
       <ErrorNotice error={resource.error} retry={resource.reload} />
+      <ErrorNotice error={defaults.error} retry={defaults.reload} />
       <ErrorNotice error={lifecycle.error} />
       <MutationRetry mutation={lifecycle} saved={changed} />
-      {resource.loading ? <ListSkeleton label="Loading contacts…" variant={view === 'cards' ? 'cards' : 'table'} columns={['Contact', 'Contact details', 'Status', 'Actions']} /> : items.length ? view === 'cards' ? (
-        <div className="directory-card-grid">{items.map(renderContact)}</div>
+      {resource.loading ? <ListSkeleton label="Loading contacts…" variant={view === 'cards' ? 'cards' : 'table'} columns={['Contact', 'Contact details', 'Default for', 'Status', 'Actions']} /> : items.length ? view === 'cards' ? (
+        <div className="supplier-contact-cards">{items.map(renderContact)}</div>
       ) : (
-        <div className="table-scroll directory-table-scroll client-contacts-table-wrap" role="region" aria-label="Contacts table" tabIndex={0}>
-          <table className="data-table directory-table client-contacts-table">
+        <div className="table-scroll directory-table-scroll" role="region" aria-label="Contacts table" tabIndex={0}>
+          <table className="data-table directory-table">
             <caption className="sr-only">Client contacts</caption>
-            <thead><tr><th scope="col">Contact</th><th scope="col">Contact details</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">Contact</th><th scope="col">Contact details</th><th scope="col">Default for</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{items.map(renderContact)}</tbody>
           </table>
         </div>

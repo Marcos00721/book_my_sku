@@ -53,9 +53,18 @@
 .project-detail-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(17rem, 1fr); gap: var(--space-lg); align-items: start; }
 .project-detail-layout > *, .project-detail-aside > * { min-width: 0; }
 .project-detail-aside { display: grid; gap: var(--space-md); }
-.project-facts { display: grid; gap: var(--space-md); margin-bottom: 0; }
+/* The grid gap spaces these panels; drop the shared stacked-panel margin so gaps stay even. */
+.project-detail-layout .panel { margin: 0; }
+.project-detail-layout .panel > h2, .project-next-step h2 { margin: 0 0 var(--space-md); font-size: 1rem; line-height: 1.4; }
+.project-brief-panel > .muted { margin: 0; }
+.project-facts { display: grid; margin: 0; }
+.project-facts > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-sm); align-items: baseline; padding: var(--space-sm) 0; border-top: 1px solid rgb(var(--color-border-subtle)); }
+.project-facts > div:first-child { padding-top: 0; border-top: 0; }
+.project-facts > div:last-child { padding-bottom: 0; }
 .project-facts dt { display: flex; align-items: center; gap: var(--space-tiny); color: rgb(var(--color-text-muted)); font-size: .8125rem; }
-.project-facts dd { margin: var(--space-tiny) 0 0; overflow-wrap: anywhere; }
+.project-facts dd { margin: 0; overflow-wrap: anywhere; font-size: .875rem; font-weight: 500; }
+.project-facts .project-member { max-width: none; }
+.project-facts .muted { font-weight: 400; }
 .project-origin { display: grid; gap: var(--space-xs); border-top: 1px solid rgb(var(--color-border-subtle)); padding-top: var(--space-md); margin-top: var(--space-lg); }
 .project-detail-page .sticky-page-chrome h1 { overflow-wrap: anywhere; }
 .project-history-list { margin: 0; padding: 0; list-style: none; }
@@ -120,7 +129,7 @@
 .project-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .project-detail-main { display: grid; gap: var(--space-md); }
 .project-next-step { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
-.project-next-step h2 { margin: 0 0 var(--space-tiny); }
+.project-detail-layout .project-next-step h2 { margin: 0 0 var(--space-tiny); }
 .project-next-step p { margin: 0; }
 .project-locked-client { display: grid; gap: var(--space-tiny); padding: var(--space-sm) var(--space-md); border: 1px dashed rgb(var(--color-border-subtle)); border-radius: var(--radius-md); font-size: .9rem; }
 .project-detail-layout, .project-products, .project-activity { animation: project-fade-in var(--duration-normal) var(--ease-decelerate); }

@@ -91,11 +91,11 @@ function ProjectOverview({ project, owners, onAddProducts }) {
   const contact = useResource(project.contactId && workspace.can('contacts.view')
     ? `${workspace.base}/clients/${project.clientId}/contacts/${project.contactId}` : null)
 
-  let contactText = 'Not selected'
+  let contactText = <span className="muted">Not selected</span>
   if (project.contactId) {
-    if (!workspace.can('contacts.view')) contactText = 'Contact access required'
-    else if (contact.loading) contactText = 'Loading contact…'
-    else contactText = contact.data?.name || 'Saved contact unavailable'
+    if (!workspace.can('contacts.view')) contactText = <span className="muted">Contact access required</span>
+    else if (contact.loading) contactText = <span className="muted">Loading contact…</span>
+    else contactText = contact.data?.name || <span className="muted">Saved contact unavailable</span>
   }
 
   return <div className="project-detail-layout">
@@ -124,7 +124,7 @@ function ProjectOverview({ project, owners, onAddProducts }) {
           <div><dt>Client</dt><dd><ProjectClient clientId={project.clientId} /></dd></div>
           <div><dt>Client contact</dt><dd>{contactText}</dd></div>
           <div><dt><CalendarDays size={14} aria-hidden="true" />In-hands date</dt>
-            <dd>{project.requestedInHandsDate ? dateLabel(`${project.requestedInHandsDate}T12:00:00`) : 'Not set'}</dd></div>
+            <dd>{project.requestedInHandsDate ? dateLabel(`${project.requestedInHandsDate}T12:00:00`) : <span className="muted">Not set</span>}</dd></div>
         </dl>
       </section>
       <section className="panel">

@@ -47,6 +47,8 @@ export function websiteField(max = 300, allowBareDomain = false) {
     .default('')
 }
 
+// Pre-selected country on new addresses: "United States" in the backend reference list.
+export const DEFAULT_COUNTRY = 'US'
 export const countryFieldSchema = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'Choose a country.')
 export const stateFieldSchema = z.string().trim().regex(/^(?:[A-Z]{2}-[A-Z0-9-]{1,8})?$/, 'Choose a valid state.').default('')
 

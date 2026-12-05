@@ -4,7 +4,8 @@ export function queryPath(path, values = {}) {
   const query = new URLSearchParams(
     Object.entries(values).filter(([, value]) => value !== '' && value != null),
   )
-  return `${path}${query.size ? `?${query}` : ''}`
+  // The path may already carry a query (e.g. "?status=selectable"): join with "&".
+  return `${path}${query.size ? `${path.includes('?') ? '&' : '?'}${query}` : ''}`
 }
 
 export async function readData(path, options) {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Mail, MapPin, Phone, UserRound } from 'lucide-react'
+import { Mail, MapPin, Phone, Plus, UserRound } from 'lucide-react'
 import { useMutation } from '../../hooks/useMutation'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
@@ -14,6 +14,7 @@ import {
   Status,
 } from '../workspace/Elements'
 import { formatNumber } from '../../utils/phone'
+import { addressFieldLabel } from '../../utils/format'
 import { askConfirm } from '../common/confirm'
 import { SelectField } from '../common/SelectField'
 import { purposeLabel } from './supplierPurposes'
@@ -57,29 +58,31 @@ function SupplierContactCard({ contact, actions, view }) {
   )
 }
 
-function SupplierAddressCard({ address: record, actions, view }) {
+function SupplierAddressCard({ address: record, countries, actions, view }) {
   const address = record.address || {}
   const street = [address.line1, address.line2].filter(Boolean).join(', ')
   const locality = [
     address.city,
-    address.region || address.stateCode,
+    address.region || address.stateName || address.stateCode?.split('-').at(-1),
     address.postalCode,
-    address.country,
   ]
     .filter(Boolean)
     .join(', ')
+  const country = address.countryName || countries.find(item => item.code === address.country)?.name || address.country
+  const missing = (record.readiness?.missingFields || []).map(addressFieldLabel)
 
   const details = <div className="supplier-address-details">
         <p className="supplier-address-location">
           {street && <span>{street}</span>}
           {locality && <span>{locality}</span>}
-          {!street && !locality && <span>No address details added yet.</span>}
+          {country && <span>{country}</span>}
+          {!street && !locality && !country && <span>No address details added yet.</span>}
         </p>
         {record.readiness && (
           <p className="supplier-address-readiness">
             {record.readiness.complete
               ? 'Complete · Delivery unverified'
-              : `Draft: ${(record.readiness.missingFields || []).join(', ')}`}
+              : missing.length ? `Missing: ${missing.join(', ')}` : 'Incomplete address'}
           </p>
         )}
       </div>
@@ -102,10 +105,12 @@ function SupplierAddressCard({ address: record, actions, view }) {
         <Status value={record.status} />
       </header>
       {details}
-      <footer className="supplier-address-footer">
-        {purposes}
-        {actions}
-      </footer>
+      {(purposes || actions) && (
+        <footer className="supplier-address-footer">
+          {purposes}
+          {actions}
+        </footer>
+      )}
     </article>
   )
 }
@@ -127,6 +132,7 @@ export function SupplierChildrenPanel({
   const resource = useResource(
     queryPath(`${base}/${kind}`, { status, limit: 25, after: pages.at(-1) }),
   )
+  const countries = useResource(kind === 'addresses' ? '/reference/countries' : null)
   const mutation = useMutation()
 
   async function lifecycle(child) {
@@ -161,7 +167,7 @@ export function SupplierChildrenPanel({
       </Action>}
     </div>
     return kind === 'addresses'
-      ? <SupplierAddressCard key={child._id} address={child} actions={actions} view={view} />
+      ? <SupplierAddressCard key={child._id} address={child} countries={countries.data?.countries || []} actions={actions} view={view} />
       : <SupplierContactCard key={child._id} contact={child} actions={actions} view={view} />
   })
 
@@ -195,7 +201,7 @@ export function SupplierChildrenPanel({
               />
               <ListViewSwitch view={view} onChange={setView} label={kind === 'contacts' ? 'Contact view' : 'Address view'} />
               {canCreate ? (
-                <Action onClick={() => setOpen({})}>Create</Action>
+                <Action onClick={() => setOpen({})}><Plus size={16} aria-hidden="true" />{kind === 'contacts' ? 'Add contact' : 'Add address'}</Action>
               ) : null}
             </div>
           }
@@ -231,8 +237,8 @@ export function SupplierChildrenPanel({
         )
       ) : (
         !resource.error && (
-          <Empty title={`No ${kind} found`}>
-            Add a record or change the status filter.
+          <Empty title={status === 'active' ? `No ${kind} yet` : `No matching ${kind}`}>
+            {status === 'active' ? `Add ${kind === 'contacts' ? 'a contact' : 'an address'} for this supplier.` : 'Try a different status.'}
           </Empty>
         )
       )}

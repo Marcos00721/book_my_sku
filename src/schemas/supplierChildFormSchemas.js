@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { countryFieldSchema, stateFieldSchema, textField, validateAddressFields, emailFieldSchema, optionalPhoneSchema } from './fieldSchemas'
+import { DEFAULT_COUNTRY, countryFieldSchema, stateFieldSchema, textField, validateAddressFields, emailFieldSchema, optionalPhoneSchema } from './fieldSchemas'
 import {
   addressPurposes,
   contactPurposes,
@@ -57,7 +57,7 @@ export function supplierAddressToFormValues(record) {
     line2: record?.address?.line2 || '',
     city: record?.address?.city || '',
     postalCode: record?.address?.postalCode || '',
-    country: record?.address?.country || '',
+    country: record?.address?.country || (record?._id ? '' : DEFAULT_COUNTRY),
     stateCode: record?.address?.stateCode || '',
     region: record?.address?.region || '',
     purposes: Array.isArray(record?.purposes)

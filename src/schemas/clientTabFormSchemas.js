@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { countryFieldSchema, stateFieldSchema, textField, validateAddressFields } from './fieldSchemas'
+import { DEFAULT_COUNTRY, countryFieldSchema, stateFieldSchema, textField, validateAddressFields } from './fieldSchemas'
 
 export const managementFormSchema = z.object({
   relationshipStatus: z.enum(['prospect', 'customer', 'dormant']),
@@ -36,7 +36,7 @@ export function addressToFormValues(address) {
     line2: address?.address?.line2 || '',
     city: address?.address?.city || '',
     postalCode: address?.address?.postalCode || '',
-    country: address?.address?.country || '',
+    country: address?.address?.country || (address?.id ? '' : DEFAULT_COUNTRY),
     stateCode: address?.address?.stateCode || '',
     region: address?.address?.region || '',
   }

@@ -5,6 +5,7 @@ import { useResource } from '../../hooks/useResource'
 import { leadConversionSchema } from '../../schemas/leadFormSchema'
 import { acceptedLead } from '../../services/leads'
 import { queryPath } from '../../services/workspace'
+import { memberLabel } from '../../utils/format'
 import { AppFormProvider } from '../forms/AppFormProvider'
 import { FormTextField } from '../forms/FormTextField'
 import { useAppForm } from '../forms/useAppForm'
@@ -37,7 +38,7 @@ export function LeadConversion({ path, lead, close, saved }) {
         <FormTextField name="name" label="Project name" required maxLength={160} disabled={locked} />
         <p className="muted">The selected contact and requested in-hands date carry into the project. The project owner defaults to you.</p>
         {!eligible && <p className="notice">The latest lead must be qualified with a selected client before conversion.</p>}
-        {workspace.can('projects.edit') && <details className="lead-optional-fields">
+        {workspace.can('projects.edit') && <details className="lead-optional-fields lead-assignment-grid">
           <summary>Project assignments (optional)</summary>
           <ErrorNotice error={options.error} retry={options.reload} />
           {['ownerId', 'clientRepId', 'orderRepId', 'productionRepId'].map(key => (
@@ -50,10 +51,10 @@ export function LeadConversion({ path, lead, close, saved }) {
                 return next
               })}>
               <option value="">{key === 'ownerId' ? 'Assign to me' : 'Not assigned'}</option>
-              {(options.data?.items || []).map(item => <option key={item.actorId} value={item.actorId}>{item.label}</option>)}
+              {(options.data?.items || []).map(item => <option key={item.actorId} value={item.actorId}>{memberLabel(item)}</option>)}
             </Field>
           ))}
-          {options.data?.clientRepSuggestion && <p className="muted">Suggested client representative: {options.data.clientRepSuggestion.label || 'Client account manager'}. Select explicitly to assign.</p>}
+          {options.data?.clientRepSuggestion && <p className="muted">Suggested client representative: {memberLabel(options.data.clientRepSuggestion, 'Client account manager')}. Select explicitly to assign.</p>}
         </details>}
         <LeadConflictReview error={mutation.error} path={path} draft={{ name: form.getValues('name') }}
           onReview={current => {

@@ -52,7 +52,7 @@ for (const width of [375, 1440]) {
     await expect(page.getByRole('tabpanel', { name: 'Overview', exact: true })).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Defaults', exact: true })).toHaveCount(0)
     await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
-    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await page.getByRole('button', { name: 'Add contact', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Alex Supplier')
     await dialog.getByRole('textbox', { name: 'Email', exact: true }).fill('alex@supplier.com')

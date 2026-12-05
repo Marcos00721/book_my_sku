@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { countryFieldSchema, stateFieldSchema, textField, validateAddressFields } from './fieldSchemas'
+import { DEFAULT_COUNTRY, countryFieldSchema, stateFieldSchema, textField, validateAddressFields } from './fieldSchemas'
 
 /** Company details form (setup). Add/remove fields here. */
 export const companySetupFormSchema = z.object({
@@ -21,7 +21,7 @@ export function companySetupDefaults(setup = {}) {
     line2: address.line2 || '',
     city: address.city || '',
     postalCode: address.postalCode || '',
-    country: address.country || '',
+    country: address.country || DEFAULT_COUNTRY,
     stateCode: address.stateCode || '',
     region: address.region || '',
   }

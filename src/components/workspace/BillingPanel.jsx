@@ -528,8 +528,7 @@ function StartSubscription({ path, preview, reload }) {
             onChange={(event) => setConsent(event.target.checked)}
           />
           <span>
-            I explicitly agree to start recurring billing under these terms (
-            {preview.consent.termsVersion}).{' '}
+            I explicitly agree to start recurring billing under these terms.{' '}
             <a
               className="app-link"
               href={preview.consent.termsUrl}

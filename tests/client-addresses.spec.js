@@ -82,7 +82,7 @@ for (const width of [320, 1440]) {
     await expect(office).toContainText('United States')
     await expect(office).toContainText('Austin, Texas, 78701')
     await expect(panel.getByRole('article', { name: 'Warehouse' })).toContainText('Missing: company name, postal code')
-    await expect(panel.getByRole('button', { name: 'Use for shipping', exact: true })).toBeDisabled()
+    await expect(panel.getByRole('button', { name: 'Use Warehouse for shipping', exact: true })).toBeDisabled()
     await page.screenshot({ path: testInfo.outputPath(`addresses-${width}.png`), fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
@@ -146,16 +146,17 @@ test('address edits preserve unchanged geography and save changes made with the 
 test('address defaults, clearing and filter pagination keep exact revisions', async ({ page }) => {
   const { writes, queries } = await setup(page)
   const panel = page.getByRole('tabpanel', { name: 'Saved addresses' })
-  await panel.getByRole('button', { name: 'Use for both', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(writes[0].body).toEqual({ expectedVersion: 2, billing: { addressId, expectedRevision: 4 }, shipping: { addressId, expectedRevision: 4 } })
   const office = panel.getByRole('article', { name: 'Head office', exact: true })
-  await expect(office).toContainText('shipping default')
-  await expect(office.getByRole('button', { name: 'Use for both' })).toHaveCount(0)
-  await panel.getByRole('button', { name: 'Clear billing default', exact: true }).click()
+  // Each default is set and cleared from the address itself. Head office starts as the billing default.
+  await office.getByRole('button', { name: 'Use Head office for shipping', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(office.getByRole('button', { name: 'Clear Head office as shipping default', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  expect(writes[0].body).toEqual({ expectedVersion: 2, shipping: { addressId, expectedRevision: 4 } })
+  await office.getByRole('button', { name: 'Clear Head office as billing default', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(office.getByRole('button', { name: 'Use Head office for billing', exact: true })).toHaveAttribute('aria-pressed', 'false')
   expect(writes[1].body).toEqual({ expectedVersion: 3, billing: null })
   await panel.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(panel.getByRole('article', { name: 'Branch office' })).toBeVisible()
@@ -180,7 +181,7 @@ for (const options of [{ editable: false }, { archived: true }]) {
     await setup(page, options)
     const panel = page.getByRole('tabpanel', { name: 'Saved addresses' })
     await expect(panel.getByRole('article', { name: 'Head office', exact: true })).toBeVisible()
-    await expect(panel.getByRole('button', { name: /Add address|Edit Head office|Copy Head office|Use for both|Clear billing/ })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: /Add address|Edit Head office|Copy Head office|Use Head office|Use for both|Clear Head office/ })).toHaveCount(0)
   })
 }
 

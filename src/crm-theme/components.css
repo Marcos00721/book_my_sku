@@ -24,6 +24,7 @@
   animation: tooltip-appear var(--duration-fast) var(--ease-decelerate);
 }
 .app-tooltip[hidden] { display: none; }
+.app-tooltip[data-side='bottom'] { animation-name: tooltip-appear-below; }
 .app-tooltip::before {
   content: '';
   display: block;
@@ -35,6 +36,10 @@
 }
 @keyframes tooltip-appear {
   from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes tooltip-appear-below {
+  from { opacity: 0; transform: translateY(-3px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -112,7 +117,8 @@
       .app-dialog, .glass-modal, .glass-dropdown, .admin-drawer) {
     background: var(--glass-bg);
 }
-  :is(.glass, .glass-card, .metric, .welcome-panel, .auth-form,
+  /* Content cards and metrics stay unblurred; blur is for chrome and overlays. */
+  :is(.glass, .welcome-panel, .auth-form,
       .company-setup-card, .sidebar, .admin-sidebar, .topbar, .admin-topbar,
       .glass-dropdown, .admin-drawer) {
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));

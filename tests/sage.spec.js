@@ -84,7 +84,9 @@ test('owner finds SAGE under Integrations and saves, tests and disconnects witho
     }
   } })
   await page.goto('/app/integrations')
-  await expect(page.getByRole('navigation', { name: 'Workspace navigation' }).getByRole('link', { name: 'Integrations', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('menu', { name: 'Settings' }).getByRole('menuitem', { name: 'Integrations', exact: true })).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Manage SAGE connection', exact: true }).click()
   await page.getByRole('spinbutton', { name: 'SAGE Account ID', exact: true }).fill('123')
   await page.getByRole('textbox', { name: 'Login ID', exact: true }).fill('licensed-user')

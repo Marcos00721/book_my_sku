@@ -75,7 +75,7 @@ for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     const { writes } = await setup(page)
     const panel = page.getByRole('tabpanel', { name: 'Contacts', exact: true })
-    await expect(panel.getByRole('button', { name: 'Change primary contact' })).toContainText('Robin Patel')
+    await expect(panel.getByRole('button', { name: 'Set Alex Smith as primary contact' })).toHaveAttribute('aria-pressed', 'false')
     await expect(panel).not.toContainText(otherId)
     await expect(panel.getByRole('link', { name: 'alex@example.com' })).toHaveAttribute('href', 'mailto:alex@example.com')
     await page.screenshot({ path: testInfo.outputPath(`contacts-${width}.png`), fullPage: true })
@@ -114,18 +114,14 @@ for (const width of [320, 1440]) {
     await expect(edit).toHaveCount(0)
     expect(writes[1].body).toEqual({ name: 'Alex Smith', email: null, phone: '555-123-4567', jobTitle: 'Purchasing manager', expectedVersion: 7 })
 
-    await panel.getByRole('button', { name: 'Change billing contact' }).click()
-    const picker = page.getByRole('dialog', { name: 'Billing contact', exact: true })
-    await picker.getByRole('searchbox', { name: 'Find contact' }).fill('Robin')
-    await picker.getByRole('button', { name: 'Search contacts', exact: true }).click()
-    await picker.getByRole('button', { name: /Robin Patel/ }).click()
-    await expect(picker).toHaveCount(0)
-    expect(writes[2].body).toEqual({ expectedClientVersion: 4, billing: { contactId: otherId, expectedVersion: 3 } })
-    await expect(panel.getByRole('button', { name: 'Change billing contact' })).toContainText('Robin Patel')
-    await panel.getByRole('button', { name: 'Change billing contact' }).click()
-    await page.getByRole('dialog', { name: 'Billing contact' }).getByRole('button', { name: 'Clear billing contact' }).click()
+    // Billing contact is set and cleared straight from the contact itself.
+    await panel.getByRole('button', { name: 'Set Alex Smith as billing contact' }).click()
+    const clear = panel.getByRole('button', { name: 'Clear Alex Smith as billing contact' })
+    await expect(clear).toHaveAttribute('aria-pressed', 'true')
+    expect(writes[2].body).toEqual({ expectedClientVersion: 4, billing: { contactId: firstId, expectedVersion: 8 } })
+    await clear.click()
+    await expect(panel.getByRole('button', { name: 'Set Alex Smith as billing contact' })).toBeVisible()
     expect(writes[3].body).toEqual({ expectedClientVersion: 5, billing: null })
-    await expect(panel.getByRole('button', { name: 'Change billing contact' })).toContainText('Not set')
   })
 }
 
@@ -236,8 +232,9 @@ for (const options of [{ editable: false }, { archived: true }]) {
     await setup(page, options)
     const panel = page.getByRole('tabpanel', { name: 'Contacts' })
     await expect(panel.getByText('Alex Smith', { exact: true })).toBeVisible()
-    await expect(panel.getByRole('button', { name: /Add contact|Edit Alex|Archive Alex|Change primary/ })).toHaveCount(0)
-    await expect(panel.getByText('Robin Patel', { exact: true })).toBeVisible()
+    await expect(panel.getByRole('button', { name: /Add contact|Edit Alex|Archive Alex|primary contact|billing contact/ })).toHaveCount(0)
+    await panel.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(panel.getByRole('row', { name: /Robin Patel/ }).getByRole('list', { name: 'Defaults' })).toHaveText('Primary')
   })
 }
 
@@ -248,7 +245,7 @@ test('contacts cannot be read without permission', async ({ page }) => {
   expect(reads.filter(current => current.startsWith(path))).toHaveLength(0)
 })
 
-test('an uncertain default change can be retried from inside the picker', async ({ page }) => {
+test('an uncertain default change can be retried from the contact list', async ({ page }) => {
   await setup(page)
   const attempts = []
   await page.route(`**${path}/defaults`, async route => {
@@ -258,15 +255,12 @@ test('an uncertain default change can be retried from inside the picker', async 
     if (attempts.length === 1) return route.fulfill({ status: 500, json: { error: { code: 'TEMPORARY_ERROR', message: 'Please retry.' } } })
     return route.fallback()
   })
-  await page.getByRole('button', { name: 'Change billing contact' }).click()
-  const picker = page.getByRole('dialog', { name: 'Billing contact' })
-  await picker.getByRole('button', { name: /Alex Smith/ }).click()
-  await expect(picker.getByRole('alert')).toContainText('TEMPORARY_ERROR')
-  await expect(picker.getByRole('button', { name: 'Close dialog' })).toBeDisabled()
-  await picker.getByRole('button', { name: 'Retry last action' }).click()
-  await expect(picker).toHaveCount(0)
+  const panel = page.getByRole('tabpanel', { name: 'Contacts', exact: true })
+  await panel.getByRole('button', { name: 'Set Alex Smith as billing contact' }).click()
+  await expect(panel.getByRole('alert')).toContainText('TEMPORARY_ERROR')
+  await panel.getByRole('button', { name: 'Retry last action' }).click()
+  await expect(panel.getByRole('button', { name: 'Clear Alex Smith as billing contact' })).toBeVisible()
   expect(attempts).toHaveLength(2)
   expect(attempts[0].key).toBeTruthy()
   expect(attempts[1]).toEqual(attempts[0])
-  await expect(page.getByRole('button', { name: 'Change billing contact' })).toContainText('Alex Smith')
 })

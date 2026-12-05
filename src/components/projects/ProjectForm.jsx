@@ -1,3 +1,4 @@
+import { memberLabel } from '../../utils/format'
 import { useEffect, useRef, useState } from 'react'
 import { Building2, CalendarDays, ChevronDown, FolderKanban, Users } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
@@ -164,7 +165,7 @@ function assignmentChoices(fieldKey, isEdit, savedId, items = []) {
   return [
     <option key="" value="">{emptyLabel}</option>,
     savedMissing && <option key={savedId} value={savedId}>Current member</option>,
-    ...items.map(item => <option key={item.actorId} value={item.actorId}>{item.label}</option>),
+    ...items.map(item => <option key={item.actorId} value={item.actorId}>{memberLabel(item)}</option>),
   ]
 }
 

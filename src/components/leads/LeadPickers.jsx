@@ -6,6 +6,7 @@ import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
 import { queryPath } from '../../services/workspace'
+import { memberLabel } from '../../utils/format'
 import { ReferenceSelect } from '../workspace/RecordTools'
 import { Action, Dialog, ErrorNotice, Field, SaveFooter } from '../workspace/Elements'
 import { ContactEditor } from '../clients/ContactEditor'
@@ -44,8 +45,8 @@ export function LeadOwnerPicker({ value, onChange, disabled, purpose = 'inquiry'
         hint={compact || filter ? undefined : 'Only eligible workspace members are available.'}
         onChange={event => onChange(event.target.value)}>
         <option value="">{emptyLabel || (optional ? 'Assign to me' : 'Keep current owner')}</option>
-        {value && !items.some(item => item.actorId === value) && <option value={value}>Saved owner · {value}</option>}
-        {items.map(item => <option key={item.actorId} value={item.actorId}>{item.label}</option>)}
+        {value && !items.some(item => item.actorId === value) && <option value={value}>Saved owner</option>}
+        {items.map(item => <option key={item.actorId} value={item.actorId}>{memberLabel(item)}</option>)}
       </Field>
       {!filter && <Action variant={compact ? 'icon-button' : 'text-button'} disabled={disabled || resource.loading} onClick={resource.reload}
         aria-label={compact ? 'Refresh eligible members' : undefined} title={compact ? 'Refresh eligible members' : undefined}>

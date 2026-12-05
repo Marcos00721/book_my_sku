@@ -1,3 +1,4 @@
+import { memberLabel } from '../../utils/format'
 import { useResource } from '../../hooks/useResource'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { TextLink } from '../common/TextLink'
@@ -16,5 +17,5 @@ export function ProjectClient({ clientId }) {
 export function ProjectMember({ actorId, options = [] }) {
   if (!actorId) return <span className="muted">Not assigned</span>
   const actor = options.find(option => option.actorId === actorId)
-  return <span className="project-member" title={actor?.label || `Saved member · ${actorId}`}>{actor?.label || `Saved member · ${actorId}`}</span>
+  return <span className="project-member" title={memberLabel(actor, 'Saved member')}>{memberLabel(actor, 'Saved member')}</span>
 }

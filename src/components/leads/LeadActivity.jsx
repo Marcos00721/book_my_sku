@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { useResource } from '../../hooks/useResource'
 import { readLeadActivity, leadFields } from '../../services/leads'
 import { queryPath } from '../../services/workspace'
-import { dateLabel } from '../../utils/format'
+import { dateLabel, memberLabel } from '../../utils/format'
 import { Action, CursorPager, Empty, ErrorNotice, ListSkeleton, SectionHeading } from '../workspace/Elements'
 
 const eventLabels = {
@@ -26,7 +26,7 @@ export function LeadActivity({ path }) {
       {resource.loading ? <ListSkeleton variant="list" label="Loading lead activity…" /> : resource.data && <>
         {items.length ? <ol className="lead-history-list">{items.map(event => <li key={event._id} className="lead-history-event">
           <div><strong>{eventLabels[event.event] || 'Lead updated'}</strong><time dateTime={event.createdAt}>{dateLabel(event.createdAt)}</time></div>
-          <p className="muted">{event.actorType === 'public' ? 'Public form' : event.actor?.label || `Workspace member · ${event.actorId || 'Unavailable'}`} · Revision {event.targetRevision}</p>
+          <p className="muted">{event.actorType === 'public' ? 'Public form' : memberLabel(event.actor)} · Revision {event.targetRevision}</p>
           {event.changedFields?.length > 0 && <p>Changed: {event.changedFields.map(field => leadFields[field] || ({ ownerId: 'Lead owner', clientId: 'Client', contactId: 'Client contact' })[field] || field).join(', ')}</p>}
           {event.reason && <p>{event.reason}</p>}
         </li>)}</ol> : <Empty title="No recorded activity">Changes to this lead will appear here.</Empty>}

@@ -1,5 +1,11 @@
 import { dateLabel, money } from '../../utils/format'
 
+function phaseDuration(phase) {
+  return phase.months == null
+    ? 'Renews monthly'
+    : `For ${phase.months} month${phase.months === 1 ? '' : 's'}`
+}
+
 export function CheckoutTerms({
   preview,
   checked,
@@ -14,22 +20,28 @@ export function CheckoutTerms({
         {children && <h3>Plan pricing</h3>}
         <div className="billing-phases">
           {preview.offer.phases.map((phase, index) => (
-            <div className="price-phase" key={index}>
-              <span className="eyebrow">
-                {phase.kind === 'standard'
-                  ? 'THEN, ONGOING'
-                  : phase.kind.toUpperCase()}
-              </span>
-              <strong>
-                {money(phase.unitAmountMinor, preview.offer.currency)}
-              </strong>
-              <small>per seat / {preview.offer.interval}</small>
-              {subscriptionCheckout && <p>{preview.initialQuantity} seat{preview.initialQuantity === 1 ? '' : 's'} × {money(phase.unitAmountMinor, preview.offer.currency)} = <strong>{money(phase.unitAmountMinor * preview.initialQuantity, preview.offer.currency)}</strong> / {preview.offer.interval}</p>}
-              <small>
-                {phase.months == null
-                  ? 'Renews monthly'
-                  : `For ${phase.months} month${phase.months === 1 ? '' : 's'}`}
-              </small>
+            <div className="price-phase price-phase--split" key={index}>
+              <div>
+                <span className="eyebrow">
+                  {phase.kind === 'standard'
+                    ? 'THEN, ONGOING'
+                    : phase.kind.toUpperCase()}
+                </span>
+                <strong>
+                  {money(phase.unitAmountMinor, preview.offer.currency)}
+                </strong>
+                <small>per seat / {preview.offer.interval}</small>
+                {!subscriptionCheckout && <small>{phaseDuration(phase)}</small>}
+              </div>
+              {subscriptionCheckout && (
+                <div className="price-phase-total">
+                  <span className="eyebrow">
+                    {preview.initialQuantity} seat{preview.initialQuantity === 1 ? '' : 's'} × {money(phase.unitAmountMinor, preview.offer.currency)}
+                  </span>
+                  <strong>{money(phase.unitAmountMinor * preview.initialQuantity, preview.offer.currency)}</strong>
+                  <small>per {preview.offer.interval} · {phaseDuration(phase)}</small>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -79,8 +91,7 @@ export function CheckoutTerms({
               rel="noreferrer"
             >
               Read recurring terms
-            </a>{' '}
-            ({preview.consent.termsVersion}).
+            </a>
           </span>
         </label>
         {children}
