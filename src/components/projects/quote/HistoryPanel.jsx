@@ -3,7 +3,8 @@ import { ChevronDown, History } from 'lucide-react'
 import { useResource } from '../../../hooks/useResource'
 import { queryPath } from '../../../services/workspace'
 import { dateLabel } from '../../../utils/format'
-import { Action, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
+import { ErrorNotice, ListSkeleton } from '../../workspace/Elements'
+import { PaginationNav } from '../../workspace/Pagination'
 
 /**
  * Collapsed "History" list. Nothing is loaded until the user opens it.
@@ -27,10 +28,12 @@ export function HistoryPanel({ path, describe, title = 'History' }) {
               <span className="muted">{dateLabel(item.createdAt || item.issuedAt)}</span>
             </li>)}</ol>
           : <p className="muted">No earlier versions.</p>}
-        <div className="quote-history-pager">
-          {pages.length > 0 && <Action variant="text-button" onClick={() => setPages(current => current.slice(0, -1))}>Newer</Action>}
-          {resource.data?.next && <Action variant="text-button" onClick={() => setPages(current => [...current, resource.data.next])}>Older</Action>}
-        </div>
+        {(pages.length > 0 || resource.data?.next) && <div className="quote-history-pager">
+          <PaginationNav label={`${title} pages`} page={pages.length + 1} previousLabel="Newer" nextLabel="Older"
+            hasPrevious={pages.length > 0} hasNext={Boolean(resource.data?.next)}
+            onPrevious={() => setPages(current => current.slice(0, -1))}
+            onNext={() => setPages(current => [...current, resource.data.next])} />
+        </div>}
       </>}
     </div>}
   </details>

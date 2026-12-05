@@ -127,7 +127,7 @@
 
 /* ---------- Products tab ---------- */
 .project-products .project-results-heading { padding: 0 0 var(--space-md); }
-.project-products-actions { display: flex; align-items: center; gap: var(--space-sm); }
+.project-products-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-sm); }
 .project-line-list { display: grid; gap: var(--space-md); margin: 0; padding: 0; list-style: none; transition: opacity var(--duration-fast) var(--ease-standard); }
 .project-line-list[aria-busy="true"] { opacity: .6; }
 .project-line-card { display: grid; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-lg);

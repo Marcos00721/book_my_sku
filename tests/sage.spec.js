@@ -212,7 +212,7 @@ test('SAGE View members can preview catalog profiles without costs, import or co
 test('the deployed SAGE and Product grant names expose catalog import and source refresh for the owner', async ({ page }) => {
   await setup(page, { permissions: ['products.view', 'products.create', 'products.edit', 'sage.catalog.view', 'sage.catalog.import', 'sage.catalog.refresh'] })
   await page.goto('/app/products')
-  await expect(page.getByRole('link', { name: 'Browse SAGE', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Add from SAGE', exact: true })).toBeVisible()
   await browse(page)
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Import as draft', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click()

@@ -163,9 +163,6 @@
 }
 .admin-queue-footer p { margin: 0; }
 .admin-queue-footer strong { color: rgb(var(--color-text-base)); font-weight: 600; }
-.admin-queue-pagination { gap: var(--space-xs); }
-.admin-queue-pagination > span { margin-right: var(--space-xs); white-space: nowrap; }
-.admin-shell .admin-queue-pagination button { min-height: 34px; padding: var(--space-xs) var(--space-sm); font-size: var(--font-size-xs); }
 .admin-queue-error { display: grid; justify-items: center; gap: var(--space-sm); padding: var(--space-xl); color: rgb(var(--color-text-muted)); }
 .admin-queue-error p { margin: 0; }
 .admin-application-detail { gap: var(--space-md); }
@@ -245,8 +242,6 @@
   .admin-shell .admin-application-table td:last-child { text-align: right; }
   .admin-application-applicant { gap: 0; }
   .admin-queue-footer { padding: var(--space-md); gap: var(--space-md); }
-  .admin-queue-pagination { width: 100%; justify-content: flex-end; }
-  .admin-queue-pagination > span { margin-right: auto; }
   .admin-application-history { grid-template-columns: minmax(0, 1fr); }
   .admin-shell .admin-application-detail-grid .panel { padding: var(--space-md); }
   .admin-application-detail-nav { font-size: var(--font-size-xs); }

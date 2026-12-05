@@ -1,4 +1,4 @@
-import { Action } from './Elements'
+import { Pagination } from './Pagination'
 
 /**
  * Shared cursor pager for list and activity footers.
@@ -20,26 +20,15 @@ export function CursorPager({
         : `${label}s`
 
   return (
-    <div className="table-bottom">
-      <span>
-        {count} {plural}
-      </span>
-      <div className="actions">
-        <Action
-          variant="secondary"
-          disabled={!pages?.length}
-          onClick={() => setPages((current) => current.slice(0, -1))}
-        >
-          {previousLabel}
-        </Action>
-        <Action
-          variant="secondary"
-          disabled={!next}
-          onClick={() => setPages((current) => [...current, next])}
-        >
-          {nextLabel}
-        </Action>
-      </div>
-    </div>
+    <Pagination
+      summary={`${count} ${plural}`}
+      page={(pages?.length || 0) + 1}
+      hasPrevious={Boolean(pages?.length)}
+      hasNext={Boolean(next)}
+      onPrevious={() => setPages((current) => current.slice(0, -1))}
+      onNext={() => setPages((current) => [...current, next])}
+      previousLabel={previousLabel}
+      nextLabel={nextLabel}
+    />
   )
 }

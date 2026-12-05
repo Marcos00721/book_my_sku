@@ -1,3 +1,4 @@
+import { PaginationNav } from '../../components/workspace/Pagination'
 import { useEffect, useRef, useState } from 'react'
 import {
   CalendarDays, CheckCircle2, CreditCard, History, Info, Plus,
@@ -85,7 +86,8 @@ function PlanHistory({ currentVersion }) {
         <time dateTime={item.occurredAt}>{dateLabel(item.occurredAt)}</time>
       </li>)}</ul>
     </div> : <Empty title="No plan changes yet" icon={<History size={26} aria-hidden="true" />}>New versions will appear here with their price and reason for change.</Empty>}
-    <div className="standard-plan-history-footer"><span>{resource.loading ? 'Loading…' : resource.error ? 'History unavailable' : `Page ${cursors.length + 1} · ${items.length} ${items.length === 1 ? 'change' : 'changes'}`}</span><nav aria-label="Plan history pages"><Action variant="secondary" disabled={!cursors.length || resource.loading} onClick={() => setCursors(value => value.slice(0, -1))}>Previous</Action><Action variant="secondary" disabled={!resource.data?.nextCursor || resource.loading || Boolean(resource.error)} onClick={() => setCursors(value => [...value, resource.data.nextCursor])}>Next</Action></nav></div>
+    <div className="standard-plan-history-footer"><span>{resource.loading ? 'Loading…' : resource.error ? 'History unavailable' : `Page ${cursors.length + 1} · ${items.length} ${items.length === 1 ? 'change' : 'changes'}`}</span><PaginationNav label="Plan history pages" disabled={resource.loading} hasPrevious={cursors.length > 0} hasNext={Boolean(resource.data?.nextCursor) && !resource.error}
+      onPrevious={() => setCursors(value => value.slice(0, -1))} onNext={() => setCursors(value => [...value, resource.data.nextCursor])} /></div>
   </section>
 }
 

@@ -1,4 +1,4 @@
-import { Action } from './Elements'
+import { Pagination } from './Pagination'
 
 /**
  * Shared page-number pager for client/supplier directory lists.
@@ -15,27 +15,14 @@ export function OffsetPager({
     total === 1 ? label : label.endsWith('s') ? label : `${label}s`
 
   return (
-    <div className="table-bottom">
-      <span>
-        {total} {plural}
-        {matchingLabel}
-      </span>
-      <div className="actions">
-        <Action
-          variant="secondary"
-          disabled={page <= 0}
-          onClick={() => onPageChange(Math.max(0, page - 1))}
-        >
-          Previous
-        </Action>
-        <Action
-          variant="secondary"
-          disabled={page >= pageCount - 1}
-          onClick={() => onPageChange(Math.min(pageCount - 1, page + 1))}
-        >
-          Next
-        </Action>
-      </div>
-    </div>
+    <Pagination
+      summary={<>{total} {plural}{matchingLabel}</>}
+      page={page + 1}
+      pageCount={Math.max(1, pageCount)}
+      hasPrevious={page > 0}
+      hasNext={page < pageCount - 1}
+      onPrevious={() => onPageChange(Math.max(0, page - 1))}
+      onNext={() => onPageChange(Math.min(pageCount - 1, page + 1))}
+    />
   )
 }

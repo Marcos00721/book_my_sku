@@ -67,12 +67,51 @@
 .sage-retry-details summary:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 3px; }
 .sage-retry-notice > .crm-button { flex-shrink: 0; margin-left: auto; }
 .sage-account-panel > .sage-retry-notice { margin: 0 var(--space-xl) var(--space-xl); }
+.sage-search.panel { padding-block: var(--space-md); }
+.sage-search legend { margin-bottom: var(--space-sm); }
+.sage-filter-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md); }
+.sage-filter-field { position: relative; min-width: 0; }
+.sage-filter-field .field, .sage-filter-field > * { margin-bottom: 0; }
+.sage-filter-field--keywords { grid-column: span 2; }
+.sage-filter-load { position: absolute; top: 0; right: 0; padding: 0; border: 0; background: none; color: rgb(var(--color-primary-ink)); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); line-height: inherit; cursor: pointer; }
+.sage-filter-load:hover:not(:disabled) { text-decoration: underline; }
+.sage-filter-load:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
+.sage-filter-load:disabled { opacity: 0.5; cursor: not-allowed; }
+.sage-search-footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm) var(--space-md); margin-top: var(--space-md); }
+.sage-search-footer .check-label { margin: 0; }
+.sage-search-footer .muted { margin-left: auto; font-size: var(--font-size-xs); }
+.sage-results { gap: var(--space-md); }
+.sage-results h2 { margin: 0; }
+.sage-results-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-sm); }
+.sage-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--space-md); margin: 0; padding: 0; list-style: none; }
+.sage-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg-muted); }
+.sage-card-body { display: flex; flex: 1; flex-direction: column; gap: var(--space-sm); padding: var(--space-md); min-width: 0; }
+.sage-card-body strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: var(--font-size-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.sage-card-body dl { display: grid; gap: var(--space-micro); margin: 0; font-size: var(--font-size-xs); }
+.sage-card-body dl > div { display: flex; justify-content: space-between; gap: var(--space-sm); }
+.sage-card-body dt { color: rgb(var(--color-text-muted)); }
+.sage-card-body dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.sage-card-body > button { margin-top: auto; width: 100%; }
+.sage-card > .sage-thumbnail--card { width: 100%; height: auto; aspect-ratio: 4 / 3; border: 0; border-bottom: 1px solid var(--glass-border); border-radius: 0; }
+.sage-results .sage-table td { vertical-align: middle; padding-block: var(--space-sm); }
+.sage-results .table-bottom { padding-top: 0; }
+.sage-result-product { display: flex; align-items: center; gap: var(--space-md); min-width: 12rem; font-weight: var(--font-weight-semibold); }
+.sage-result-action { text-align: right; white-space: nowrap; }
+.sage-thumbnail { display: grid; place-items: center; flex-shrink: 0; overflow: hidden; width: 3rem; height: 3rem; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: #fff; color: rgb(var(--color-text-muted)); }
+.sage-thumbnail:not(:has(img)) { background: var(--glass-bg-muted); }
+.sage-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.sage-thumbnail--lg { width: 8rem; height: 8rem; }
+.check-label > .sage-thumbnail { margin-right: var(--space-sm); }
 @media (max-width: 1000px) {
+  .sage-filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sage-connected-layout { grid-template-columns: minmax(0, 1.3fr) minmax(14rem, 1fr); }
   .sage-connect-layout { grid-template-columns: minmax(0, 1fr); }
   .sage-setup-help { border-left: 0; border-top: 1px solid var(--glass-border); padding: var(--space-lg) 0 0; }
 }
 @media (max-width: 680px) {
+  .sage-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sage-filter-field--keywords { grid-column: 1 / -1; }
+  .sage-search-footer .muted { margin-left: 0; flex-basis: 100%; order: 3; }
   .sage-integration-card { grid-template-columns: auto 1fr; }
   .sage-integration-card > .app-link { grid-column: 1 / -1; }
   .sage-comparison { grid-template-columns: 1fr; }

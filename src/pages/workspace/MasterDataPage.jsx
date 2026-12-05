@@ -1,3 +1,4 @@
+import { Pagination } from '../../components/workspace/Pagination'
 import { useMemo, useState } from 'react'
 import { Archive, History, Layers, Pencil, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
@@ -371,27 +372,15 @@ function ReferenceLists({ workspace }) {
                 )
               )}
               {entries.data && !loading && !entries.error && (
-                <div className="table-bottom">
-                  <span>Page {history.length + 1} · {entries.data.items.length} {entries.data.items.length === 1 ? 'entry' : 'entries'} shown</span>
-                  <div className="actions">
-                    <Action
-                      variant="secondary"
-                      disabled={!history.length || searching || interactionLocked}
-                      onClick={() => setPagination({ key: filterKey, pages: history.slice(0, -1) })}
-                    >
-                      Previous
-                    </Action>
-                    <Action
-                      variant="secondary"
-                      disabled={!entries.data.next || searching || interactionLocked}
-                      onClick={() =>
-                        setPagination({ key: filterKey, pages: [...history, entries.data.next] })
-                      }
-                    >
-                      Next
-                    </Action>
-                  </div>
-                </div>
+                <Pagination
+                  summary={`${entries.data.items.length} ${entries.data.items.length === 1 ? 'entry' : 'entries'} shown`}
+                  page={history.length + 1}
+                  disabled={searching || interactionLocked}
+                  hasPrevious={history.length > 0}
+                  hasNext={Boolean(entries.data.next)}
+                  onPrevious={() => setPagination({ key: filterKey, pages: history.slice(0, -1) })}
+                  onNext={() => setPagination({ key: filterKey, pages: [...history, entries.data.next] })}
+                />
               )}
             </>
           )}

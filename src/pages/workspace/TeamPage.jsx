@@ -1,3 +1,4 @@
+import { PaginationNav } from '../../components/workspace/Pagination'
 import { dateLabel } from '../../utils/format'
 import { useEffect, useRef, useState } from 'react'
 import { Info, Mail, Plus, RefreshCw, Search, Users } from 'lucide-react'
@@ -317,24 +318,14 @@ function TeamList({ kind, edit, roleNames, resend, resendItem, onResend }) {
       {resource.data && (
         <div className="table-bottom">
           <span>{search.trim() ? `${visibleItems.length} of ${items.length}` : items.length} {invitations ? items.length === 1 ? 'invitation' : 'invitations' : items.length === 1 ? 'member' : 'members'} on this page</span>
-          {(history.length > 0 || resource.data.next) && <div className="actions">
-            <Action
-              variant="secondary"
-              disabled={!history.length || locked}
-              onClick={() => { setSearch(''); setHistory((value) => value.slice(0, -1)) }}
-            >
-              Previous
-            </Action>
-            <Action
-              variant="secondary"
-              disabled={!resource.data.next || locked}
-              onClick={() =>
-                { setSearch(''); setHistory((value) => [...value, resource.data.next]) }
-              }
-            >
-              Next
-            </Action>
-          </div>}
+          {(history.length > 0 || resource.data.next) && <PaginationNav
+            page={history.length + 1}
+            disabled={locked}
+            hasPrevious={history.length > 0}
+            hasNext={Boolean(resource.data.next)}
+            onPrevious={() => { setSearch(''); setHistory((value) => value.slice(0, -1)) }}
+            onNext={() => { setSearch(''); setHistory((value) => [...value, resource.data.next]) }}
+          />}
         </div>
       )}
     </div>

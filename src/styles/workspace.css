@@ -766,6 +766,55 @@
   font-size: var(--font-size-xs);
   color: rgb(var(--color-text-muted));
 }
+/* Shared pager: ‹ Page 2 of 5 › in one compact pill. */
+.pagination-nav {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-micro);
+  margin-left: auto;
+  padding: var(--space-micro);
+  border: var(--border-width) solid rgb(var(--color-border-subtle));
+  border-radius: 999px;
+  background: var(--glass-bg-muted);
+  font-size: var(--font-size-xs);
+  color: rgb(var(--color-text-muted));
+}
+.pagination-nav .pagination-button {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgb(var(--color-text-base));
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.pagination-nav .pagination-button:hover:not(:disabled) {
+  background: rgb(var(--color-primary-soft));
+  color: rgb(var(--color-primary-ink));
+}
+.pagination-nav .pagination-button:focus-visible {
+  outline: 2px solid rgb(var(--color-focus-ring));
+  outline-offset: 1px;
+}
+.pagination-nav .pagination-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.pagination-page {
+  padding-inline: var(--space-xs);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pagination-page strong {
+  color: rgb(var(--color-text-base));
+  font-weight: var(--font-weight-semibold);
+}
 .field {
   display: grid;
   gap: var(--space-xs);

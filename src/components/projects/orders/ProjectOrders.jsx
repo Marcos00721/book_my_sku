@@ -6,6 +6,7 @@ import { customerQuotePath, salesOrderPath, salesOrdersPath } from '../../../api
 import { dateLabel } from '../../../utils/format'
 import { Badge } from '../../common/Badge'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
+import { PaginationNav } from '../../workspace/Pagination'
 import { SuccessNotice } from '../SuccessNotice'
 import { QuoteDocument } from '../quote/QuoteDocument'
 import { AcceptanceDialog } from './AcceptanceDialog'
@@ -82,10 +83,12 @@ function OrdersWorkspace({ project, goToQuote }) {
         : <Empty title="No orders yet" icon={<ShoppingCart size={27} aria-hidden="true" />}>
             When the client approves a quote, record it above to create a Sales Order.
           </Empty>)}
-      <div className="quote-history-pager">
-        {pages.length > 0 && <Action variant="text-button" onClick={() => setPages(current => current.slice(0, -1))}>Newer</Action>}
-        {orders.data?.next && <Action variant="text-button" onClick={() => setPages(current => [...current, orders.data.next])}>Older</Action>}
-      </div>
+      {(pages.length > 0 || orders.data?.next) && <div className="quote-history-pager">
+        <PaginationNav label="Sales order pages" page={pages.length + 1} previousLabel="Newer" nextLabel="Older"
+          hasPrevious={pages.length > 0} hasNext={Boolean(orders.data?.next)}
+          onPrevious={() => setPages(current => current.slice(0, -1))}
+          onNext={() => setPages(current => [...current, orders.data.next])} />
+      </div>}
     </section>
 
     {recording && issued && <AcceptanceDialog reference={reference} clientId={project.clientId} issued={issued}

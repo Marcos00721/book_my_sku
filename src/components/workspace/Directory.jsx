@@ -1,3 +1,4 @@
+import { Pagination } from './Pagination'
 import { useState } from 'react'
 import { RefreshCw, Search } from 'lucide-react'
 import { useResource } from '../../hooks/useResource'
@@ -83,30 +84,14 @@ export function Directory({ path, label, filters, children, emptyAction, caseSen
         )
       )}
       {resource.data && (
-        <div className="table-bottom">
-          <span>
-            {resource.data.items?.length || 0} {label.toLowerCase()} on this
-            page
-          </span>
-          <div className="actions">
-            <Action
-              variant="secondary"
-              disabled={!history.length}
-              onClick={() => setHistory((value) => value.slice(0, -1))}
-            >
-              Previous
-            </Action>
-            <Action
-              variant="secondary"
-              disabled={!resource.data.next}
-              onClick={() =>
-                setHistory((value) => [...value, resource.data.next])
-              }
-            >
-              Next
-            </Action>
-          </div>
-        </div>
+        <Pagination
+          summary={`${resource.data.items?.length || 0} ${label.toLowerCase()} on this page`}
+          page={history.length + 1}
+          hasPrevious={history.length > 0}
+          hasNext={Boolean(resource.data.next)}
+          onPrevious={() => setHistory((value) => value.slice(0, -1))}
+          onNext={() => setHistory((value) => [...value, resource.data.next])}
+        />
       )}
     </>
   )

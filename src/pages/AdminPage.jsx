@@ -1,9 +1,10 @@
+import { Pagination, PaginationNav } from '../components/workspace/Pagination'
 import { dateLabel, money } from '../utils/format'
 import { formatNumber } from '../utils/phone'
 import { useEffect, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Building2, CalendarDays, Check, CheckCircle2,
-  ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Clock3,
+  ChevronDown, ClipboardCheck, Clock3,
   ExternalLink, FileText, Inbox, MessageSquareText, RefreshCw, Search, X,
 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
@@ -244,7 +245,8 @@ function Applications() {
       </div>
       {resource.data && !resource.loading && <div className="admin-queue-footer">
         <p role="status"><strong>{items.length}</strong> {items.length === 1 ? 'application' : 'applications'} on this page</p>
-        <div className="admin-queue-pagination"><span>Page {history.length + 1}</span><Action variant="secondary" disabled={!history.length} onClick={() => setHistory(value => value.slice(0, -1))}><ChevronLeft size={15} aria-hidden="true" />Previous</Action><Action variant="secondary" disabled={!resource.data.nextCursor} onClick={() => setHistory(value => [...value, resource.data.nextCursor])}>Next<ChevronRight size={15} aria-hidden="true" /></Action></div>
+        <PaginationNav page={history.length + 1} hasPrevious={history.length > 0} hasNext={Boolean(resource.data.nextCursor)}
+          onPrevious={() => setHistory(value => value.slice(0, -1))} onNext={() => setHistory(value => [...value, resource.data.nextCursor])} />
       </div>}
     </section>
   )
@@ -516,27 +518,14 @@ function HistoryList({ path, title }) {
         ))
       )}
       {resource.data && (
-        <div className="table-bottom">
-          <span>{resource.data.items.length} entries</span>
-          <div className="actions">
-            <Action
-              variant="secondary"
-              disabled={!history.length}
-              onClick={() => setHistory((value) => value.slice(0, -1))}
-            >
-              Previous
-            </Action>
-            <Action
-              variant="secondary"
-              disabled={!resource.data.nextCursor}
-              onClick={() =>
-                setHistory((value) => [...value, resource.data.nextCursor])
-              }
-            >
-              Next
-            </Action>
-          </div>
-        </div>
+        <Pagination
+          summary={`${resource.data.items.length} entries`}
+          page={history.length + 1}
+          hasPrevious={history.length > 0}
+          hasNext={Boolean(resource.data.nextCursor)}
+          onPrevious={() => setHistory((value) => value.slice(0, -1))}
+          onNext={() => setHistory((value) => [...value, resource.data.nextCursor])}
+        />
       )}
       {!resource.loading && !resource.error && resource.data?.items?.length === 0 && <p className="muted">No history recorded yet.</p>}
       </div>

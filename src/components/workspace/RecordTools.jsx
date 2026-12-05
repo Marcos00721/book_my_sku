@@ -4,6 +4,7 @@ import { useResource } from '../../hooks/useResource'
 import { queryPath } from '../../services/workspace'
 import { RichText } from '../common/RichText'
 import { Action, Empty, ErrorNotice, Field, ListSkeleton, Loading } from './Elements'
+import { Pagination } from './Pagination'
 
 const valueText = (value) =>
   value == null || value === ''
@@ -14,29 +15,14 @@ const valueText = (value) =>
 
 export function Pager({ resource, pages, setPages, label = 'records' }) {
   return (
-    <div className="table-bottom">
-      <span>
-        {resource.data?.items?.length || 0} {label}
-      </span>
-      <div className="actions">
-        <Action
-          variant="secondary"
-          disabled={!pages.length}
-          onClick={() => setPages((current) => current.slice(0, -1))}
-        >
-          Previous
-        </Action>
-        <Action
-          variant="secondary"
-          disabled={!resource.data?.next}
-          onClick={() =>
-            setPages((current) => [...current, resource.data.next])
-          }
-        >
-          Next
-        </Action>
-      </div>
-    </div>
+    <Pagination
+      summary={`${resource.data?.items?.length || 0} ${label}`}
+      page={pages.length + 1}
+      hasPrevious={pages.length > 0}
+      hasNext={Boolean(resource.data?.next)}
+      onPrevious={() => setPages((current) => current.slice(0, -1))}
+      onNext={() => setPages((current) => [...current, resource.data.next])}
+    />
   )
 }
 

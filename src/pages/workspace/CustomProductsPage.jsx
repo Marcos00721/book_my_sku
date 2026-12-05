@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { DownloadCloud, Plus } from 'lucide-react'
+import { ButtonLink } from '../../components/common/ButtonLink'
 import { CustomProductForm } from '../../components/customProducts/CustomProductForm'
 import { CustomProductSearch } from '../../components/customProducts/CustomProductSearch'
 import { CustomProductTable } from '../../components/customProducts/CustomProductTable'
@@ -71,7 +72,7 @@ export function CustomProductsPage() {
       <PageHeader
         title="Products"
         description="Supplier-linked products, configurations and saved commercial terms."
-        actions={<div className="actions">{workspace.can('sage.view') && <Link className="app-link" to="/app/products/sage">Browse SAGE</Link>}{create}</div>}
+        actions={<div className="actions">{workspace.can('sage.view') && <ButtonLink variant="secondary" to="/app/products/sage"><DownloadCloud size={17} aria-hidden="true" />Add from SAGE</ButtonLink>}{create}</div>}
       />
       <section className="panel">
         <CustomProductSearch

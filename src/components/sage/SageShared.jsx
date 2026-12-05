@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { TriangleAlert } from 'lucide-react'
+import { ImageOff, TriangleAlert } from 'lucide-react'
 import { Action, ErrorNotice, Field } from '../workspace/Elements'
 import { RichText } from '../common/RichText'
 import { queryPath } from '../../services/workspace'
@@ -26,6 +26,16 @@ export function SageFeedback({ action, retry }) {
   </>
 }
 
+// SAGE-hosted image. Only web URLs are rendered; a broken image falls back to a placeholder.
+export function SageThumbnail({ src, alt = '', size = 'sm' }) {
+  const [failed, setFailed] = useState(null)
+  const usable = typeof src === 'string' && /^https?:\/\//i.test(src) && failed !== src
+  return <span className={`sage-thumbnail sage-thumbnail--${size}`}>
+    {usable ? <img src={src} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
+      : <ImageOff size={size === 'sm' ? 16 : 24} aria-hidden="true" />}
+  </span>
+}
+
 export function SageWarnings({ items = [] }) {
   if (!items.length) return null
   return <ul className="sage-warnings">{[...new Set(items)].map(value => <li key={value}>{String(value).replaceAll('_', ' ').toLowerCase()}</li>)}</ul>
@@ -42,8 +52,9 @@ export function SageCommercial({ commercial }) {
   </section>
 }
 
-export function SageCandidate({ candidate, cost }) {
-  return <div className="sage-stack"><dl className="detail-list">
+export function SageCandidate({ candidate, cost, thumbnailUrl }) {
+  const image = candidate.thumbnailUrl || candidate.profile?.thumbnailUrl || thumbnailUrl || candidate.pictures?.find(picture => picture.thumbnailUrl)?.thumbnailUrl
+  return <div className="sage-stack">{image && <SageThumbnail src={image} alt={candidate.profile.name} size="lg" />}<dl className="detail-list">
     <div><dt>Product name</dt><dd>{candidate.profile.name}</dd></div>
     <div><dt>Supplier item number</dt><dd>{candidate.profile.supplierItemCode || '—'}</dd></div>
     <div><dt>SAGE product ID</dt><dd>{candidate.providerProductId}</dd></div>
@@ -60,7 +71,7 @@ export function SagePictureSelection({ pictures = [], selected, change, disabled
     {pictures.map(picture => <label className="check-label" key={picture.index}><input type="checkbox" checked={selected.includes(picture.index)}
       disabled={!selected.includes(picture.index) && selected.length >= 3}
       onChange={event => change(event.target.checked ? [...selected, picture.index] : selected.filter(value => value !== picture.index))} />
-      {picture.caption || `Image ${picture.index + 1}`}</label>)}
+      {picture.thumbnailUrl && <SageThumbnail src={picture.thumbnailUrl} />}{picture.caption || `Image ${picture.index + 1}`}</label>)}
   </fieldset>
 }
 

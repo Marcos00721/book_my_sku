@@ -1,10 +1,12 @@
 import { useCallback, useState } from 'react'
-import { ArrowDown, ArrowUp, Package, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, DownloadCloud, Package, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { loadAllLines, projectLinesPath, removeLine, reorderLines } from '../../api/projects'
 import { askConfirm } from '../common/confirm'
 import { Badge } from '../common/Badge'
+import { ButtonLink } from '../common/ButtonLink'
+import { sageCapabilities } from '../../services/sage'
 import { RichText } from '../common/RichText'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../workspace/Elements'
 import { LineDialog } from './LineDialog'
@@ -61,6 +63,10 @@ export function ProjectProducts({ reference }) {
   const addButton = canAdd && <Action onClick={() => setDialog({})} disabled={busy || lines.loading}>
     <Plus size={17} aria-hidden="true" />Add product
   </Action>
+  // SAGE products are imported into the catalog first, then added here once active.
+  const sageButton = canAdd && sageCapabilities(workspace).view && <ButtonLink variant="secondary" to="/app/products/sage">
+    <DownloadCloud size={17} aria-hidden="true" />Add from SAGE
+  </ButtonLink>
 
   return <section className="panel project-products" aria-label="Project products">
     <div className="project-results-heading">
@@ -70,6 +76,7 @@ export function ProjectProducts({ reference }) {
       </div>
       <div className="project-products-actions">
         <Action variant="text-button" onClick={lines.reload} disabled={busy}><RefreshCw size={15} aria-hidden="true" />Refresh</Action>
+        {sageButton}
         {items.length > 0 && addButton}
       </div>
     </div>

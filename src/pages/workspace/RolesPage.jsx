@@ -1,3 +1,4 @@
+import { Pagination } from '../../components/workspace/Pagination'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Plus, Search, Shield } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
@@ -214,27 +215,14 @@ export function RolesPage() {
           )
         )}
         {resource.data && (
-          <div className="table-bottom">
-            <span>{resource.data.items.length} roles on this page</span>
-            <div className="actions">
-              <Action
-                variant="secondary"
-                disabled={!history.length}
-                onClick={() => setHistory((value) => value.slice(0, -1))}
-              >
-                Previous
-              </Action>
-              <Action
-                variant="secondary"
-                disabled={!resource.data.next}
-                onClick={() =>
-                  setHistory((value) => [...value, resource.data.next])
-                }
-              >
-                Next
-              </Action>
-            </div>
-          </div>
+          <Pagination
+            summary={`${resource.data.items.length} roles on this page`}
+            page={history.length + 1}
+            hasPrevious={history.length > 0}
+            hasNext={Boolean(resource.data.next)}
+            onPrevious={() => setHistory((value) => value.slice(0, -1))}
+            onNext={() => setHistory((value) => [...value, resource.data.next])}
+          />
         )}
       </section>
       {editing && catalog.data && (
