@@ -3,14 +3,15 @@ import { AlertTriangle, Calculator, Info, Save } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useMutation } from '../../../hooks/useMutation'
 import { goodsPricingPaths, loadPricingChoices, reviewGoodsPricing, saveGoodsPricingRequest } from '../../../api/projects'
-import { Action, Empty, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
+import { Action, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
+import { ProjectProducts } from '../ProjectProducts'
 import { HistoryPanel } from './HistoryPanel'
 import { PricedLinesTable } from './PricedLinesTable'
 
 const MAX_LINES = 20 // The API prices up to 20 products per request.
 
-/** Step 1: work out and save the sale price of every product in the project. */
-export function GoodsPricingStep({ reference, project, lines, goods, canEdit, saved, goToProducts }) {
+/** Step 1: add the products the client needs, then work out and save their sale prices. */
+export function GoodsPricingStep({ reference, project, lines, goods, canEdit, saved, linesResource, productsChanged }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const [editing, setEditing] = useState(false)
@@ -94,18 +95,17 @@ export function GoodsPricingStep({ reference, project, lines, goods, canEdit, sa
 
   const missingSchedule = items.some(line => !picked[line._id])
 
-  if (!items.length) {
-    return <section className="quote-step">
-      <Empty title="Add products first" action={<Action onClick={goToProducts}>Go to products</Action>}>
-        A quote needs at least one product with quantities.
-      </Empty>
-    </section>
-  }
+  // Products are managed right here. They lock while prices are being worked out,
+  // so the calculation always matches the list on screen.
+  const products = <ProjectProducts embedded reference={reference} lines={linesResource} onChanged={productsChanged} readOnly={editing} />
 
-  return <section className="quote-step" aria-label="Product prices">
-    <div className="quote-step-head">
+  if (!items.length) return <section className="quote-step" aria-label="Products and prices">{products}</section>
+
+  return <section className="quote-step" aria-label="Products and prices">
+    {products}
+    <div className="quote-step-head quote-step-divider">
       <div>
-        <h2>Product prices</h2>
+        <h2>Prices</h2>
         <p className="muted">Prices come from each product’s current price schedule. Check them, then save.</p>
       </div>
       {canEdit && !editing && <Action onClick={startPricing} disabled={tooMany}>
@@ -116,7 +116,7 @@ export function GoodsPricingStep({ reference, project, lines, goods, canEdit, sa
     {tooMany && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
       <p>This project has {items.length} products. Prices can be worked out for up to {MAX_LINES} products at a time.</p></div>}
     {!editing && goods.draftComparison === 'changed' && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
-      <p>The project or its products changed after these prices were saved. Update the prices before making the quote.</p></div>}
+      <p>The project or its products changed after these prices were saved. Click “Update prices” before making the quote.</p></div>}
 
     <ErrorNotice error={error} retry={editing ? () => calculate() : undefined} />
 

@@ -19,6 +19,10 @@
 .quote-step-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
 .quote-step-head h2 { margin: 0 0 var(--space-tiny); font-size: 1.125rem; }
 .quote-step-head p { margin: 0; max-width: 42rem; }
+/* Step 1 lists the products first, then their prices below this divider. */
+.quote-step-divider { margin-top: var(--space-sm); padding-top: var(--space-lg); border-top: 1px solid rgb(var(--color-border-subtle)); }
+.quote-step .project-products.is-embedded { animation: none; }
+.quote-step .project-products.is-embedded .project-results-heading h2 { font-size: 1.125rem; }
 .quote-step-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
 .quote-callout { display: flex; gap: var(--space-sm); align-items: flex-start; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md);
   background: rgb(var(--color-info-muted) / .5); border: 1px solid rgb(var(--color-info) / .3); font-size: .875rem; }

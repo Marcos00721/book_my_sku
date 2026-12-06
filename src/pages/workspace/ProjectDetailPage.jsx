@@ -9,7 +9,6 @@ import { projectAssignments } from '../../services/projects'
 import { assignmentOptionsPath, projectActivityPath, projectPath } from '../../api/projects'
 import { ProjectClient, ProjectMember } from '../../components/projects/ProjectReferences'
 import { ProjectForm } from '../../components/projects/ProjectForm'
-import { ProjectProducts } from '../../components/projects/ProjectProducts'
 import { ProjectQuote } from '../../components/projects/quote/ProjectQuote'
 import { ProjectOrders } from '../../components/projects/orders/ProjectOrders'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
@@ -34,7 +33,7 @@ function ProjectDetail({ reference }) {
   const [tab, setTab] = useState('overview')
   const [editing, setEditing] = useState(false)
   // A newly created project arrives with a one-time "created" flag in router state.
-  const [flash, setFlash] = useState(location.state?.createdProject ? 'Project added successfully. Next, add the products your client needs.' : '')
+  const [flash, setFlash] = useState(location.state?.createdProject ? 'Project added successfully. Next, open the Quote tab and add the products your client needs.' : '')
   const clearFlash = useCallback(() => {
     setFlash('')
     if (location.state?.createdProject) navigate(location.pathname, { replace: true, state: null })
@@ -60,7 +59,6 @@ function ProjectDetail({ reference }) {
     label: 'Project sections', value: tab, onChange: setTab,
     items: [
       { value: 'overview', label: 'Overview' },
-      { value: 'products', label: 'Products' },
       { value: 'quote', label: 'Quote' },
       { value: 'order', label: 'Order' },
       { value: 'activity', label: 'Activity' },
@@ -71,9 +69,8 @@ function ProjectDetail({ reference }) {
     description={`Created ${dateLabel(project.createdAt)}`} actions={actions} tabs={tabs}>
     <SuccessNotice message={flash} onClose={clearFlash} />
 
-    {tab === 'overview' && <ProjectOverview project={project} owners={owners} onAddProducts={() => setTab('products')} />}
-    {tab === 'products' && <ProjectProducts reference={project.reference} />}
-    {tab === 'quote' && <ProjectQuote project={project} goToProducts={() => setTab('products')} goToOrders={() => setTab('order')} />}
+    {tab === 'overview' && <ProjectOverview project={project} owners={owners} onAddProducts={() => setTab('quote')} />}
+    {tab === 'quote' && <ProjectQuote project={project} goToOrders={() => setTab('order')} />}
     {tab === 'order' && <ProjectOrders project={project} goToQuote={() => setTab('quote')} />}
     {tab === 'activity' && <ProjectActivity key={project.revision} reference={project.reference} />}
 
@@ -110,10 +107,10 @@ function ProjectOverview({ project, owners, onAddProducts }) {
       </section>
       <section className="panel project-next-step">
         <div>
-          <h2>Products</h2>
-          <p className="muted">List the products and quantities your client needs.</p>
+          <h2>Products & quote</h2>
+          <p className="muted">Add the products your client needs, price them and send the quote — all in one place.</p>
         </div>
-        <Action variant="secondary" onClick={onAddProducts}>Go to products</Action>
+        <Action variant="secondary" onClick={onAddProducts}>Add products & quote</Action>
       </section>
     </div>
 

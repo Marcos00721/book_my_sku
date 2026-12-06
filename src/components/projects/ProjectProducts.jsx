@@ -13,10 +13,16 @@ import { LineDialog } from './LineDialog'
 import { SuccessNotice } from './SuccessNotice'
 import { formatQuantity, lineWarnings, selectionLabel } from './lineLabels'
 
-/** "Products" tab on the project page: what the client wants, and how many. */
-export function ProjectProducts({ reference }) {
+/**
+ * The project's products: what the client wants, and how many.
+ * Shown inside step 1 of the Quote tab, which passes its own `lines` resource and
+ * an `onChanged` callback so prices refresh after every change. `readOnly` hides
+ * the add / edit actions (used while prices are being worked out).
+ */
+export function ProjectProducts({ reference, lines: sharedLines, onChanged, readOnly = false, embedded = false }) {
   const workspace = useWorkspace()
-  const lines = useResource(projectLinesPath(workspace.base, reference), { load: loadAllLines })
+  const ownLines = useResource(sharedLines ? null : projectLinesPath(workspace.base, reference), { load: loadAllLines })
+  const lines = sharedLines || ownLines
   const [dialog, setDialog] = useState(null) // null | { line?: savedLine }
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState(null)
@@ -25,8 +31,13 @@ export function ProjectProducts({ reference }) {
 
   const items = lines.data?.items || []
   const setRevision = lines.data?.setRevision ?? 0
-  const canEdit = workspace.canWrite('projects.edit')
+  const canEdit = workspace.canWrite('projects.edit') && !readOnly
   const canAdd = canEdit && workspace.can('products.view')
+
+  function reloadAll() {
+    lines.reload()
+    onChanged?.()
+  }
 
   // Shared wrapper for quick actions (remove / reorder): lock buttons, show errors, reload.
   async function runAction(work, successMessage) {
@@ -39,7 +50,7 @@ export function ProjectProducts({ reference }) {
       setActionError(error)
     } finally {
       setBusy(false)
-      lines.reload()
+      reloadAll()
     }
   }
 
@@ -68,14 +79,14 @@ export function ProjectProducts({ reference }) {
     <DownloadCloud size={17} aria-hidden="true" />Add from SAGE
   </ButtonLink>
 
-  return <section className="panel project-products" aria-label="Project products">
+  return <section className={embedded ? 'project-products is-embedded' : 'panel project-products'} aria-label="Project products">
     <div className="project-results-heading">
       <div>
         <h2>Products</h2>
         {items.length > 0 && <span className="project-filter-count">{items.length}</span>}
       </div>
       <div className="project-products-actions">
-        <Action variant="text-button" onClick={lines.reload} disabled={busy}><RefreshCw size={15} aria-hidden="true" />Refresh</Action>
+        <Action variant="text-button" onClick={reloadAll} disabled={busy}><RefreshCw size={15} aria-hidden="true" />Refresh</Action>
         {sageButton}
         {items.length > 0 && addButton}
       </div>
@@ -106,7 +117,7 @@ export function ProjectProducts({ reference }) {
       saved={message => {
         setDialog(null)
         setFlash(message)
-        lines.reload()
+        reloadAll()
       }} />}
   </section>
 }

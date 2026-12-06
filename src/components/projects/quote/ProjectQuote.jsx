@@ -4,6 +4,7 @@ import { useResource } from '../../../hooks/useResource'
 import { customerQuotePath, decorationPricingPaths, goodsPricingPaths, loadAllLines, projectLinesPath, quoteDraftPaths } from '../../../api/projects'
 import { Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
 import { SuccessNotice } from '../SuccessNotice'
+import { ProjectProducts } from '../ProjectProducts'
 import { QuoteSteps } from './QuoteSteps'
 import { GoodsPricingStep } from './GoodsPricingStep'
 import { DecorationStep } from './DecorationStep'
@@ -19,19 +20,23 @@ const requiredGrants = {
   'clients.view': 'Clients',
 }
 
-/** "Quote" tab: 1 Prices → 2 Decoration → 3 Combine → 4 Quote. */
-export function ProjectQuote({ project, goToProducts, goToOrders }) {
+/** "Quote" tab: 1 Products & prices → 2 Decoration → 3 Combine → 4 Quote. */
+export function ProjectQuote({ project, goToOrders }) {
   const workspace = useWorkspace()
   const missing = Object.entries(requiredGrants).filter(([grant]) => !workspace.can(grant)).map(([, name]) => name)
   if (missing.length) {
-    return <Empty title="Quote access is limited">
-      To work on quotes you also need view access to: {missing.join(', ')}. Ask your workspace owner.
-    </Empty>
+    // Without full quote access the product list is still worth showing.
+    return <div className="project-quote">
+      <ProjectProducts reference={project.reference} />
+      <Empty title="Quote access is limited">
+        To price and send quotes you also need view access to: {missing.join(', ')}. Ask your workspace owner.
+      </Empty>
+    </div>
   }
-  return <QuoteWorkspace project={project} goToProducts={goToProducts} goToOrders={goToOrders} />
+  return <QuoteWorkspace project={project} goToOrders={goToOrders} />
 }
 
-function QuoteWorkspace({ project, goToProducts, goToOrders }) {
+function QuoteWorkspace({ project, goToOrders }) {
   const workspace = useWorkspace()
   const reference = project.reference
   const lines = useResource(projectLinesPath(workspace.base, reference), { load: loadAllLines })
@@ -51,7 +56,7 @@ function QuoteWorkspace({ project, goToProducts, goToOrders }) {
 
   const draftReady = draftUsesCurrentPrices(draft.data, goods.data, decoration.data)
   const steps = [
-    { key: 'goods', label: 'Prices', done: Boolean(goods.data.latestRevisionId) && goods.data.draftComparison !== 'changed' },
+    { key: 'goods', label: 'Products & prices', done: Boolean(goods.data.latestRevisionId) && goods.data.draftComparison !== 'changed' },
     { key: 'decoration', label: 'Decoration', done: Boolean(decoration.data.latestRevisionId) && decoration.data.draftComparison !== 'changed' },
     { key: 'combine', label: 'Combine', done: draftReady },
     { key: 'quote', label: 'Quote', done: quote.data?.quote?.status === 'active' },
@@ -65,13 +70,18 @@ function QuoteWorkspace({ project, goToProducts, goToOrders }) {
     for (const resource of [lines, goods, decoration, draft, quote]) resource.reload()
   }
 
+  // Products are added and edited inside step 1; everything priced from them must refresh.
+  function productsChanged() {
+    for (const resource of [goods, decoration, draft, quote]) resource.reload()
+  }
+
   const shared = { reference, project, lines: lines.data, canEdit, saved, goToStep: setStep }
 
   return <div className="project-quote">
     <QuoteSteps steps={steps} current={current} onSelect={setStep} />
     <SuccessNotice message={flash} onClose={clearFlash} />
     <section className="panel">
-      {current === 'goods' && <GoodsPricingStep {...shared} goods={goods.data} goToProducts={goToProducts} />}
+      {current === 'goods' && <GoodsPricingStep {...shared} goods={goods.data} linesResource={lines} productsChanged={productsChanged} />}
       {current === 'decoration' && <DecorationStep {...shared} decoration={decoration.data} />}
       {current === 'combine' && <CombineStep {...shared} goods={goods.data} decoration={decoration.data} draft={draft.data} />}
       {current === 'quote' && (quote.loading
