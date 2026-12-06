@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Action, Dialog, Field } from '../../workspace/Elements'
 import { selectionLabel } from '../lineLabels'
 import { optionLabel } from './quoteHelpers'
+import { chargeName, chargeTypes } from '../../../utils/decorationRules'
 
 /**
  * Collects one decoration choice ("print 2 colors on the front of the Crew tee").
@@ -89,17 +90,17 @@ export function AddDecorationDialog({ lines, options, locations, close, add }) {
         </Field>
         {option && <Field label="Decoration type" value={runRuleId} required onChange={event => setRunRuleId(event.target.value)}>
           <option value="">Choose a type</option>
-          {runRules.map(rule => <option key={rule.id} value={rule.id}>{rule.type === 'stitch' ? 'Embroidery (stitches)' : 'Print (colors)'} · {rule.id}</option>)}
+          {runRules.map(rule => <option key={rule.id} value={rule.id}>{chargeTypes[rule.type].short} · {chargeName(rule.id)}</option>)}
         </Field>}
         {runRule && <Field label={runRule.type === 'stitch' ? 'Stitch count' : 'Number of colors'} type="number" min={1} step={1}
           value={parameter} required onChange={event => setParameter(event.target.value)} />}
         {setupRules.length > 0 && <Field label="Setup charge" value={setupRuleId} onChange={event => setSetupRuleId(event.target.value)}>
           <option value="">No setup charge</option>
-          {setupRules.map(rule => <option key={rule.id} value={rule.id}>{rule.id}</option>)}
+          {setupRules.map(rule => <option key={rule.id} value={rule.id}>{chargeName(rule.id)}</option>)}
         </Field>}
         {extraRules.length > 0 && <Field label="Extra charge" value={extraRuleId} onChange={event => setExtraRuleId(event.target.value)}>
           <option value="">No extra charge</option>
-          {extraRules.map(rule => <option key={rule.id} value={rule.id}>{rule.id}</option>)}
+          {extraRules.map(rule => <option key={rule.id} value={rule.id}>{chargeName(rule.id)}</option>)}
         </Field>}
       </div>
 

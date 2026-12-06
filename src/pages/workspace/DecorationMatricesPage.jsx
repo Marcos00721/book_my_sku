@@ -1,9 +1,13 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { AlertTriangle, Archive, ArchiveRestore, Copy, Pencil, Plus, Send } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
 import { queryPath } from '../../services/workspace'
+import { chargeName, chargeTypes, occurrenceLabels, quantityBasisLabels, rangeLabel, rateLabel } from '../../utils/decorationRules'
+import { Badge } from '../../components/common/Badge'
+import { MatrixEditor } from '../../components/decorationMatrices/MatrixEditor'
 import {
   Action,
   Dialog,
@@ -15,899 +19,377 @@ import {
   PageHeader,
   PermissionDenied,
   SaveFooter,
-  Status,
   StickyPageChrome,
 } from '../../components/workspace/Elements'
-import {
-  ConflictReview,
-  Pager,
-  ReferenceSelect,
-} from '../../components/workspace/RecordTools'
+import { ConflictReview, Pager } from '../../components/workspace/RecordTools'
+import '../../styles/decoration-matrices.css'
 
-const ratePattern = '(0|[1-9][0-9]{0,8})(\\.[0-9]{1,6})?'
-const idPattern = '[a-z][a-z0-9_-]{0,63}'
-function nextKey(prefix, rows) {
-  let index = 1
-  while (rows.some((row) => row.id === `${prefix}_${index}`)) index++
-  return `${prefix}_${index}`
+function MatrixState({ matrix }) {
+  if (matrix.status === 'archived') return <Badge>Archived</Badge>
+  return matrix.publishedVersion ? <Badge tone="success">Published</Badge> : <Badge tone="warning">Draft</Badge>
 }
-const money = (value) => (value == null ? 'Unknown' : value)
-const blankCell = (id) => ({
-  id,
-  quantity: { min: 1, maxExclusive: 101 },
-  parameter: { min: 1, maxExclusive: 2 },
-  available: true,
-  cost: null,
-  sale: null,
-})
-const blankRule = (id, type = 'color') =>
-  type === 'color' || type === 'stitch'
-    ? { id, type, cells: [] }
-    : { id, type, cost: null, sale: null }
+
+// ---------- List ----------
 
 export function DecorationMatricesPage() {
   const workspace = useWorkspace()
-  if (!workspace.owner || !workspace.can('master_data.view'))
-    return <PermissionDenied />
+  if (!workspace.owner || !workspace.can('master_data.view')) return <PermissionDenied />
   return <MatrixDirectory />
 }
+
 function MatrixDirectory() {
-  const workspace = useWorkspace(),
-    navigate = useNavigate()
+  const workspace = useWorkspace()
+  const navigate = useNavigate()
   const base = `${workspace.base}/decoration-matrices`
-  const [status, setStatus] = useState('active'),
-    [pages, setPages] = useState([]),
-    [creating, setCreating] = useState(false)
-  const resource = useResource(
-    queryPath(base, { status, limit: 25, after: pages.at(-1) }),
-  )
-  return (
-    <>
-      <PageHeader
-        title="Decoration matrices"
-        description="Owner-managed color, stitch, setup and extra-charge definitions."
-        actions={
-          workspace.writesAllowed && (
-            <Action onClick={() => setCreating(true)}>
-              Create
-            </Action>
-          )
-        }
-      />
-      <p className="notice">
-        These definitions store commercial rates. Applying them to products,
-        projects or orders and calculating decoration totals are separate
-        workflows.
-      </p>
-      <section className="panel">
-        <Field
-          label="Matrix status"
-          value={status}
-          onChange={(event) => {
-            setStatus(event.target.value)
-            setPages([])
-          }}
-        >
-          {['active', 'archived', 'all'].map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
+  const [status, setStatus] = useState('active')
+  const [pages, setPages] = useState([])
+  const [creating, setCreating] = useState(false)
+  const resource = useResource(queryPath(base, { status, limit: 25, after: pages.at(-1) }))
+  const items = resource.data?.items || []
+
+  const createButton = workspace.writesAllowed && <Action onClick={() => setCreating(true)}>
+    <Plus size={17} aria-hidden="true" />New matrix
+  </Action>
+
+  return <>
+    <PageHeader title="Decoration matrices"
+      description="Price charts for decoration: what each decorator charges by quantity, colors or stitches, plus setup and extra charges."
+      actions={createButton} />
+    <section className="panel">
+      <div className="matrix-list-filter">
+        <Field label="Show" value={status} onChange={event => {
+          setStatus(event.target.value)
+          setPages([])
+        }}>
+          <option value="active">Active</option>
+          <option value="archived">Archived</option>
+          <option value="all">All</option>
         </Field>
-        <ErrorNotice error={resource.error} retry={resource.reload} />
-        {resource.loading ? (
-          <ListSkeleton label="Loading decoration matrices…" columns={['Name', 'Draft revision', 'Published version', 'Status']} />
-        ) : resource.data?.items?.length ? (
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Draft revision</th>
-                  <th>Published version</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resource.data.items.map((matrix) => (
-                  <tr key={matrix.id}>
-                    <td>
-                      <Link
-                        className="entity-link"
-                        to={`/app/decoration-matrices/${matrix.id}`}
-                      >
-                        {matrix.content.name}
-                      </Link>
-                    </td>
-                    <td>{matrix.revision}</td>
-                    <td>{matrix.publishedVersion || 'Not published'}</td>
-                    <td>
-                      <Status value={matrix.status} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          !resource.error && (
-            <Empty title="No decoration matrices">
-              You can save an incomplete draft and finish it before publishing.
-            </Empty>
-          )
-        )}
-        <Pager
-          resource={resource}
-          pages={pages}
-          setPages={setPages}
-          label="matrices"
-        />
-      </section>
-      {creating && (
-        <MatrixEditor
-          base={base}
-          close={() => setCreating(false)}
-          saved={(result) => navigate(`/app/decoration-matrices/${result.id}`)}
-        />
-      )}
-    </>
-  )
-}
-
-export function DecorationMatrixDetailPage() {
-  const workspace = useWorkspace(),
-    { matrixId } = useParams()
-  if (!workspace.owner || !workspace.can('master_data.view'))
-    return <PermissionDenied />
-  return (
-    <MatrixRecord
-      key={matrixId}
-      base={`${workspace.base}/decoration-matrices`}
-      id={matrixId}
-    />
-  )
-}
-function MatrixRecord({ base, id }) {
-  const workspace = useWorkspace(),
-    navigate = useNavigate(),
-    resource = useResource(`${base}/${id}`)
-  const [editor, setEditor] = useState(false),
-    [command, setCommand] = useState(null),
-    [tab, setTab] = useState('definition')
-  if (resource.loading) return <Loading variant="detail" label="Loading decoration matrix…" backTo="/app/decoration-matrices" backLabel="Back to decoration matrices" />
-  if (resource.error)
-    return <ErrorNotice error={resource.error} retry={resource.reload} />
-  const matrix = resource.data,
-    writable = workspace.writesAllowed,
-    active = matrix.status === 'active'
-  const blockers = matrixBlockers(matrix.content)
-  return (
-    <>
-      <StickyPageChrome
-        before={
-          <Link className="back-link" to="/app/decoration-matrices">
-            ← Back to decoration matrices
-          </Link>
-        }
-        title={matrix.content.name}
-        description={`Draft revision ${matrix.revision} · Published version ${matrix.publishedVersion || 'None'}`}
-        actions={
-          writable && (
-            <div className="actions">
-              {active && (
-                <>
-                  <Action onClick={() => setEditor(true)}>
-                    Edit matrix draft
-                  </Action>
-                  <Action
-                    variant="secondary"
-                    disabled={blockers.length > 0}
-                    onClick={() => setCommand('publish')}
-                  >
-                    Publish matrix
-                  </Action>
-                </>
-              )}
-              <Action variant="secondary" onClick={() => setCommand('copy')}>
-                Copy matrix
-              </Action>
-              <Action
-                variant="secondary"
-                onClick={() => setCommand(active ? 'archive' : 'restore')}
-              >
-                {active ? 'Archive' : 'Restore'} matrix
-              </Action>
-            </div>
-          )
-        }
-        meta={
-          <>
-            <Status value={matrix.status} />
-            {blockers.length > 0 && (
-              <p className="notice">
-                Publication needs: {blockers.join(', ')}.
-              </p>
-            )}
-          </>
-        }
-        tabs={{
-          label: 'Matrix views',
-          value: tab,
-          onChange: setTab,
-          items: [
-            { value: 'definition', label: 'Definition' },
-            { value: 'versions', label: 'Versions' },
-            { value: 'history', label: 'History' },
-          ],
-        }}
-      >
-        <section className="panel" role="tabpanel">
-          {tab === 'definition' ? (
-            <MatrixDefinition content={matrix.content} />
-          ) : (
-            <MatrixEvidence
-              key={`${tab}:${matrix.revision}`}
-              path={`${base}/${id}`}
-              kind={tab}
-            />
-          )}
-        </section>
-      </StickyPageChrome>
-      {editor && (
-        <MatrixEditor
-          base={base}
-          matrix={matrix}
-          close={() => setEditor(false)}
-          saved={() => {
-            setEditor(false)
-            resource.reload()
-          }}
-        />
-      )}
-      {command && (
-        <MatrixCommand
-          base={base}
-          matrix={matrix}
-          command={command}
-          close={() => setCommand(null)}
-          saved={(result) => {
-            setCommand(null)
-            if (command === 'copy')
-              navigate(`/app/decoration-matrices/${result.id}`)
-            else resource.reload()
-          }}
-        />
-      )}
-    </>
-  )
-}
-
-function matrixBlockers(content) {
-  const result = []
-  if (!content.supplierId) result.push('supplier or decorator')
-  if (!content.methodId) result.push('decoration method')
-  if (!content.rules.length) result.push('at least one rule')
-  for (const rule of content.rules) {
-    if (!rule.chargeUnit) result.push(`${rule.id}: charge unit`)
-    if (rule.type === 'setup' ? !rule.occurrence : !rule.quantityBasis)
-      result.push(
-        `${rule.id}: ${rule.type === 'setup' ? 'occurrence' : 'quantity basis'}`,
-      )
-    if (rule.cells && !rule.cells.length) result.push(`${rule.id}: cells`)
-  }
-  return result
-}
-function MatrixDefinition({ content }) {
-  return (
-    <>
-      <p>
-        Currency: {content.currency} · Supplier/decorator:{' '}
-        {content.supplierId || 'Not selected'} · Method:{' '}
-        {content.methodId || 'Not selected'}
-      </p>
-      {content.rules.map((rule) => (
-        <article className="panel" key={rule.id}>
-          <h3>
-            {rule.id} · {rule.type}
-          </h3>
-          <p>
-            {rule.quantityBasis
-              ? `${rule.quantityBasis} quantity`
-              : rule.occurrence || 'Occurrence not set'}{' '}
-            · {rule.chargeUnit || 'Charge unit not set'}
-          </p>
-          {rule.cells ? (
-            <div className="table-scroll">
+      </div>
+      <ErrorNotice error={resource.error} retry={resource.reload} />
+      {resource.loading
+        ? <ListSkeleton label="Loading decoration matrices…" columns={['Name', 'Status']} />
+        : items.length
+          ? <div className="table-scroll">
               <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Cell</th>
-                    <th>Quantity</th>
-                    <th>{rule.type === 'stitch' ? 'Stitches' : 'Colors'}</th>
-                    <th>Cost USD</th>
-                    <th>Sale USD</th>
-                  </tr>
-                </thead>
+                <thead><tr><th>Name</th><th>Status</th></tr></thead>
                 <tbody>
-                  {rule.cells.map((cell) => (
-                    <tr key={cell.id}>
-                      <td>{cell.id}</td>
-                      <td>
-                        {cell.quantity.min}–{cell.quantity.maxExclusive - 1}
-                      </td>
-                      <td>
-                        {cell.parameter.min}–{cell.parameter.maxExclusive - 1}
-                      </td>
-                      <td>
-                        {cell.available ? money(cell.cost) : 'Unavailable'}
-                      </td>
-                      <td>
-                        {cell.available ? money(cell.sale) : 'Unavailable'}
-                      </td>
-                    </tr>
-                  ))}
+                  {items.map(matrix => <tr key={matrix.id}>
+                    <td><Link className="entity-link" to={`/app/decoration-matrices/${matrix.id}`}>{matrix.content.name}</Link></td>
+                    <td><MatrixState matrix={matrix} /></td>
+                  </tr>)}
                 </tbody>
               </table>
             </div>
-          ) : (
-            <p>
-              Cost: {money(rule.cost)} · Sale: {money(rule.sale)}
-            </p>
-          )}
-        </article>
-      ))}
-      {!content.rules.length && (
-        <Empty title="Incomplete matrix draft">
-          Add the commercial definitions when you know their terms.
-        </Empty>
-      )}
-    </>
-  )
+          : !resource.error && <Empty title="No decoration matrices yet" action={status === 'active' ? createButton : undefined}>
+              {status === 'active'
+                ? 'Create one for each decorator and method you use. Quotes pull decoration prices from here.'
+                : 'Nothing matches this filter.'}
+            </Empty>}
+      <Pager resource={resource} pages={pages} setPages={setPages} label="matrices" />
+    </section>
+    {creating && <MatrixEditor base={base} close={() => setCreating(false)}
+      saved={result => navigate(`/app/decoration-matrices/${result.id}`)} />}
+  </>
 }
 
-function MatrixEditor({ base, matrix, close, saved }) {
+// ---------- One matrix ----------
+
+export function DecorationMatrixDetailPage() {
   const workspace = useWorkspace()
-  const [content, setContent] = useState(() =>
-    structuredClone(
-      matrix?.content || {
-        name: '',
-        currency: 'USD',
-        supplierId: null,
-        methodId: null,
-        rules: [],
-      },
-    ),
-  )
-  const [revision, setRevision] = useState(matrix?.revision),
-    [validation, setValidation] = useState(null)
-  const mutation = useMutation()
-  const size = new TextEncoder().encode(JSON.stringify(content)).length
-  function set(key, value) {
-    setContent((current) => ({ ...current, [key]: value }))
-  }
-  function rule(index, patch) {
-    set(
-      'rules',
-      content.rules.map((row, i) => (i === index ? { ...row, ...patch } : row)),
-    )
-  }
-  function cell(index, position, patch) {
-    rule(index, {
-      cells: content.rules[index].cells.map((row, i) =>
-        i === position ? { ...row, ...patch } : row,
-      ),
-    })
-  }
-  function overlap(rule) {
-    return (
-      rule.cells?.flatMap((a, i) =>
-        rule.cells
-          .slice(i + 1)
-          .filter(
-            (b) =>
-              a.quantity.min < b.quantity.maxExclusive &&
-              b.quantity.min < a.quantity.maxExclusive &&
-              a.parameter.min < b.parameter.maxExclusive &&
-              b.parameter.min < a.parameter.maxExclusive,
-          )
-          .map((b) => `${a.id} / ${b.id}`),
-      ) || []
-    )
-  }
-  async function submit(event) {
-    event.preventDefault()
-    setValidation(null)
-    if (content.rules.some((row) => overlap(row).length)) {
-      setValidation(
-        new Error(
-          'Quantity and color/stitch rectangles overlap. Review the marked rules.',
-        ),
-      )
-      return
+  const { matrixId } = useParams()
+  if (!workspace.owner || !workspace.can('master_data.view')) return <PermissionDenied />
+  return <MatrixRecord key={matrixId} base={`${workspace.base}/decoration-matrices`} id={matrixId} />
+}
+
+function MatrixRecord({ base, id }) {
+  const workspace = useWorkspace()
+  const navigate = useNavigate()
+  const resource = useResource(`${base}/${id}`)
+  const [editor, setEditor] = useState(false)
+  const [command, setCommand] = useState(null)
+  const [tab, setTab] = useState('prices')
+
+  if (resource.loading) return <Loading variant="detail" label="Loading decoration matrix…" backTo="/app/decoration-matrices" backLabel="Back to decoration matrices" />
+  if (resource.error) return <ErrorNotice error={resource.error} retry={resource.reload} />
+
+  const matrix = resource.data
+  const active = matrix.status === 'active'
+  const todo = publishChecklist(matrix.content)
+
+  const actions = workspace.writesAllowed && <div className="actions">
+    {active && <>
+      <Action onClick={() => setEditor(true)}><Pencil size={16} aria-hidden="true" />Edit</Action>
+      <Action variant="secondary" disabled={todo.length > 0} onClick={() => setCommand('publish')}
+        title={todo.length ? 'Finish the items listed below first' : undefined}>
+        <Send size={16} aria-hidden="true" />Publish
+      </Action>
+    </>}
+    <Action variant="secondary" onClick={() => setCommand('copy')}><Copy size={16} aria-hidden="true" />Copy</Action>
+    <Action variant="secondary" onClick={() => setCommand(active ? 'archive' : 'restore')}>
+      {active ? <Archive size={16} aria-hidden="true" /> : <ArchiveRestore size={16} aria-hidden="true" />}
+      {active ? 'Archive' : 'Restore'}
+    </Action>
+  </div>
+
+  return <>
+    <StickyPageChrome
+      before={<Link className="back-link" to="/app/decoration-matrices">← Back to decoration matrices</Link>}
+      title={matrix.content.name}
+      description={matrix.publishedVersion
+        ? 'Published. Edits stay in a draft until you publish again.'
+        : 'Draft. Publish it to use these prices in quotes.'}
+      actions={actions}
+      meta={<MatrixState matrix={matrix} />}
+      tabs={{
+        label: 'Matrix views', value: tab, onChange: setTab,
+        items: [
+          { value: 'prices', label: 'Prices' },
+          { value: 'versions', label: 'Published versions' },
+          { value: 'history', label: 'History' },
+        ],
+      }}>
+      {tab === 'prices' && active && todo.length > 0 && <div className="matrix-callout" role="status">
+        <AlertTriangle size={17} aria-hidden="true" />
+        <div>
+          <strong>Finish these before publishing</strong>
+          <ul>{todo.map(text => <li key={text}>{text}</li>)}</ul>
+        </div>
+      </div>}
+      <section className="panel" role="tabpanel">
+        {tab === 'prices'
+          ? <>
+              <MatrixFacts content={matrix.content} />
+              <MatrixDefinition content={matrix.content} />
+            </>
+          : <MatrixEvidence key={`${tab}:${matrix.revision}`} path={`${base}/${id}`} kind={tab} />}
+      </section>
+    </StickyPageChrome>
+
+    {editor && <MatrixEditor base={base} matrix={matrix} close={() => setEditor(false)}
+      saved={() => {
+        setEditor(false)
+        resource.reload()
+      }} />}
+    {command && <MatrixCommand base={base} matrix={matrix} command={command} close={() => setCommand(null)}
+      saved={result => {
+        setCommand(null)
+        if (command === 'copy') navigate(`/app/decoration-matrices/${result.id}`)
+        else resource.reload()
+      }} />}
+  </>
+}
+
+/** What is still missing before the matrix can be published, in plain words. */
+function publishChecklist(content) {
+  const result = []
+  if (!content.supplierId) result.push('Choose the decorator.')
+  if (!content.methodId) result.push('Choose the decoration method.')
+  if (!content.rules.length) result.push('Add at least one charge.')
+  for (const rule of content.rules) {
+    const name = chargeName(rule.id)
+    if (rule.type === 'setup' ? !rule.occurrence : !rule.quantityBasis) {
+      result.push(`${name}: choose ${rule.type === 'setup' ? 'how often it’s charged' : 'which pieces are charged'}.`)
     }
-    const result = await mutation.run(
-      matrix ? 'patch' : 'post',
-      `${base}${matrix ? `/${matrix.id}` : ''}`,
-      { ...(matrix ? { expectedRevision: revision } : {}), content },
-    )
-    if (result) saved(result.data)
+    if (rule.cells && !rule.cells.length) result.push(`${name}: add at least one price row.`)
   }
-  return (
-    <Dialog
-      title={matrix ? 'Edit' : 'Create'}
-      close={close}
-      className="matrix-dialog"
-      locked={mutation.pending || mutation.uncertain}
-    >
-      <form onSubmit={submit}>
-        <fieldset disabled={mutation.pending || mutation.uncertain}>
-          <Field
-            label="Matrix name"
-            required
-            maxLength={120}
-            value={content.name}
-            onChange={(event) => set('name', event.target.value)}
-          />
-          <ReferenceSelect
-            path={
-              workspace.can('suppliers.view')
-                ? `${workspace.base}/suppliers`
-                : null
-            }
-            label="Supplier or decorator"
-            value={content.supplierId}
-            onChange={(value) => set('supplierId', value || null)}
-            filter={(item) =>
-              item.capabilities?.some((value) =>
-                ['supplier', 'decorator'].includes(value),
-              )
-            }
-          />
-          <ReferenceSelect
-            path={`${workspace.base}/master-data/decoration_method`}
-            label="Decoration method"
-            value={content.methodId}
-            onChange={(value) => set('methodId', value || null)}
-          />
-          <p className="muted">
-            Incomplete references and rules can be saved. Available blank rates
-            mean Unknown; zero is an explicit rate. Table upper bounds below are
-            exclusive.
-          </p>
-          {content.rules.map((row, index) => (
-            <section className="panel" key={index}>
-              <div className="form-grid">
-                <Field
-                  label={`Rule ${index + 1} ID`}
-                  required
-                  pattern={idPattern}
-                  maxLength={64}
-                  value={row.id}
-                  onChange={(event) => rule(index, { id: event.target.value })}
-                />
-                <Field
-                  label="Rule type"
-                  value={row.type}
-                  onChange={(event) =>
-                    set(
-                      'rules',
-                      content.rules.map((value, i) =>
-                        i === index
-                          ? blankRule(row.id, event.target.value)
-                          : value,
-                      ),
-                    )
-                  }
-                >
-                  {['color', 'stitch', 'extra', 'setup'].map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </Field>
-                {row.type === 'setup' ? (
-                  <Field
-                    label="Setup occurrence"
-                    value={row.occurrence || ''}
-                    onChange={(event) =>
-                      rule(index, {
-                        occurrence: event.target.value || undefined,
-                        chargeUnit: event.target.value
-                          ? 'setup_occurrence'
-                          : undefined,
-                      })
-                    }
-                  >
-                    <option value="">Not decided</option>
-                    {[
-                      'per_design',
-                      'per_location',
-                      'per_batch',
-                      'per_order',
-                    ].map((value) => (
-                      <option key={value} value={value}>
-                        {value.replaceAll('_', ' ')}
-                      </option>
-                    ))}
-                  </Field>
-                ) : (
-                  <Field
-                    label="Quantity basis"
-                    value={row.quantityBasis || ''}
-                    onChange={(event) =>
-                      rule(index, {
-                        quantityBasis: event.target.value || undefined,
-                        chargeUnit: event.target.value
-                          ? 'decorated_item'
-                          : undefined,
-                      })
-                    }
-                  >
-                    <option value="">Not decided</option>
-                    {['attempted', 'received', 'good'].map((value) => (
-                      <option key={value} value={value}>
-                        {value}
-                      </option>
-                    ))}
-                  </Field>
-                )}
-              </div>
-              {overlap(row).length > 0 && (
-                <p className="notice error-notice" role="alert">
-                  Overlapping cells: {overlap(row).join(', ')}
-                </p>
-              )}
-              {row.cells ? (
-                <>
-                  {row.cells.map((item, position) => (
-                    <section className="matrix-cell" key={position}>
-                      <Field
-                        label={`Cell ${position + 1} ID`}
-                        required
-                        pattern={idPattern}
-                        maxLength={64}
-                        value={item.id}
-                        onChange={(event) =>
-                          cell(index, position, { id: event.target.value })
-                        }
-                      />
-                      <div className="form-grid">
-                        {[
-                          ['quantity', 'Quantity'],
-                          [
-                            'parameter',
-                            row.type === 'stitch' ? 'Stitches' : 'Colors',
-                          ],
-                        ].map(([key, label]) => (
-                          <div key={key}>
-                            <Field
-                              label={`${label} from`}
-                              required
-                              type="number"
-                              min="1"
-                              max="1000000"
-                              step="1"
-                              value={item[key].min}
-                              onChange={(event) =>
-                                cell(index, position, {
-                                  [key]: {
-                                    ...item[key],
-                                    min: Number(event.target.value),
-                                  },
-                                })
-                              }
-                            />
-                            <Field
-                              label={`${label} upper bound (exclusive)`}
-                              required
-                              type="number"
-                              min={item[key].min + 1}
-                              max="1000001"
-                              step="1"
-                              value={item[key].maxExclusive}
-                              onChange={(event) =>
-                                cell(index, position, {
-                                  [key]: {
-                                    ...item[key],
-                                    maxExclusive: Number(event.target.value),
-                                  },
-                                })
-                              }
-                            />
-                          </div>
-                        ))}
-                      </div>
-                      <label className="check-label">
-                        <input
-                          type="checkbox"
-                          checked={item.available}
-                          onChange={(event) =>
-                            cell(index, position, {
-                              available: event.target.checked,
-                              ...(!event.target.checked
-                                ? { cost: null, sale: null }
-                                : {}),
-                            })
-                          }
-                        />
-                        Available cell
-                      </label>
-                      <div className="form-grid">
-                        {['cost', 'sale'].map((key) => (
-                          <Field
-                            key={key}
-                            label={`Cell ${key} USD`}
-                            inputMode="decimal"
-                            pattern={ratePattern}
-                            disabled={!item.available}
-                            value={item[key] ?? ''}
-                            onChange={(event) =>
-                              cell(index, position, {
-                                [key]: event.target.value || null,
-                              })
-                            }
-                          />
-                        ))}
-                      </div>
-                      <Action
-                        variant="text-button"
-                        onClick={() =>
-                          rule(index, {
-                            cells: row.cells.filter((_, i) => i !== position),
-                          })
-                        }
-                      >
-                        Remove cell {position + 1}
-                      </Action>
-                    </section>
-                  ))}
-                  <Action
-                    variant="secondary"
-                    disabled={row.cells.length >= 100}
-                    onClick={() =>
-                      rule(index, {
-                        cells: [
-                          ...row.cells,
-                          blankCell(nextKey('cell', row.cells)),
-                        ],
-                      })
-                    }
-                  >
-                    Add matrix cell
-                  </Action>
-                </>
-              ) : (
-                <div className="form-grid">
-                  {['cost', 'sale'].map((key) => (
-                    <Field
-                      key={key}
-                      label={`Rule ${key} USD`}
-                      inputMode="decimal"
-                      pattern={ratePattern}
-                      value={row[key] ?? ''}
-                      onChange={(event) =>
-                        rule(index, { [key]: event.target.value || null })
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-              <Action
-                variant="text-button"
-                onClick={() =>
-                  set(
-                    'rules',
-                    content.rules.filter((_, i) => i !== index),
-                  )
-                }
-              >
-                Remove rule {index + 1}
-              </Action>
-            </section>
-          ))}
-          <Action
-            variant="secondary"
-            disabled={content.rules.length >= 20}
-            onClick={() =>
-              set('rules', [
-                ...content.rules,
-                blankRule(nextKey('rule', content.rules)),
-              ])
-            }
-          >
-            Add matrix rule
-          </Action>
-          <p>
-            {content.rules.length}/20 rules · {size}/60,000 bytes
-          </p>
-        </fieldset>
-        <ErrorNotice error={validation} />
-        {matrix && (
-          <ConflictReview
-            error={mutation.error}
-            path={`${base}/${matrix.id}`}
-            values={{ content }}
-            onReview={(current) => setRevision(current.revision)}
-          />
-        )}
-        <SaveFooter
-          mutation={mutation}
-          close={close}
-          disabled={size > 60000}
-          label="Save matrix draft"
-          onClear={() => {
-            setContent(structuredClone(matrix?.content || {
-              name: '', currency: 'USD', supplierId: null, methodId: null, rules: [],
-            }))
-            setValidation(null)
-          }}
-        />
-      </form>
-    </Dialog>
-  )
+  return result
+}
+
+/** Decorator and method names for the current draft (the draft itself only stores their ids). */
+function MatrixFacts({ content }) {
+  const workspace = useWorkspace()
+  const canSeeSuppliers = workspace.can('suppliers.view')
+  const supplier = useResource(content.supplierId && canSeeSuppliers ? `${workspace.base}/suppliers/${content.supplierId}` : null)
+  const methods = useResource(content.methodId ? queryPath(`${workspace.base}/master-data/decoration_method`, { limit: 50 }) : null)
+  const method = methods.data?.items?.find(item => item.id === content.methodId)
+
+  const name = (id, resource, value) => {
+    if (!id) return <span className="muted">Not chosen yet</span>
+    if (resource.loading) return <span className="muted">Loading…</span>
+    return value || 'Selected'
+  }
+  return <FactList supplier={name(content.supplierId, supplier, supplier.data?.name)}
+    method={name(content.methodId, methods, method?.label || method?.name)} currency={content.currency} />
+}
+
+function FactList({ supplier, method, currency }) {
+  return <dl className="matrix-facts">
+    <div><dt>Decorator</dt><dd>{supplier}</dd></div>
+    <div><dt>Method</dt><dd>{method}</dd></div>
+    <div><dt>Currency</dt><dd>{currency}</dd></div>
+  </dl>
+}
+
+/** Read-only view of every charge in a matrix. */
+function MatrixDefinition({ content }) {
+  if (!content.rules.length) {
+    return <Empty title="No charges yet">Click Edit to add a price table, a setup charge or an extra charge.</Empty>
+  }
+  return <div className="matrix-charges">
+    {content.rules.map(rule => {
+      const labels = chargeTypes[rule.type] || { title: rule.type }
+      const basis = rule.type === 'setup' ? occurrenceLabels[rule.occurrence] : quantityBasisLabels[rule.quantityBasis]
+      return <article className="matrix-charge" key={rule.id}>
+        <header className="matrix-charge-head">
+          <div>
+            <h3>{chargeName(rule.id)}</h3>
+            <p className="muted">{labels.title} · {basis || 'Not decided yet'}</p>
+          </div>
+          {!rule.cells && <dl className="matrix-flat-price">
+            <div><dt>Your cost</dt><dd>{rateLabel(rule.cost, content.currency)}</dd></div>
+            <div><dt>Price to client</dt><dd>{rateLabel(rule.sale, content.currency)}</dd></div>
+          </dl>}
+        </header>
+        {rule.cells && (rule.cells.length
+          ? <PriceGrid cells={rule.cells} unit={labels.unit || 'Units'} currency={content.currency} />
+          : <p className="muted">No price rows yet.</p>)}
+      </article>
+    })}
+  </div>
+}
+
+/** Quantity down the side, colors/stitches across the top, client price (and cost) in each box. */
+function PriceGrid({ cells, unit, currency }) {
+  const key = range => `${range.min}:${range.maxExclusive}`
+  const unique = ranges => [...new Map(ranges.map(range => [key(range), range])).values()]
+    .sort((a, b) => a.min - b.min || a.maxExclusive - b.maxExclusive)
+  const quantities = unique(cells.map(cell => cell.quantity))
+  const units = unique(cells.map(cell => cell.parameter))
+  const find = (quantity, parameter) => cells.find(cell => key(cell.quantity) === key(quantity) && key(cell.parameter) === key(parameter))
+
+  return <div className="table-scroll">
+    <table className="matrix-grid">
+      <thead>
+        <tr>
+          <th scope="col">Quantity</th>
+          {units.map(range => <th scope="col" key={key(range)}>{rangeLabel(range)} {unit.toLowerCase()}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {quantities.map(quantity => <tr key={key(quantity)}>
+          <th scope="row">{rangeLabel(quantity)}</th>
+          {units.map(parameter => {
+            const cell = find(quantity, parameter)
+            if (!cell) return <td key={key(parameter)} className="is-empty">—</td>
+            if (!cell.available) return <td key={key(parameter)} className="is-empty">Not offered</td>
+            return <td key={key(parameter)}>
+              <strong>{rateLabel(cell.sale, currency)}</strong>
+              <small>cost {rateLabel(cell.cost, currency)}</small>
+            </td>
+          })}
+        </tr>)}
+      </tbody>
+    </table>
+    <p className="muted matrix-grid-note">Price to client per piece, with your cost underneath.</p>
+  </div>
+}
+
+// ---------- Publish / copy / archive / restore ----------
+
+const commandText = {
+  publish: {
+    title: 'Publish this matrix?',
+    body: 'These prices become available for quotes. Quotes you already made keep the prices they were made with.',
+    confirm: 'Publish',
+  },
+  copy: {
+    title: 'Copy this matrix',
+    body: 'You get a separate copy to change freely. The copy starts as a draft.',
+    confirm: 'Make a copy',
+  },
+  archive: {
+    title: 'Archive this matrix?',
+    body: 'It moves out of your active list. Nothing is deleted, and you can restore it any time.',
+    confirm: 'Archive',
+  },
+  restore: {
+    title: 'Restore this matrix?',
+    body: 'It moves back to your active list.',
+    confirm: 'Restore',
+  },
 }
 
 function MatrixCommand({ base, matrix, command, close, saved }) {
-  const [name, setName] = useState(`${matrix.content.name} copy`),
-    [revision, setRevision] = useState(matrix.revision),
-    [consent, setConsent] = useState(false)
+  const [name, setName] = useState(`${matrix.content.name} copy`)
+  const [revision, setRevision] = useState(matrix.revision)
   const mutation = useMutation()
+  const text = commandText[command]
+  const locked = mutation.pending || mutation.uncertain
+
   async function submit(event) {
     event.preventDefault()
-    const result = await mutation.run(
-      'post',
-      `${base}/${matrix.id}/${command}`,
-      {
-        expectedRevision: revision,
-        ...(command === 'copy' ? { name: name.trim() } : {}),
-      },
-    )
+    const result = await mutation.run('post', `${base}/${matrix.id}/${command}`, {
+      expectedRevision: revision,
+      ...(command === 'copy' ? { name: name.trim() } : {}),
+    })
     if (result) saved(result.data)
   }
-  return (
-    <Dialog
-      title={`${command[0].toUpperCase() + command.slice(1)} decoration matrix`}
-      close={close}
-      locked={mutation.pending || mutation.uncertain}
-    >
-      <p>
-        {command === 'copy'
-          ? 'The copy has a new identity, no publication and independent future edits.'
-          : command === 'publish'
-            ? 'This publishes an immutable definition. Existing consumers keep their selected versions and require explicit correction review.'
-            : 'History and published definitions are retained.'}
-      </p>
-      <form onSubmit={submit}>
-        <fieldset disabled={mutation.pending || mutation.uncertain}>
-          {command === 'copy' && (
-            <Field
-              label="New matrix name"
-              required
-              maxLength={120}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          )}
-          <label className="check-label">
-            <input
-              type="checkbox"
-              checked={consent}
-              onChange={(event) => setConsent(event.target.checked)}
-            />
-            I reviewed this {command} action.
-          </label>
-        </fieldset>
-        <ConflictReview
-          error={mutation.error}
-          path={`${base}/${matrix.id}`}
-          values={{ content: matrix.content }}
-          onReview={(current) => {
-            setRevision(current.revision)
-            setConsent(false)
-          }}
-        />
-        <SaveFooter
-          mutation={mutation}
-          close={close}
-          disabled={!consent}
-          label={`Confirm ${command}`}
-          onClear={() => {
-            setName(`${matrix.content.name} copy`)
-            setConsent(false)
-          }}
-        />
-      </form>
-    </Dialog>
-  )
+
+  return <Dialog title={text.title} description={text.body} close={close} locked={locked}>
+    <form onSubmit={submit}>
+      {command === 'copy' && <Field label="Name for the copy" required maxLength={120} value={name} disabled={locked}
+        onChange={event => setName(event.target.value)} />}
+      <ConflictReview error={mutation.error} path={`${base}/${matrix.id}`}
+        values={{ Name: matrix.content.name }} project={current => ({ Name: current.content?.name })}
+        onReview={current => setRevision(current.revision)} />
+      <SaveFooter mutation={mutation} close={close} label={text.confirm} />
+    </form>
+  </Dialog>
+}
+
+// ---------- Published versions and history ----------
+
+const sentence = value => {
+  const text = String(value || 'Change').replaceAll('_', ' ')
+  return text[0].toUpperCase() + text.slice(1)
 }
 
 function MatrixEvidence({ path, kind }) {
-  const [pages, setPages] = useState([]),
-    [version, setVersion] = useState(null)
-  const resource = useResource(
-      queryPath(`${path}/${kind}`, { limit: 25, after: pages.at(-1) }),
-    ),
-    detail = useResource(version ? `${path}/versions/${version}` : null)
-  return (
-    <>
-      <h2>{kind === 'history' ? 'Matrix history' : 'Immutable versions'}</h2>
-      <ErrorNotice error={resource.error} retry={resource.reload} />
-      {resource.loading ? (
-        <ListSkeleton label="Loading published versions…" variant="list" rows={4} />
-      ) : resource.data?.items?.length ? (
-        resource.data.items.map((item) => (
-          <article className="panel" key={item.id}>
-            {kind === 'versions' ? (
-              <>
-                <h3>Published revision {item.revision}</h3>
-                <p>{new Date(item.publishedAt).toLocaleString()}</p>
-                <Action variant="secondary" onClick={() => setVersion(item.id)}>
-                  View immutable version
-                </Action>
-              </>
-            ) : (
-              <>
-                <h3>
-                  {item.action} · Revision {item.revision}
-                </h3>
-                <p>
-                  {item.actor?.label || 'Actor unavailable'} ·{' '}
-                  {new Date(item.occurredAt).toLocaleString()}
-                </p>
-                {item.before && (
-                  <details>
-                    <summary>Before</summary>
-                    <MatrixDefinition content={item.before} />
-                  </details>
-                )}
-                {item.after && (
-                  <details>
-                    <summary>After</summary>
-                    <MatrixDefinition content={item.after} />
-                  </details>
-                )}
-              </>
-            )}
-          </article>
-        ))
-      ) : (
-        !resource.error && (
-          <Empty title="No recorded entries">
-            No historical records are available yet.
-          </Empty>
-        )
-      )}
-      <Pager
-        resource={resource}
-        pages={pages}
-        setPages={setPages}
-        label={kind}
-      />
-      {version && (
-        <Dialog
-          title="Published decoration matrix"
-          close={() => setVersion(null)}
-          className="matrix-dialog"
-        >
-          <ErrorNotice error={detail.error} retry={detail.reload} />
-          {detail.loading ? (
-            <Loading />
-          ) : (
-            detail.data && (
-              <>
-                <p>
-                  Version {detail.data.id} · Revision {detail.data.revision}
-                </p>
-                <p>
-                  Supplier: {detail.data.supplier?.name} · Method:{' '}
-                  {detail.data.method?.label}
-                </p>
-                <MatrixDefinition content={detail.data.content} />
-              </>
-            )
-          )}
-        </Dialog>
-      )}
-    </>
-  )
+  const [pages, setPages] = useState([])
+  const [version, setVersion] = useState(null)
+  const resource = useResource(queryPath(`${path}/${kind}`, { limit: 25, after: pages.at(-1) }))
+  const detail = useResource(version ? `${path}/versions/${version}` : null)
+  const items = resource.data?.items || []
+
+  return <>
+    <h2 className="matrix-section-title">{kind === 'history' ? 'History' : 'Published versions'}</h2>
+    <p className="muted matrix-form-hint">
+      {kind === 'history' ? 'Every change made to this matrix.' : 'Each time you publish, the prices are saved here and never change.'}
+    </p>
+    <ErrorNotice error={resource.error} retry={resource.reload} />
+    {resource.loading
+      ? <ListSkeleton label="Loading…" variant="list" rows={4} />
+      : items.length
+        ? <ul className="matrix-log">
+            {items.map(item => kind === 'versions'
+              ? <li key={item.id}>
+                  <div>
+                    <strong>Published {new Date(item.publishedAt).toLocaleString()}</strong>
+                  </div>
+                  <Action variant="secondary" onClick={() => setVersion(item.id)}>View prices</Action>
+                </li>
+              : <li key={item.id}>
+                  <div>
+                    <strong>{sentence(item.action)}</strong>
+                    <span className="muted">{item.actor?.label || 'Someone'} · {new Date(item.occurredAt).toLocaleString()}</span>
+                    {item.before && <details><summary>Before</summary><MatrixDefinition content={item.before} /></details>}
+                    {item.after && <details><summary>After</summary><MatrixDefinition content={item.after} /></details>}
+                  </div>
+                </li>)}
+          </ul>
+        : !resource.error && <Empty title={kind === 'history' ? 'No changes yet' : 'Not published yet'}>
+            {kind === 'history' ? 'Changes to this matrix will show here.' : 'Published prices will show here.'}
+          </Empty>}
+    <Pager resource={resource} pages={pages} setPages={setPages} label={kind === 'history' ? 'changes' : 'versions'} />
+
+    {version && <Dialog title="Published prices" size="lg" className="matrix-dialog" close={() => setVersion(null)}>
+      <ErrorNotice error={detail.error} retry={detail.reload} />
+      {detail.loading ? <Loading /> : detail.data && <>
+        <FactList supplier={detail.data.supplier?.name || '—'} method={detail.data.method?.label || '—'}
+          currency={detail.data.content.currency} />
+        <MatrixDefinition content={detail.data.content} />
+      </>}
+    </Dialog>}
+  </>
 }
