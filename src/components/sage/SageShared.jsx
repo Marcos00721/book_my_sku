@@ -36,42 +36,66 @@ export function SageThumbnail({ src, alt = '', size = 'sm' }) {
   </span>
 }
 
-export function SageWarnings({ items = [] }) {
+function warningText(value) {
+  const text = String(value).replaceAll('_', ' ').toLowerCase()
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+export function SageWarnings({ items = [], title }) {
   if (!items.length) return null
-  return <ul className="sage-warnings">{[...new Set(items)].map(value => <li key={value}>{String(value).replaceAll('_', ' ').toLowerCase()}</li>)}</ul>
+  return <div className="sage-warning-box" role="note">
+    <TriangleAlert size={16} aria-hidden="true" />
+    {title && <strong>{title}</strong>}
+    <ul className="sage-warnings">{[...new Set(items)].map(value => <li key={value}>{warningText(value)}</li>)}</ul>
+  </div>
 }
 
 export function SageCommercial({ commercial }) {
   if (!commercial) return null
-  return <section className="sage-section"><h3>Source pricing ({commercial.currency})</h3>
-    <p>Review supplier costs and units before creating a local pricing draft.</p>
-    <div className="sage-table-wrap"><table className="sage-table"><thead><tr><th>Quantity</th><th>Pieces per unit</th><th>Returned price</th><th>Catalog price</th><th>Net cost</th></tr></thead>
+  return <section className="sage-card-section"><header><h3>Source pricing <span>{commercial.currency}</span></h3>
+    <p>Review supplier costs and units before creating a local pricing draft.</p></header>
+    <div className="sage-table-wrap"><table className="sage-table sage-price-table"><thead><tr><th>Quantity</th><th>Pieces per unit</th><th>Returned price</th><th>Catalog price</th><th>Net cost</th></tr></thead>
       <tbody>{commercial.tiers.map(tier => <tr key={tier.sourceIndex}><td>{tier.quantity ?? 'Unspecified'}</td><td>{tier.piecesPerUnit ?? 'Unspecified'}</td><td>{tier.returnedPrice ?? '—'}</td><td>{tier.catalogPrice ?? '—'}</td><td>{tier.netCost ?? '—'}</td></tr>)}</tbody></table></div>
-    {commercial.adjustmentMessage && <p>{commercial.adjustmentMessage}</p>}
-    {commercial.options?.length > 0 && <p className="notice">Source options need a separate pricing review: {commercial.options.map(item => item.name).join(', ')}.</p>}
+    {commercial.adjustmentMessage && <p className="sage-card-note">{commercial.adjustmentMessage}</p>}
+    {commercial.options?.length > 0 && <p className="sage-card-note"><TriangleAlert size={14} aria-hidden="true" />Source options need a separate pricing review: {commercial.options.map(item => item.name).join(', ')}.</p>}
   </section>
 }
 
 export function SageCandidate({ candidate, cost, thumbnailUrl }) {
-  const image = candidate.thumbnailUrl || candidate.profile?.thumbnailUrl || thumbnailUrl || candidate.pictures?.find(picture => picture.thumbnailUrl)?.thumbnailUrl
-  return <div className="sage-stack">{image && <SageThumbnail src={image} alt={candidate.profile.name} size="lg" />}<dl className="detail-list">
-    <div><dt>Product name</dt><dd>{candidate.profile.name}</dd></div>
-    <div><dt>Supplier item number</dt><dd>{candidate.profile.supplierItemCode || '—'}</dd></div>
-    <div><dt>SAGE product ID</dt><dd>{candidate.providerProductId}</dd></div>
-    <div><dt>SAGE supplier ID</dt><dd>{candidate.providerSupplierId}</dd></div>
-    <div><dt>Category</dt><dd>{candidate.sourceCategory || '—'}</dd></div>
-    <div><dt>Colors</dt><dd>{candidate.sourceColors || '—'}</dd></div>
-    <div><dt>Description</dt><dd><RichText value={candidate.profile.description} /></dd></div>
-  </dl><SageWarnings items={candidate.warnings} />{cost && <SageCommercial commercial={candidate.commercial} />}</div>
+  const [expanded, setExpanded] = useState(false)
+  const profile = candidate.profile
+  const image = candidate.thumbnailUrl || profile?.thumbnailUrl || thumbnailUrl || candidate.pictures?.find(picture => picture.thumbnailUrl)?.thumbnailUrl
+  const facts = [
+    ['Item number', profile.supplierItemCode], ['SAGE product ID', candidate.providerProductId],
+    ['SAGE supplier ID', candidate.providerSupplierId], ['Category', candidate.sourceCategory],
+  ]
+  const long = String(profile.description || '').length > 260
+  return <div className="sage-candidate">
+    <div className="sage-candidate-hero">
+      <SageThumbnail src={image} alt={profile.name} size="lg" />
+      <div className="sage-candidate-summary">
+        <h3>{profile.name}</h3>
+        <dl className="sage-candidate-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>
+        {candidate.sourceColors && <p className="sage-candidate-colors"><span>Colors</span>{candidate.sourceColors}</p>}
+      </div>
+    </div>
+    {profile.description && <div className="sage-candidate-description">
+      <div className={long && !expanded ? 'is-clamped' : ''}><RichText value={profile.description} /></div>
+      {long && <button type="button" className="sage-text-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show full description'}</button>}
+    </div>}
+    <SageWarnings title="To review after import" items={candidate.warnings} />
+    {cost && <SageCommercial commercial={candidate.commercial} />}
+  </div>
 }
 
 export function SagePictureSelection({ pictures = [], selected, change, disabled }) {
   if (!pictures.length) return null
-  return <fieldset disabled={disabled} className="sage-section"><legend>Images to import</legend><p>Select up to three images. You can retrieve and associate them after import.</p>
-    {pictures.map(picture => <label className="check-label" key={picture.index}><input type="checkbox" checked={selected.includes(picture.index)}
-      disabled={!selected.includes(picture.index) && selected.length >= 3}
-      onChange={event => change(event.target.checked ? [...selected, picture.index] : selected.filter(value => value !== picture.index))} />
-      {picture.thumbnailUrl && <SageThumbnail src={picture.thumbnailUrl} />}{picture.caption || `Image ${picture.index + 1}`}</label>)}
+  return <fieldset disabled={disabled} className="sage-pictures"><legend>Images to import <span>{selected.length} of 3 selected</span></legend>
+    <div className="sage-picture-grid">{pictures.map(picture => <label className="sage-picture" key={picture.index} title={picture.caption || undefined}>
+      <input type="checkbox" checked={selected.includes(picture.index)}
+        disabled={!selected.includes(picture.index) && selected.length >= 3}
+        onChange={event => change(event.target.checked ? [...selected, picture.index] : selected.filter(value => value !== picture.index))} />
+      <SageThumbnail src={picture.thumbnailUrl} size="card" /><span>{picture.caption || `Image ${picture.index + 1}`}</span></label>)}</div>
   </fieldset>
 }
 
@@ -85,7 +109,7 @@ export function SageLocalOptions({ path, label, value, onChange, required, disab
     {value && !items.some(item => (item.id || item._id) === value) && <option value={value}>Selected on another page</option>}
     {items.map(item => <option key={item.id || item._id} value={item.id || item._id}>{item.name || item.label}</option>)}
   </Field><ErrorNotice error={resource.error} retry={resource.reload} />
-    <div className="actions"><Action variant="text-button" disabled={disabled || resource.loading || !pages.length} onClick={() => setPages(pages.slice(0, -1))}>Previous {label.toLowerCase()} page</Action>
-      <Action variant="text-button" disabled={disabled || resource.loading || !resource.data?.next} onClick={() => setPages([...pages, resource.data.next])}>More {label.toLowerCase()} options</Action></div>
+    {(pages.length > 0 || resource.data?.next) && <div className="actions"><Action variant="text-button" disabled={disabled || resource.loading || !pages.length} onClick={() => setPages(pages.slice(0, -1))}>Previous {label.toLowerCase()} page</Action>
+      <Action variant="text-button" disabled={disabled || resource.loading || !resource.data?.next} onClick={() => setPages([...pages, resource.data.next])}>More {label.toLowerCase()} options</Action></div>}
   </div>
 }

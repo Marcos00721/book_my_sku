@@ -98,6 +98,9 @@ export const SelectField = forwardRef(function SelectField(
   const panelRef = useRef(null)
   const optionsRef = useRef(null)
   const searchRef = useRef(null)
+  // Hovering highlights an option but must never scroll the list: scrolling puts
+  // the next option under the cursor, which scrolls again and runs away.
+  const followActive = useRef(true)
   const [open, setOpen] = useState(false)
   const [coords, setCoords] = useState(null)
   const [activeIndex, setActiveIndex] = useState(-1)
@@ -184,6 +187,7 @@ export const SelectField = forwardRef(function SelectField(
             : item.value === selectedValue) && !item.disabled,
       ),
     )
+    followActive.current = true
     setActiveIndex(index)
     setOpen(true)
   }
@@ -265,11 +269,12 @@ export const SelectField = forwardRef(function SelectField(
   }, [query, open, filtered])
 
   useEffect(() => {
-    if (!open || activeIndex < 0) return
+    if (!open || activeIndex < 0 || !followActive.current) return
     scrollOptionIntoList(optionsRef.current, activeIndex)
   }, [open, activeIndex, filtered])
 
   function moveActive(direction) {
+    followActive.current = true
     setActiveIndex((current) => {
       if (!filtered.length) return -1
       let next = current < 0 ? (direction > 0 ? -1 : 0) : current
@@ -357,7 +362,10 @@ export const SelectField = forwardRef(function SelectField(
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
                   className={theme.dropdown.searchInput}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => {
+                    followActive.current = true
+                    setQuery(event.target.value)
+                  }}
                   onKeyDown={onListKeyDown}
                 />
               </div>
@@ -393,7 +401,10 @@ export const SelectField = forwardRef(function SelectField(
                           isSelected && theme.dropdown.optionSelected,
                           option.disabled && theme.dropdown.optionDisabled,
                         )}
-                        onMouseEnter={() => setActiveIndex(index)}
+                        onMouseEnter={() => {
+                          followActive.current = false
+                          setActiveIndex(index)
+                        }}
                         onClick={() => pick(option)}
                       >
                         <span className="min-w-0 truncate">{option.label}</span>
