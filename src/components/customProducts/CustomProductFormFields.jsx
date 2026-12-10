@@ -146,7 +146,6 @@ export function CustomProductFormFields({
           <FormTextEditor
             name="description"
             label="Description"
-            maxLength={4000}
             disabled={disabled}
             rows={4}
             placeholder="Short public-facing description"
@@ -155,7 +154,6 @@ export function CustomProductFormFields({
             name="privateNotes"
             label="Private notes"
             hint="Internal only — never shown to customers. Supports rich text formatting."
-            maxLength={4000}
             disabled={disabled}
             rows={4}
             placeholder="Internal notes for your team"

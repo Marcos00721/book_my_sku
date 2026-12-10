@@ -321,7 +321,7 @@ test('completion selects actual source tuples and sends explicit codes and units
   const calls = await setup(page, { handler: async ({ name, reply }) => {
     if (name === productPath) { await reply(current); return true }
     if (name.endsWith('/completion/preview')) { await reply({ token: 'completion-token-is-long-enough', product: current, source: candidate.specifications, variants: [], images: { items: [] }, blockers: ['VARIANTS_REQUIRED'] }); return true }
-    if (name.endsWith('/completion/variants')) { await reply({ id: productId, revision: 2 }); return true }
+    if (name.endsWith('/completion/catalog')) { await reply({ id: productId, revision: 2 }); return true }
   } })
   await page.goto(`/app/products/${productId}?tab=sage`)
   await page.getByRole('button', { name: 'Load setup preview', exact: true }).click()
@@ -336,7 +336,7 @@ test('completion selects actual source tuples and sends explicit codes and units
   await page.getByRole('button', { name: 'Add selected variants', exact: true }).click()
   await expect(page.getByText('SAGE product setup saved. Load a fresh preview for the next step.', { exact: true })).toBeVisible()
   expect(calls.filter(call => call.name.endsWith('/completion/preview'))).toHaveLength(1)
-  expect(calls.find(call => call.name.endsWith('/completion/variants')).body).toEqual({ token: 'completion-token-is-long-enough', origin: 'provider', candidates: [{ id: candidates[0].id, partCode: '001-NAVY', units }] })
+  expect(calls.find(call => call.name.endsWith('/completion/catalog')).body).toEqual({ token: 'completion-token-is-long-enough', origin: 'provider', candidates: [{ id: candidates[0].id, partCode: '001-NAVY', units }] })
 })
 
 test('billing restriction blocks catalog requests and connection writes', async ({ page }) => {
@@ -358,15 +358,16 @@ test('expired import previews require a fresh review before any draft can be cre
   expect(calls.filter(call => call.name === `${sage}/import`)).toHaveLength(0)
 })
 
-for (const kind of ['configure', 'associate']) {
+for (const kind of ['catalog', 'associate']) {
   test(`SAGE ${kind} uses a current explicit preview and leaves other product stages untouched`, async ({ page }) => {
     const calls = await setup(page, { handler: async ({ name, reply }) => {
-      if (name.endsWith('/completion/preview')) { await reply({ token: 'completion-token-is-long-enough', product, source: candidate.specifications, variants: [], images: { items: [{ id: assetId, state: 'ready', filename: 'Bottle front' }] }, blockers: [] }); return true }
+      // With no source variants to pick, the catalog save carries only the source options.
+      if (name.endsWith('/completion/preview')) { await reply({ token: 'completion-token-is-long-enough', product, source: { ...candidate.specifications, candidates: kind === 'catalog' ? [] : candidate.specifications.candidates }, variants: [], images: { items: [{ id: assetId, state: 'ready', filename: 'Bottle front' }] }, blockers: [] }); return true }
       if (name.endsWith(`/completion/${kind}`)) { await reply({ id: productId, revision: 1 }); return true }
     } })
     await page.goto(`/app/products/${productId}?tab=sage`)
     await page.getByRole('button', { name: 'Load setup preview', exact: true }).click()
-    if (kind === 'configure') {
+    if (kind === 'catalog') {
       await page.getByRole('button', { name: 'Use SAGE configuration', exact: true }).click()
     } else {
       await page.getByLabel('Ready image', { exact: true }).click()
@@ -374,8 +375,8 @@ for (const kind of ['configure', 'associate']) {
       await page.getByRole('button', { name: 'Associate selected image', exact: true }).click()
     }
     await expect(page.getByText('SAGE product setup saved. Load a fresh preview for the next step.', { exact: true })).toBeVisible()
-    expect(calls.find(call => call.name.endsWith(`/completion/${kind}`)).body).toEqual(kind === 'configure'
-      ? { token: 'completion-token-is-long-enough', origin: 'provider' }
+    expect(calls.find(call => call.name.endsWith(`/completion/${kind}`)).body).toEqual(kind === 'catalog'
+      ? { token: 'completion-token-is-long-enough', origin: 'provider', candidates: [] }
       : { token: 'completion-token-is-long-enough', assetId })
     expect(calls.filter(call => call.name.endsWith('/completion/preview'))).toHaveLength(1)
     expect(calls.some(call => /publish|activate/.test(call.name))).toBe(false)

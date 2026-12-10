@@ -190,10 +190,8 @@ export function LineDialog({ reference, setRevision, line, close, saved }) {
             label="Note"
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            maxLength={2000}
             rows={3}
             compactToolbar
-            basicFormatting
             disabled={locked}
             placeholder="Optional · Anything the team should know about this product"
           />

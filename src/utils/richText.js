@@ -16,7 +16,8 @@ export function toEditorHtml(value = '') {
 }
 
 export function hasRichTextContent(value) {
-  if (/<hr\b/i.test(value || '')) return true
+  // A divider, picture or table is content even without any text.
+  if (/<(?:hr|img|table)\b/i.test(value || '')) return true
   return Boolean((value || '')
     .replace(/<[^>]*>/g, '')
     .replace(/&(?:nbsp|#0*160|#x0*a0);/gi, ' ')
@@ -51,4 +52,22 @@ export function isSafeBusinessTextUrl(value) {
     return /^(?:https?:\/\/|mailto:)/i.test(value) && isSafeRichTextUrl(value)
   }
   return true
+}
+
+/** Links the editor accepts: web, email, phone, or a relative link inside the app. */
+export function isSafeLinkUrl(value) {
+  return isSafeRichTextUrl(value) || isSafeBusinessTextUrl(value)
+}
+
+const EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,[a-z0-9+/]+={0,2}$/i
+
+/**
+ * Pictures are either embedded raster data or hosted on the web. Anything else
+ * (SVG data, file:, blob:, cid: or relative paths) cannot be shown safely to
+ * other people and is dropped.
+ */
+export function isSafeImageSrc(value) {
+  if (typeof value !== 'string' || !value) return false
+  if (value.startsWith('data:')) return EMBEDDED_IMAGE.test(value)
+  return /^https?:\/\//i.test(value) && isSafeRichTextUrl(value)
 }

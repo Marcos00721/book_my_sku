@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Check, CheckCircle2, KeyRound, Pencil, Plug, Search, Unplug } from 'lucide-react'
+import { Check, CheckCircle2, KeyRound, Mail, Pencil, Plug, Search, Unplug } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useSageAction } from '../../hooks/useSageAction'
@@ -10,18 +10,38 @@ import { askConfirm } from '../../components/common/confirm'
 import { Action, ErrorNotice, Field, Loading, PageHeader, PermissionDenied } from '../../components/workspace/Elements'
 import { ButtonLink } from '../../components/common/ButtonLink'
 import { SageFeedback } from '../../components/sage/SageShared'
+import { MailAccounts } from '../../components/mail/MailAccounts'
 import '../../styles/sage.css'
 
+const headers = {
+  sage: { title: 'SAGE', description: 'Your connection to the SAGE product catalog.' },
+  email: { title: 'Email', description: 'Connect the mailbox you email clients from. Each teammate connects their own account; nobody else can send from yours.' },
+}
+
+// SAGE is a workspace connection (owners only). Email accounts are personal, so
+// every member with Mail access manages their own here.
 export function IntegrationsPage() {
   const workspace = useWorkspace()
   const { provider } = useParams()
-  if (!workspace.owner) return <PermissionDenied />
-  return <><PageHeader title={provider === 'sage' ? 'SAGE' : 'Integrations'} description={provider === 'sage' ? 'Your connection to the SAGE product catalog.' : 'Connect services to this workspace.'} />
-    {provider === 'sage' ? <SageConnection key={workspace.base} /> : <section className="panel sage-integration-card">
-      <div className="sage-provider-mark"><Plug size={24} aria-hidden="true" /></div>
-      <div><h2>SAGE</h2><p>Connect your SAGE account to search supplier products and import them into your catalog.</p></div>
-      <Link className="app-link" to="/app/integrations/sage">Manage SAGE connection</Link>
-    </section>}
+  const canSage = workspace.owner
+  const canEmail = workspace.can('mail.view')
+  if (provider === 'sage' ? !canSage : provider === 'email' ? !canEmail : !canSage && !canEmail) return <PermissionDenied />
+  const header = headers[provider] || { title: 'Integrations', description: 'Connect services to this workspace.' }
+  return <><PageHeader title={header.title} description={header.description} />
+    {provider === 'sage' ? <SageConnection key={workspace.base} />
+      : provider === 'email' ? <MailAccounts key={workspace.base} />
+        : <div className="sage-stack">
+          {canSage && <section className="panel sage-integration-card">
+            <div className="sage-provider-mark"><Plug size={24} aria-hidden="true" /></div>
+            <div><h2>SAGE</h2><p>Connect your SAGE account to search supplier products and import them into your catalog.</p></div>
+            <Link className="app-link" to="/app/integrations/sage">Manage SAGE connection</Link>
+          </section>}
+          {canEmail && <section className="panel sage-integration-card">
+            <div className="sage-provider-mark"><Mail size={24} aria-hidden="true" /></div>
+            <div><h2>Email (Outlook / SMTP)</h2><p>Connect your own mailbox to email clients from a project’s Email tab.</p></div>
+            <Link className="app-link" to="/app/integrations/email">Manage email accounts</Link>
+          </section>}
+        </div>}
   </>
 }
 

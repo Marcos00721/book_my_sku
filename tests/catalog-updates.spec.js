@@ -177,6 +177,15 @@ const variant = {
     procurementMultiple: 1,
   },
 }
+const itemUnits = {
+  baseUnit: 'item',
+  salesUnit: 'item',
+  procurementUnit: 'item',
+  salesUnitsPerProcurementUnit: 1,
+  procurementMinimum: 1,
+  procurementMultiple: 1,
+}
+
 const rules = {
   currency: 'USD',
   accountId: 'account',
@@ -196,101 +205,68 @@ const sources = {
   agreementVersion: versionId,
 }
 
-test('active variant corrections preserve the variant and retry the exact correction', async ({
-  page,
-}) => {
-  const writes = []
-  await setup(page, {
-    handler: async ({ name, request, reply }) => {
-      if (name === path) {
-        await reply({ ...product, status: 'active' })
-        return true
-      }
-      if (name === `${path}/variants` && request.method() === 'POST') {
-        writes.push({
-          body: request.postDataJSON(),
-          key: request.headers()['idempotency-key'],
-        })
-        await reply(
-          writes.length === 1
-            ? { code: 'UNAVAILABLE', message: 'Please retry.' }
-            : { ...product, revision: 4 },
-          writes.length === 1 ? 503 : 200,
-        )
-        return true
-      }
-      return false
-    },
-  })
-  await page.goto(`/app/products/${productId}`)
-  await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-  await expect(
-    page.getByRole('button', { name: 'Manage variants', exact: true }),
-  ).toHaveCount(0)
-  await page.getByRole('button', { name: /Correct details for/ }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog
-    .getByRole('textbox', { name: 'Supplier part code', exact: true })
-    .fill('SKU-FIXED')
-  await dialog
-    .getByRole('textbox', { name: 'Purchase unit', exact: true })
-    .fill('box')
-  await dialog
-    .getByRole('spinbutton', { name: 'Items per purchase unit', exact: true })
-    .fill('24')
-  await expect(dialog.getByRole('status')).toContainText(
-    '1 box = 24 individual items',
-  )
-  await dialog
-    .getByRole('textbox', { name: 'Reason for correction', exact: true })
-    .fill('Supplier confirmed the box size')
-  await expect(
-    dialog.getByRole('button', { name: 'Save correction', exact: true }),
-  ).toBeDisabled()
-  await dialog
-    .getByRole('checkbox', { name: /This is the same physical item/ })
-    .check()
-  await dialog
-    .getByRole('button', { name: 'Save correction', exact: true })
-    .click()
-  await expect(
-    dialog.getByRole('textbox', { name: 'Supplier part code', exact: true }),
-  ).toBeDisabled()
-  await page.getByRole('button', { name: 'Dismiss error', exact: true }).click()
-  await dialog
-    .getByRole('button', { name: 'Retry same request', exact: true })
-    .click()
-  await expect(dialog).toHaveCount(0)
-  expect(writes).toHaveLength(2)
-  expect(writes[1]).toEqual(writes[0])
-  expect(writes[0].body).toEqual({
-    expectedRevision: 3,
-    changes: [
-      {
-        action: 'correct',
-        variantId,
-        samePhysicalVariant: true,
-        reason: 'Supplier confirmed the box size',
-        partCode: 'SKU-FIXED',
-        units: {
-          baseUnit: 'item',
-          salesUnit: 'each',
-          procurementUnit: 'box',
-          salesUnitsPerProcurementUnit: 24,
-          procurementMinimum: 2,
-          procurementMultiple: 1,
-        },
+for (const status of ['draft', 'active']) {
+  test(`saved ${status} variants without packaging are set to single items so pricing can go live`, async ({ page }) => {
+    const configuration = {
+      mode: 'variants',
+      dimensions: [{ id: 'color', label: 'Color', values: [{ id: 'red', label: 'Red' }] }],
+      customIdentification: null,
+    }
+    const writes = []
+    await setup(page, {
+      handler: async ({ name, request, reply }) => {
+        if (name === path && request.method() === 'PATCH') {
+          writes.push(request.postDataJSON())
+          await reply({ ...product, status, configuration, revision: 4 })
+          return true
+        }
+        if (name === path) {
+          await reply({ ...product, status, configuration })
+          return true
+        }
+        if (name === `${path}/variants`) {
+          await reply({
+            items: [{
+              ...variant, units: null,
+              selections: [{ dimensionId: 'color', valueId: 'red', dimensionLabel: 'Color', valueLabel: 'Red' }],
+            }],
+            next: null,
+          })
+          return true
+        }
+        return false
       },
-    ],
+    })
+    await page.goto(`/app/products/${productId}`)
+    await page.getByRole('tab', { name: 'Variants', exact: true }).click()
+    const panel = page.getByRole('tabpanel')
+    await expect(panel.getByText('Some saved variants need updating. Save to finish.')).toBeVisible()
+    await expect(panel.getByRole('textbox')).toHaveCount(status === 'draft' ? 2 : 0)
+    await panel.getByRole('button', { name: 'Save variants', exact: true }).click()
+    await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
+    expect(writes).toEqual([{
+      expectedRevision: 3,
+      catalog: {
+        specifications: [{
+          action: 'correct', variantId, samePhysicalVariant: true,
+          reason: 'Packaging set to single items', units: itemUnits,
+        }],
+      },
+    }])
   })
-})
+}
 
 test('colors and sizes add multiple values and reject duplicate names', async ({
   page,
 }) => {
-  let configured
+  let saved
   await setup(page, {
     handler: async ({ name, request, reply }) => {
+      if (name === path && request.method() === 'PATCH') {
+        saved = request.postDataJSON()
+        await reply({ ...product, revision: 4 })
+        return true
+      }
       if (name === path) {
         await reply({
           ...product,
@@ -299,9 +275,8 @@ test('colors and sizes add multiple values and reject duplicate names', async ({
         })
         return true
       }
-      if (name.endsWith('/configure') && request.method() === 'POST') {
-        configured = request.postDataJSON()
-        await reply(product)
+      if (name === `${path}/variants`) {
+        await reply({ items: [], next: null })
         return true
       }
       return false
@@ -309,47 +284,58 @@ test('colors and sizes add multiple values and reject duplicate names', async ({
   })
   await page.goto(`/app/products/${productId}`)
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-  await page
-    .getByRole('button', { name: 'Add colors & sizes', exact: true })
-    .click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.getByRole('textbox')).toHaveCount(2)
-  const color = dialog.getByRole('textbox', { name: 'Color', exact: true })
-  const size = dialog.getByRole('textbox', { name: 'Size', exact: true })
+  const panel = page.getByRole('tabpanel')
+  // Only colors and sizes: no part codes, packaging, options or tick boxes.
+  await expect(panel.getByRole('textbox')).toHaveCount(2)
+  await expect(panel.getByRole('checkbox')).toHaveCount(0)
+  await expect(panel.getByRole('combobox')).toHaveCount(0)
+  const color = panel.getByRole('textbox', { name: 'Color', exact: true })
+  const size = panel.getByRole('textbox', { name: 'Size', exact: true })
   await color.fill('Navy Blue')
-  await dialog.getByRole('button', { name: 'Add color', exact: true }).click()
+  await panel.getByRole('button', { name: 'Add color', exact: true }).click()
   await color.fill(' navy BLUE ')
-  await dialog.getByRole('button', { name: 'Add color', exact: true }).click()
-  await expect(dialog.getByRole('alert')).toContainText('already added')
-  expect(configured).toBeUndefined()
+  await panel.getByRole('button', { name: 'Add color', exact: true }).click()
+  await expect(panel.getByRole('alert')).toContainText('already added')
+  expect(saved).toBeUndefined()
   await color.fill('White')
   await color.press('Enter')
   await size.fill('M')
-  await dialog.getByRole('button', { name: 'Add size', exact: true }).click()
-  await size.fill('L') // Saving includes a value even without clicking Add.
-  await expect(dialog.getByRole('textbox', { name: /key/i })).toHaveCount(0)
-  await dialog
-    .getByRole('button', { name: 'Save colors & sizes', exact: true })
+  await panel.getByRole('button', { name: 'Add size', exact: true }).click()
+  await size.fill('L, XL') // Saving includes typed values, several at once.
+  await panel
+    .getByRole('button', { name: 'Save variants', exact: true })
     .click()
-  await expect(dialog).toHaveCount(0)
-  expect(configured.dimensions).toEqual([
-    {
-      id: 'color',
-      label: 'Color',
-      values: [
-        { id: 'navy_blue', label: 'Navy Blue' },
-        { id: 'white', label: 'White' },
-      ],
-    },
-    {
-      id: 'size',
-      label: 'Size',
-      values: [{ id: 'm', label: 'M' }, { id: 'l', label: 'L' }],
-    },
-  ])
+  await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
+  expect(saved.expectedRevision).toBe(3)
+  expect(saved.catalog.configuration).toEqual({
+    mode: 'variants',
+    dimensions: [
+      {
+        id: 'color',
+        label: 'Color',
+        values: [
+          { id: 'navy_blue', label: 'Navy Blue' },
+          { id: 'white', label: 'White' },
+        ],
+      },
+      {
+        id: 'size',
+        label: 'Size',
+        values: [
+          { id: 'm', label: 'M' },
+          { id: 'l', label: 'L' },
+          { id: 'xl', label: 'XL' },
+        ],
+      },
+    ],
+    customIdentification: null,
+  })
+  // Every color in every size travels in the same save, one item at a time.
+  expect(saved.catalog.specifications).toHaveLength(6)
+  expect(saved.catalog.specifications.every((spec) => spec.units.procurementUnit === 'item')).toBe(true)
 })
 
-test('editing colors preserves existing IDs and retries the same configuration', async ({ page }) => {
+test('editing colors preserves existing IDs and retries the same save', async ({ page }) => {
   const writes = []
   const configuration = {
     mode: 'variants',
@@ -364,13 +350,17 @@ test('editing colors preserves existing IDs and retries the same configuration',
   }
   await setup(page, {
     handler: async ({ name, request, reply }) => {
-      if (name === path) {
-        await reply({ ...product, configuration })
-        return true
-      }
-      if (name === `${path}/configure` && request.method() === 'POST') {
+      if (name === path && request.method() === 'PATCH') {
         writes.push({ body: request.postDataJSON(), key: request.headers()['idempotency-key'] })
         await reply(writes.length === 1 ? { code: 'UNAVAILABLE', message: 'Please retry.' } : product, writes.length === 1 ? 503 : 200)
+        return true
+      }
+      if (name === path) {
+        await reply({ ...product, configuration, selectableVariantCount: 0 })
+        return true
+      }
+      if (name === `${path}/variants`) {
+        await reply({ items: [], next: null })
         return true
       }
       return false
@@ -378,56 +368,58 @@ test('editing colors preserves existing IDs and retries the same configuration',
   })
   await page.goto(`/app/products/${productId}`)
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-  await expect(page.getByRole('list', { name: 'Saved colour options' })).toContainText('Navy')
-  await page.getByRole('button', { name: 'Edit colors & sizes', exact: true }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Remove color Navy', exact: true }).click()
-  await dialog.getByRole('textbox', { name: 'Color', exact: true }).fill('Navy')
-  await dialog.getByRole('button', { name: 'Add color', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Remove color White', exact: true }).click()
-  await dialog.getByRole('textbox', { name: 'Color', exact: true }).fill('Red')
-  await dialog.getByRole('button', { name: 'Save colors & sizes', exact: true }).click()
-  await expect(dialog.getByRole('button', { name: 'Retry same request', exact: true })).toBeVisible()
-  await expect(dialog.getByRole('textbox', { name: 'Color', exact: true })).toBeDisabled()
-  await dialog.getByRole('button', { name: 'Retry same request', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
+  const panel = page.getByRole('tabpanel')
+  await expect(panel.getByRole('list', { name: 'Color values' })).toContainText('Navy')
+  await panel.getByRole('button', { name: 'Remove color Navy', exact: true }).click()
+  await panel.getByRole('textbox', { name: 'Color', exact: true }).fill('Navy')
+  await panel.getByRole('button', { name: 'Add color', exact: true }).click()
+  await panel.getByRole('button', { name: 'Remove color White', exact: true }).click()
+  await panel.getByRole('textbox', { name: 'Color', exact: true }).fill('Red')
+  await panel.getByRole('button', { name: 'Save variants', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Retry same request', exact: true })).toBeVisible()
+  await expect(panel.getByRole('textbox', { name: 'Color', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'Dismiss error', exact: true }).click()
+  await panel.getByRole('button', { name: 'Retry same request', exact: true }).click()
+  await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
   expect(writes).toHaveLength(2)
   expect(writes[0]).toEqual(writes[1])
   expect(writes[0].key).toBeTruthy()
   expect(writes[0].body).toEqual({
     expectedRevision: 3,
-    mode: 'variants',
-    dimensions: [
-      { id: 'supplier_color', label: 'Colour', values: [{ id: 'c001', label: 'Navy' }, { id: 'red', label: 'Red' }] },
-      configuration.dimensions[1],
-    ],
-    customIdentification: 'Reviewed supplier sample',
+    catalog: {
+      configuration: {
+        mode: 'variants',
+        dimensions: [
+          { id: 'supplier_color', label: 'Colour', values: [{ id: 'c001', label: 'Navy' }, { id: 'red', label: 'Red' }] },
+          configuration.dimensions[1],
+        ],
+        customIdentification: 'Reviewed supplier sample',
+      },
+      specifications: [
+        { action: 'add', selections: [{ dimensionId: 'supplier_color', valueId: 'c001' }, { dimensionId: 'supplier_size', valueId: 's001' }], units: itemUnits },
+        { action: 'add', selections: [{ dimensionId: 'supplier_color', valueId: 'red' }, { dimensionId: 'supplier_size', valueId: 's001' }], units: itemUnits },
+      ],
+    },
   })
 })
 
 for (const width of [375, 1440]) {
-  test(`color and size choices save only the selected combinations at ${width}px`, async ({ page }) => {
+  test(`every color comes in every size and saves in one request at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 950 })
     const writes = []
-    let current = {
-      ...product,
-      selectableVariantCount: 0,
-      configuration: {
-        mode: 'unresolved', dimensions: [], customIdentification: null,
-      },
-    }
     await setup(page, {
       handler: async ({ name, request, reply }) => {
-        if (name === path) {
-          await reply(current)
+        if (name === path && request.method() === 'PATCH') {
+          writes.push(request.postDataJSON())
+          await reply({ ...product, revision: 4 })
           return true
         }
-        if (request.method() === 'POST' && [`${path}/configure`, `${path}/variants`].includes(name)) {
-          const body = request.postDataJSON()
-          writes.push({ name, body })
-          if (name.endsWith('/configure')) current = { ...current, revision: 4, configuration: body }
-          else current = { ...current, revision: 5, selectableVariantCount: 2 }
-          await reply(current)
+        if (name === path) {
+          await reply({
+            ...product,
+            selectableVariantCount: 0,
+            configuration: { mode: 'unresolved', dimensions: [], customIdentification: null },
+          })
           return true
         }
         if (name === `${path}/variants`) {
@@ -439,48 +431,76 @@ for (const width of [375, 1440]) {
     })
     await page.goto(`/app/products/${productId}`)
     await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-    await page.getByRole('button', { name: 'Add colors & sizes', exact: true }).click()
-    let dialog = page.getByRole('dialog')
+    const panel = page.getByRole('tabpanel')
     for (const [name, values] of [['Color', ['Red', 'Blue']], ['Size', ['M', 'L']]]) {
       for (const value of values) {
-        await dialog.getByRole('textbox', { name, exact: true }).fill(value)
-        await dialog.getByRole('button', { name: `Add ${name.toLowerCase()}`, exact: true }).click()
+        await panel.getByRole('textbox', { name, exact: true }).fill(value)
+        await panel.getByRole('button', { name: `Add ${name.toLowerCase()}`, exact: true }).click()
       }
     }
-    await expect(dialog).toBeInViewport()
-    expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
-    await page.screenshot({ path: test.info().outputPath('colors-sizes.png') })
-    await dialog.getByRole('button', { name: 'Save colors & sizes', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
-    await page.getByRole('button', { name: 'Add variants', exact: true }).click()
-    dialog = page.getByRole('dialog')
-    await expect(dialog.getByRole('textbox', { name: 'Supplier part code (optional)', exact: true })).toBeHidden()
-    for (const [index, color, size] of [[0, 'Red', 'M'], [1, 'Blue', 'L']]) {
-      if (index) await dialog.getByRole('button', { name: 'Add variant', exact: true }).click()
-      for (const [label, option] of [['Color', color], ['Size', size]]) {
-        await dialog.getByRole('button', { name: label, exact: true }).nth(index).click()
-        await dialog.getByRole('option', { name: option, exact: true }).click()
-      }
-    }
-    await dialog.getByRole('button', { name: 'Save variants', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
-    expect(writes.map((write) => write.name)).toEqual([`${path}/configure`, `${path}/variants`])
-    expect(writes[1].body).toEqual({
-      expectedRevision: 4,
-      changes: [
-        { action: 'add', selections: [{ dimensionId: 'color', valueId: 'red' }, { dimensionId: 'size', valueId: 'm' }] },
-        { action: 'add', selections: [{ dimensionId: 'color', valueId: 'blue' }, { dimensionId: 'size', valueId: 'l' }] },
-      ],
+    await expect(panel.getByRole('list', { name: 'Size values' })).toHaveText(/M.*L/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await page.screenshot({ path: test.info().outputPath('variant-setup.png'), fullPage: true })
+    await panel.getByRole('button', { name: 'Save variants', exact: true }).click()
+    await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
+    expect(writes).toHaveLength(1)
+    expect(writes[0].expectedRevision).toBe(3)
+    expect(writes[0].catalog.configuration.mode).toBe('variants')
+    const add = (color, size) => ({
+      action: 'add',
+      selections: [{ dimensionId: 'color', valueId: color }, { dimensionId: 'size', valueId: size }],
+      units: itemUnits,
     })
+    expect(writes[0].catalog.specifications).toEqual([
+      add('red', 'm'), add('red', 'l'), add('blue', 'm'), add('blue', 'l'),
+    ])
   })
 }
 
-test('other existing options keep their editor and active products cannot change colors', async ({ page }) => {
-  const configuration = { mode: 'variants', dimensions: [{ id: 'material', label: 'Material', values: [{ id: 'cotton', label: 'Cotton' }] }] }
+test('removing a color retires its variants first and adding a size replaces color-only variants', async ({ page }) => {
+  const redId = '507f1f77bcf86cd7994390a1', blueId = '507f1f77bcf86cd7994390a2'
+  const option = (dimensionId, valueId, valueLabel) => ({
+    dimensionId, valueId, dimensionLabel: dimensionId === 'color' ? 'Color' : 'Size', valueLabel,
+  })
+  let current = {
+    ...product,
+    selectableVariantCount: 2,
+    configuration: {
+      mode: 'variants',
+      dimensions: [{ id: 'color', label: 'Color', values: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }] }],
+      customIdentification: null,
+    },
+  }
+  let variants = [
+    { ...variant, id: redId, partCode: null, selections: [option('color', 'red', 'Red')] },
+    { ...variant, id: blueId, partCode: null, selections: [option('color', 'blue', 'Blue')] },
+  ]
+  const writes = []
   await setup(page, {
-    handler: async ({ name, reply }) => {
+    handler: async ({ name, request, reply }) => {
+      if (name === path && request.method() === 'PATCH') {
+        const body = request.postDataJSON()
+        writes.push(body)
+        for (const spec of body.catalog.specifications || []) {
+          if (spec.action === 'archive') variants = variants.filter((row) => row.id !== spec.variantId)
+          if (spec.action === 'add')
+            variants.push({ ...variant, id: `507f1f77bcf86cd7994390b${variants.length}`, units: spec.units, selections: spec.selections })
+        }
+        current = {
+          ...current,
+          revision: current.revision + 1,
+          configuration: body.catalog.configuration || current.configuration,
+          selectableVariantCount: variants.length,
+        }
+        await reply(current)
+        return true
+      }
       if (name === path) {
-        await reply({ ...product, configuration })
+        await reply(current)
+        return true
+      }
+      if (name === `${path}/variants`) {
+        await reply({ items: variants, next: null })
         return true
       }
       return false
@@ -488,8 +508,102 @@ test('other existing options keep their editor and active products cannot change
   })
   await page.goto(`/app/products/${productId}`)
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit options', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: 'Option 1 name', exact: true })).toHaveValue('Material')
+  const panel = page.getByRole('tabpanel')
+  const save = panel.getByRole('button', { name: 'Save variants', exact: true })
+  await expect(save).toBeDisabled()
+  await panel.getByRole('button', { name: 'Remove color Blue', exact: true }).click()
+  await save.click()
+  await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
+  expect(writes).toEqual([
+    { expectedRevision: 3, catalog: { specifications: [{ action: 'archive', variantId: blueId }] } },
+    {
+      expectedRevision: 4,
+      catalog: {
+        configuration: {
+          mode: 'variants',
+          dimensions: [{ id: 'color', label: 'Color', values: [{ id: 'red', label: 'Red' }] }],
+          customIdentification: null,
+        },
+      },
+    },
+  ])
+
+  // The saved product reopens with its new revision; adding a size changes
+  // what a variant is, so the color-only one is retired first.
+  await expect(panel.getByRole('list', { name: 'Color values' })).toHaveText('Red')
+  await expect(save).toBeDisabled()
+  await panel.getByRole('textbox', { name: 'Size', exact: true }).fill('M')
+  await panel.getByRole('button', { name: 'Add size', exact: true }).click()
+  await save.click()
+  await expect.poll(() => writes.length).toBe(4)
+  expect(writes[2]).toEqual({
+    expectedRevision: 5,
+    catalog: { specifications: [{ action: 'archive', variantId: redId }] },
+  })
+  expect(writes[3].expectedRevision).toBe(6)
+  expect(writes[3].catalog.configuration.dimensions.map((row) => row.id)).toEqual(['color', 'size'])
+  expect(writes[3].catalog.specifications).toEqual([
+    { action: 'add', selections: [{ dimensionId: 'color', valueId: 'red' }, { dimensionId: 'size', valueId: 'm' }], units: itemUnits },
+  ])
+})
+
+test('older options can only be removed and active products show colors and sizes read-only', async ({ page }) => {
+  const configuration = {
+    mode: 'variants',
+    dimensions: [{ id: 'material', label: 'Material', values: [{ id: 'cotton', label: 'Cotton' }] }],
+    customIdentification: null,
+  }
+  const cottonId = '507f1f77bcf86cd7994390c1'
+  const writes = []
+  await setup(page, {
+    handler: async ({ name, request, reply }) => {
+      if (name === path && request.method() === 'PATCH') {
+        writes.push(request.postDataJSON())
+        await reply({ ...product, configuration, revision: 3 + writes.length })
+        return true
+      }
+      if (name === path) {
+        await reply({ ...product, configuration })
+        return true
+      }
+      if (name === `${path}/variants`) {
+        await reply({
+          items: [{
+            ...variant, id: cottonId,
+            selections: [{ dimensionId: 'material', valueId: 'cotton', dimensionLabel: 'Material', valueLabel: 'Cotton' }],
+          }],
+          next: null,
+        })
+        return true
+      }
+      return false
+    },
+  })
+  await page.goto(`/app/products/${productId}`)
+  await page.getByRole('tab', { name: 'Variants', exact: true }).click()
+  let panel = page.getByRole('tabpanel')
+  await expect(panel.getByRole('list', { name: 'Material values' })).toHaveText('Cotton')
+  await expect(panel.getByRole('textbox')).toHaveCount(2)
+  await expect(panel.getByRole('textbox', { name: 'Material', exact: true })).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Remove material Cotton', exact: true }).click()
+  await panel.getByRole('textbox', { name: 'Color', exact: true }).fill('Red')
+  await panel.getByRole('button', { name: 'Save variants', exact: true }).click()
+  await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
+  expect(writes).toEqual([
+    { expectedRevision: 3, catalog: { specifications: [{ action: 'archive', variantId: cottonId }] } },
+    {
+      expectedRevision: 4,
+      catalog: {
+        configuration: {
+          mode: 'variants',
+          dimensions: [{ id: 'color', label: 'Color', values: [{ id: 'red', label: 'Red' }] }],
+          customIdentification: null,
+        },
+        specifications: [{ action: 'add', selections: [{ dimensionId: 'color', valueId: 'red' }], units: itemUnits }],
+      },
+    },
+  ])
+
   await page.route(`**/api/v1${path}`, (route) => route.fulfill({ json: { data: {
     ...product, status: 'active', configuration: {
       mode: 'variants', dimensions: [{ id: 'color', label: 'Color', values: [{ id: 'red', label: 'Red' }] }],
@@ -497,8 +611,11 @@ test('other existing options keep their editor and active products cannot change
   } } }))
   await page.reload()
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-  await expect(page.getByRole('list', { name: 'Saved color options' })).toContainText('Red')
-  await expect(page.getByRole('button', { name: /Edit colors|Add colors|Manage variants|Add variants/ })).toHaveCount(0)
+  panel = page.getByRole('tabpanel')
+  await expect(panel.getByRole('list', { name: 'Color values' })).toHaveText('Red')
+  await expect(panel.getByText('Colors and sizes can be changed while the product is a draft.')).toBeVisible()
+  await expect(panel.getByRole('textbox')).toHaveCount(0)
+  await expect(panel.getByRole('button')).toHaveCount(0)
 })
 
 test('purchase-unit costs survive editing with inclusive quantity limits and exact decimals', async ({
@@ -854,123 +971,7 @@ test('current price preview fills saved labels and offers only covered variants'
   expect(previews[0]).not.toHaveProperty('versionId')
 })
 
-test('variant correction conflicts preserve edits and require a fresh physical-item confirmation', async ({
-  page,
-}) => {
-  const writes = []
-  let revision = 3
-  await setup(page, {
-    handler: async ({ name, request, reply }) => {
-      if (name === path) {
-        await reply({ ...product, revision })
-        return true
-      }
-      if (
-        name === `${path}/variants` &&
-        request.method() === 'GET' &&
-        revision === 4
-      ) {
-        await reply({
-          items: [{ ...variant, partCode: 'SERVER-CODE' }],
-          next: null,
-        })
-        return true
-      }
-      if (name === `${path}/variants` && request.method() === 'POST') {
-        writes.push(request.postDataJSON())
-        revision = 4
-        await reply(
-          writes.length === 1
-            ? { code: 'VERSION_CONFLICT', message: 'This product changed.' }
-            : { ...product, revision: 5 },
-          writes.length === 1 ? 409 : 200,
-        )
-        return true
-      }
-      return false
-    },
-  })
-  await page.goto(`/app/products/${productId}`)
-  await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-  await page.getByRole('button', { name: /Correct details for/ }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog
-    .getByRole('textbox', { name: 'Supplier part code', exact: true })
-    .fill('NEW-CODE')
-  await dialog
-    .getByRole('textbox', { name: 'Reason for correction', exact: true })
-    .fill('Fix supplier typo')
-  await dialog
-    .getByRole('checkbox', { name: /This is the same physical item/ })
-    .check()
-  await dialog
-    .getByRole('button', { name: 'Save correction', exact: true })
-    .click()
-  await expect(
-    dialog.getByRole('textbox', { name: 'Supplier part code', exact: true }),
-  ).toHaveValue('NEW-CODE')
-  await expect(
-    dialog.getByRole('cell', { name: 'SERVER-CODE', exact: true }),
-  ).toBeVisible()
-  await dialog
-    .getByRole('button', {
-      name: 'Use current revision and keep my edits',
-      exact: true,
-    })
-    .click()
-  await expect(
-    dialog.getByRole('button', { name: 'Save correction', exact: true }),
-  ).toBeDisabled()
-  await dialog
-    .getByRole('checkbox', { name: /This is the same physical item/ })
-    .check()
-  await dialog
-    .getByRole('button', { name: 'Save correction', exact: true })
-    .click()
-  await expect(dialog).toHaveCount(0)
-  expect(writes.map((body) => body.expectedRevision)).toEqual([3, 4])
-  expect(writes[0].changes).toEqual(writes[1].changes)
-  expect(writes[1].changes[0]).not.toHaveProperty('units')
-})
-
-test('exact variant part-code search escapes punctuation and clears pagination', async ({
-  page,
-}) => {
-  const lookups = []
-  await setup(page, {
-    handler: async ({ name, url, reply }) => {
-      if (name === `${path}/variants`) {
-        lookups.push({
-          code: url.searchParams.get('partCode'),
-          after: url.searchParams.get('after'),
-        })
-        await reply({
-          items: [variant],
-          next:
-            !url.searchParams.has('after') && !url.searchParams.has('partCode')
-              ? 'next-page'
-              : null,
-        })
-        return true
-      }
-      return false
-    },
-  })
-  await page.goto(`/app/products/${productId}`)
-  await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect
-    .poll(() => lookups.some((item) => item.after === 'next-page'))
-    .toBe(true)
-  await page
-    .getByRole('textbox', { name: 'Find by exact part code', exact: true })
-    .fill(' A.+[1] ')
-  await expect
-    .poll(() => lookups.at(-1))
-    .toEqual({ code: 'A.+[1]', after: null })
-})
-
-test('billing-restricted product editors see variants and prices without correction actions', async ({
+test('billing-restricted product editors see variants and prices without edit actions', async ({
   page,
 }) => {
   await setup(page, {
@@ -984,14 +985,10 @@ test('billing-restricted product editors see variants and prices without correct
   })
   await page.goto(`/app/products/${productId}`)
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
-  await expect(
-    page.getByRole('rowheader', { name: /001-DEFAULT/ }),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('button', {
-      name: /Correct details|Manage variants|Add variants|Edit options|Edit colors|Add colors/,
-    }),
-  ).toHaveCount(0)
+  const panel = page.getByRole('tabpanel')
+  await expect(panel.getByRole('region', { name: 'Color', exact: true })).toContainText('None')
+  await expect(panel.getByRole('textbox')).toHaveCount(0)
+  await expect(panel.getByRole('button')).toHaveCount(0)
   await page.getByRole('tab', { name: 'Pricing', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Pricing', exact: true }),
@@ -1070,7 +1067,7 @@ async function setup(
   })
 }
 
-test('explicit single configuration and variant units precede owner activation', async ({
+test('a product without colors or sizes saves one standard item before owner activation', async ({
   page,
 }) => {
   let current = {
@@ -1092,44 +1089,33 @@ test('explicit single configuration and variant units precede owner activation',
   const writes = []
   await setup(page, {
     handler: async ({ name, request, reply }) => {
+      const save = name === path && request.method() === 'PATCH'
+      if (save || (name === `${path}/activate` && request.method() === 'POST')) {
+        const body = request.postDataJSON()
+        writes.push({ name, body, key: request.headers()['idempotency-key'] })
+        current = save
+          ? {
+              ...current,
+              revision: 4,
+              configuration: body.catalog.configuration,
+              selectableVariantCount: 1,
+              readiness: { activationBlockers: [] },
+            }
+          : {
+              ...current,
+              revision: 5,
+              status: 'active',
+              catalogSelectable: true,
+            }
+        await reply(current)
+        return true
+      }
       if (name === path) {
         await reply(current)
         return true
       }
-      if (
-        request.method() === 'POST' &&
-        [`${path}/configure`, `${path}/variants`, `${path}/activate`].includes(
-          name,
-        )
-      ) {
-        const body = request.postDataJSON()
-        writes.push({ name, body, key: request.headers()['idempotency-key'] })
-        if (name.endsWith('/configure'))
-          current = {
-            ...current,
-            revision: 4,
-            configuration: {
-              mode: body.mode,
-              dimensions: body.dimensions,
-              customIdentification: body.customIdentification,
-            },
-            readiness: { activationBlockers: ['SELECTABLE_VARIANT_REQUIRED'] },
-          }
-        if (name.endsWith('/variants'))
-          current = {
-            ...current,
-            revision: 5,
-            selectableVariantCount: 1,
-            readiness: { activationBlockers: [] },
-          }
-        if (name.endsWith('/activate'))
-          current = {
-            ...current,
-            revision: 6,
-            status: 'active',
-            catalogSelectable: true,
-          }
-        await reply(current)
+      if (name === `${path}/variants` && !current.selectableVariantCount) {
+        await reply({ items: [], next: null })
         return true
       }
       return false
@@ -1141,52 +1127,10 @@ test('explicit single configuration and variant units precede owner activation',
   ).toBeDisabled()
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
   await page
-    .getByRole('button', { name: 'Add colors & sizes', exact: true })
-    .click()
-  await page.getByRole('button', { name: 'Save colors & sizes', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page
-    .getByRole('button', { name: 'Add variants', exact: true })
-    .click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByText('Part code & packaging (optional)', { exact: true }).click()
-  await dialog
-    .getByRole('textbox', {
-      name: 'Supplier part code (optional)',
-      exact: true,
-    })
-    .fill('001-DEFAULT')
-  await dialog
-    .getByRole('checkbox', {
-      name: 'Add packaging details',
-      exact: true,
-    })
-    .check()
-  await dialog
-    .getByRole('textbox', { name: 'Purchase unit', exact: true })
-    .fill('carton')
-  await dialog
-    .getByRole('spinbutton', {
-      name: 'Items per purchase unit',
-      exact: true,
-    })
-    .fill('12')
-  await dialog
-    .getByRole('spinbutton', {
-      name: 'Minimum purchase units',
-      exact: true,
-    })
-    .fill('2')
-  await dialog
-    .getByRole('spinbutton', {
-      name: 'Order in multiples of',
-      exact: true,
-    })
-    .fill('1')
-  await dialog
+    .getByRole('tabpanel')
     .getByRole('button', { name: 'Save variants', exact: true })
     .click()
-  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
   await page
     .getByRole('button', { name: 'Activate product', exact: true })
     .click()
@@ -1195,28 +1139,12 @@ test('explicit single configuration and variant units precede owner activation',
     .getByRole('button', { name: 'Activate', exact: true })
     .click()
   await expect.poll(() => current.status).toBe('active')
-  expect(writes.map((item) => item.body.expectedRevision)).toEqual([3, 4, 5])
-  expect(writes[0].body).toEqual({
-    expectedRevision: 3,
-    mode: 'single',
-    dimensions: [],
-    customIdentification: null,
+  expect(writes.map((item) => item.body.expectedRevision)).toEqual([3, 4])
+  // The option choice and the standard item are saved together.
+  expect(writes[0].body.catalog).toEqual({
+    configuration: { mode: 'single', dimensions: [], customIdentification: null },
+    specifications: [{ action: 'add', selections: [], units: itemUnits }],
   })
-  expect(writes[1].body.changes).toEqual([
-    {
-      action: 'add',
-      selections: [],
-      partCode: '001-DEFAULT',
-      units: {
-        baseUnit: 'item',
-        salesUnit: 'item',
-        procurementUnit: 'carton',
-        salesUnitsPerProcurementUnit: 12,
-        procurementMinimum: 2,
-        procurementMultiple: 1,
-      },
-    },
-  ])
   expect(writes.every((item) => /^[0-9a-f-]{36}$/.test(item.key))).toBe(true)
 })
 

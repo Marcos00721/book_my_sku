@@ -221,6 +221,8 @@ export default function App() {
           <Route path="products/sage" element={<SageCatalogPage />} />
           <Route path="integrations" element={<IntegrationsPage />} />
           <Route path="integrations/:provider" element={<IntegrationsPage />} />
+          {/* Microsoft sign-in returns here: /app/integrations/email/complete#mail-connect=<handle> */}
+          <Route path="integrations/:provider/complete" element={<IntegrationsPage />} />
           <Route
             path="products/:productId/edit"
             element={<ProductEditPage />}

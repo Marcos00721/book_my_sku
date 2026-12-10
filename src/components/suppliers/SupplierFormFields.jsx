@@ -171,9 +171,6 @@ export function SupplierFormFields({
         name="notesHtml"
         label="Notes"
         placeholder="Write a note…"
-        basicFormatting
-        maxLength={0}
-        maxBytes={16384}
         readOnly={disabled}
       />
     </div>

@@ -104,8 +104,8 @@ export function ProjectForm({ project, close, saved }) {
         <section className="project-create-main" aria-label="Project details">
           <div className="project-section-heading"><FolderKanban size={18} aria-hidden="true" /><h3>Project details</h3></div>
           <FormTextField name="name" label="Project name" required maxLength={160} disabled={locked} placeholder="e.g. Annual conference merchandise" />
-          <FormTextEditor name="brief" label="Project brief" maxLength={2000} rows={6} compactToolbar disabled={locked}
-            placeholder="What are you planning for this client?" hint="Optional · Up to 2,000 characters." />
+          <FormTextEditor name="brief" label="Project brief" rows={6} compactToolbar disabled={locked}
+            placeholder="What are you planning for this client?" hint="Optional." />
 
           {canAssign && <details className="project-assignments" open={isEdit || undefined}
             onToggle={event => setShowAssignments(event.currentTarget.open)}>

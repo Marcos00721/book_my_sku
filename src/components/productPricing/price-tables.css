@@ -4,25 +4,6 @@
 .simple-price-table {
   min-width: 0;
 }
-.simple-pricing .section-heading {
-  margin-bottom: 0;
-}
-.simple-pricing .section-heading h2 {
-  margin-bottom: var(--space-xs);
-}
-.simple-pricing-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: var(--font-size-xs);
-  color: rgb(var(--color-text-muted));
-}
-.simple-pricing-status {
-  border: var(--border-width) solid var(--glass-border);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-md);
-  white-space: nowrap;
-}
 .simple-pricing-form > fieldset {
   display: grid;
   gap: var(--space-xl);
@@ -34,23 +15,35 @@
   margin: 0 0 var(--space-md);
   font-size: var(--font-size-sm);
 }
+
+/* One grid for the headings and every row: Qty, Cost, Margin, Margin %, Price, remove. */
+.simple-price-grid {
+  --price-columns: minmax(5rem, 0.7fr) repeat(4, minmax(0, 1fr)) 2.5rem;
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.simple-price-grid-sale {
+  --price-columns: minmax(5rem, 0.7fr) minmax(0, 1fr) 2.5rem;
+  max-width: 32rem;
+}
+.simple-price-head,
+.simple-price-row {
+  display: grid;
+  grid-template-columns: var(--price-columns);
+  align-items: center;
+  gap: var(--space-md);
+}
+.simple-price-head {
+  padding-bottom: var(--space-sm);
+  border-bottom: var(--border-width) solid var(--glass-border);
+  color: rgb(var(--color-text-subtle));
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
 .simple-price-rows {
   display: grid;
   gap: var(--space-sm);
-}
-.simple-price-row {
-  display: grid;
-  grid-template-columns: minmax(4rem, 0.65fr) repeat(3, minmax(0, 1fr)) minmax(
-      5rem,
-      0.9fr
-    ) 2.5rem;
-  align-items: end;
-  gap: var(--space-md);
-  padding: var(--space-md) 0;
-  border-bottom: var(--border-width) solid var(--glass-border);
-}
-.simple-price-row-sale {
-  grid-template-columns: minmax(4rem, 0.65fr) minmax(0, 1fr) 2.5rem;
 }
 .simple-price-row > * {
   min-width: 0;
@@ -63,8 +56,11 @@
   color: rgb(var(--color-text-base));
   -webkit-text-fill-color: currentColor;
 }
-.simple-price-row:not(:first-child) label,
-.simple-price-row:not(:first-child) .simple-price-profit-label {
+
+/* The headings name each column, so per-field labels are for small screens. */
+.simple-price-row label,
+.simple-price-margin-label,
+.simple-price-remove-text {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -74,51 +70,44 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.simple-price-profit-label {
-  display: block;
-  margin-bottom: var(--space-xs);
+
+/* Calculated margin, shaped like the fields around it. */
+.simple-price-margin-value {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--size-control);
+  padding-inline: var(--space-md);
+  border-radius: var(--radius-control);
+  background: rgb(var(--color-primary-soft));
+  color: rgb(var(--color-primary-ink));
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
-}
-.simple-price-profit-label small {
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-normal);
-  color: rgb(var(--color-text-muted));
-}
-.simple-price-profit {
-  display: flex;
-  align-items: center;
-  gap: 0.15rem;
-  min-height: var(--size-control);
-  color: rgb(var(--color-primary-ink));
-  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.simple-price-loss {
+.simple-price-margin-value.is-loss {
+  background: rgb(var(--color-danger) / 0.12);
   color: rgb(var(--color-danger));
 }
+.simple-price-margin-value.is-empty {
+  background: var(--glass-bg-muted);
+  color: rgb(var(--color-text-subtle));
+  font-weight: var(--font-weight-normal);
+}
+
 .simple-price-remove {
   display: flex;
-  align-items: center;
-  min-height: var(--size-control);
+  justify-content: center;
 }
 .simple-price-remove button {
   padding-inline: var(--space-xs);
   color: rgb(var(--color-text-muted));
 }
-.simple-price-add {
-  margin-top: var(--space-sm);
-  padding-left: 0;
-}
-.simple-price-margin-field {
-  position: relative;
-}
-.simple-price-margin-field > small {
-  position: absolute;
-  top: 100%;
-  font-size: var(--font-size-xs);
-  color: rgb(var(--color-text-muted));
+.simple-price-remove button:hover {
+  color: rgb(var(--color-danger));
 }
 .simple-price-row-error {
   grid-column: 1 / -1;
@@ -126,109 +115,72 @@
   color: rgb(var(--color-danger));
   font-size: var(--font-size-sm);
 }
-.simple-pricing-options {
-  margin-top: var(--space-lg);
-  color: rgb(var(--color-text-muted));
+
+.simple-price-table > .simple-price-add {
+  margin-top: var(--space-sm);
 }
-.simple-pricing-options > summary {
-  display: flex;
-  width: fit-content;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  min-height: 2.5rem;
-  cursor: pointer;
-  list-style: none;
-  font-size: var(--font-size-xs);
-}
-.simple-pricing-options > summary::-webkit-details-marker {
-  display: none;
-}
-.simple-pricing-options > summary > span {
-  color: rgb(var(--color-text-subtle));
-}
-.simple-pricing-options[open] > summary > svg {
-  transform: rotate(180deg);
-}
-.simple-pricing-options > summary:focus-visible {
-  outline: 2px solid rgb(var(--color-primary));
-  outline-offset: 3px;
-  border-radius: var(--radius-sm);
-}
-.simple-price-table-settings {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-md);
-  max-width: 42rem;
-  margin-top: var(--space-md);
-}
-.simple-price-table-settings > :nth-child(3) {
-  grid-column: 1 / -1;
-}
-.simple-pricing-options-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  margin-top: var(--space-md);
-}
-.simple-price-coverage {
-  font-size: var(--font-size-xs);
-  color: rgb(var(--color-text-muted));
+.simple-price-add {
+  padding-inline: var(--space-sm);
 }
 .simple-pricing-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-md);
-  border-top: var(--border-width) solid var(--glass-border);
   margin-top: var(--space-lg);
   padding-top: var(--space-lg);
+  border-top: var(--border-width) solid var(--glass-border);
 }
-.simple-price-save-state {
-  margin: 0;
-  color: rgb(var(--color-text-muted));
-  font-size: var(--font-size-xs);
+.simple-pricing-footer > [type='submit'] {
+  margin-left: auto;
 }
+
 @media (max-width: 760px) {
-  .simple-pricing .section-heading {
-    margin-bottom: 0;
+  .simple-price-head {
+    display: none;
   }
+  .simple-price-rows {
+    gap: var(--space-md);
+  }
+  /* Each quantity becomes a card: Qty and Cost, Margin and Margin %, then Price. */
   .simple-price-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
     gap: var(--space-md);
-    padding: var(--space-lg) 0;
+    padding: var(--space-md);
+    border: var(--border-width) solid var(--glass-border);
+    border-radius: var(--radius-md);
+    background: var(--glass-bg-muted);
   }
-  .simple-price-row:not(:first-child) label,
-  .simple-price-row:not(:first-child) .simple-price-profit-label {
+  .simple-price-row label,
+  .simple-price-margin-label {
     position: static;
+    display: block;
     width: auto;
     height: auto;
     margin: 0 0 var(--space-xs);
     overflow: visible;
     clip-path: none;
     white-space: normal;
-  }
-  .simple-price-profit-cell {
-    grid-column: 1;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
   }
   .simple-price-remove {
-    justify-content: end;
+    justify-content: flex-end;
   }
-  .simple-price-row-sale .simple-price-remove {
+  .simple-price-remove-text {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+  }
+  .simple-price-grid-sale .simple-price-remove {
     grid-column: 1 / -1;
   }
-  .simple-price-table-settings {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .simple-pricing-footer {
-    flex-wrap: wrap;
-  }
-  .simple-pricing-footer > button {
+  .simple-pricing-footer > [type='submit'] {
     width: 100%;
-    order: -1;
-  }
-  .simple-price-save-state {
-    text-align: center;
-    width: 100%;
+    margin-left: 0;
   }
 }

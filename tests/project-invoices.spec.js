@@ -1,0 +1,265 @@
+import { expect, test } from '@playwright/test'
+import { mockSignedIn } from './helpers/auth'
+
+// Invoice tab: bill a confirmed Sales Order, check the draft, issue it and download the PDF.
+const orgId = '507f1f77bcf86cd799439011'
+const clientId = '507f1f77bcf86cd799439031'
+const contactId = '507f1f77bcf86cd7994390e1'
+const orderId = '507f1f77bcf86cd7994392a1'
+const orderRevisionId = '507f1f77bcf86cd7994392a2'
+const draftId = '507f1f77bcf86cd7994393a1'
+const invoiceId = '507f1f77bcf86cd7994393b1'
+const artifactId = '507f1f77bcf86cd7994393c1'
+const reference = 'PRJ-7K9M2X4A'
+const base = `/api/v1/organizations/${orgId}`
+const projectUrl = `${base}/projects/${reference}`
+const grants = ['projects.view', 'projects.edit', 'clients.view', 'contacts.view', 'products.view', 'master_data.view',
+  'invoices.view', 'invoices.add', 'invoices.edit', 'invoices.delete']
+const project = { _id: '507f1f77bcf86cd799439021', reference, name: 'Conference merchandise', clientId, revision: 3, createdAt: '2026-11-28T10:00:00.000Z' }
+
+// The confirmed order: two shirt sizes, a separately charged print setup,
+// tax left open on the quote and a fixed freight amount.
+const orderDocument = {
+  customer: { name: 'Acme Studio', billingAddress: { line1: '1 Main St', city: 'Austin' }, contact: { name: 'Morgan Lee', email: 'morgan@acme.test', jobTitle: null } },
+  issuer: { name: 'Promo Co' },
+  goods: [{ line: 1, description: 'Crew tee', selections: [
+    { selection: 1, attributes: [{ value: 'Red' }, { value: 'M' }], quantityEach: 60, unitRate: '2.00', amount: '120.00' },
+    { selection: 2, attributes: [{ value: 'Red' }, { value: 'L' }], quantityEach: 40, unitRate: '2.00', amount: '80.00' },
+  ] }],
+  decoration: [{ component: 1, description: 'screen print setup', treatment: 'charge_separately', referenceAmount: '35.00', additionalAmount: '35.00', goodsLines: [1] }],
+  productionChargesComplete: true,
+  selectedGoodsDecorationSubtotal: '235.00',
+  tax: { kind: 'explicitly_excluded', explanation: 'Calculated at invoicing' },
+  freight: { kind: 'supplied_amount', amount: '20.00' },
+  terms: 'Net 30',
+}
+const order = {
+  orderId, orderNumber: 'SO-ZX81QW55', orderRevisionId, documentHash: '8'.repeat(64), status: 'confirmed', clientId,
+  document: orderDocument,
+  effective: { status: 'active', agreementRevisionId: orderRevisionId, agreementHash: '8'.repeat(64), document: orderDocument, holds: [] },
+  acceptance: { kind: 'staff_recorded', recordedAt: '2026-12-04T12:00:00.000Z', evidence: { buyerName: 'Jane Buyer', businessCapacity: 'Buyer', method: 'email', approvalReceivedAt: '2026-12-04T10:00:00.000Z', evidenceReference: 'Email', authorityBasis: 'Buyer' } },
+}
+
+const money = cents => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`
+const toCents = text => Math.round(Number(text) * 100)
+
+// A small stand-in for the backend's draft review.
+function reviewDraft(draft) {
+  const commercial = draft.commercial || { components: [] }
+  const goods = draft.selections.map(item => {
+    const line = orderDocument.goods.find(entry => entry.line === item.line)
+    const rate = toCents(line.selections.find(entry => entry.selection === item.selection).unitRate)
+    return { ...item, amount: money(rate * item.quantityEach), previouslyIssuedEach: 0, remainingEach: 0 }
+  })
+  const components = [
+    { id: 'decoration:1', kind: 'decoration', treatment: 'charge_separately', description: 'screen print setup', amount: '35.00', provenance: 'accepted_order', claimable: true },
+    { id: 'tax', kind: 'tax', amount: commercial.tax?.amount ?? null, provenance: commercial.tax ? 'invoice_resolution' : 'unresolved', explanation: commercial.tax?.explanation ?? null, claimable: true },
+    { id: 'freight', kind: 'freight', amount: '20.00', provenance: 'accepted_order', explanation: null, claimable: true },
+  ].map(item => ({ ...item, selected: commercial.components.includes(item.id), previouslyIssued: false, remaining: true }))
+  const blockers = []
+  if (!commercial.tax) blockers.push({ code: 'INVOICE_TAX_UNRESOLVED' })
+  if (!commercial.invoiceDate || !commercial.dueDate) blockers.push({ code: 'INVOICE_DATES_REQUIRED' })
+  if (!commercial.contact) blockers.push({ code: 'INVOICE_CONTACT_REVIEW_REQUIRED' })
+  const goodsCents = goods.reduce((sum, item) => sum + toCents(item.amount), 0)
+  const chargeCents = components.filter(item => item.selected && item.amount).reduce((sum, item) => sum + toCents(item.amount), 0)
+  return {
+    draftId, revision: draft.revision, status: 'draft', source: draft.source, selections: draft.selections, currency: 'USD',
+    goods, remainingGoods: [], selectedGoodsAmount: money(goodsCents), components, selectedChargeAmount: money(chargeCents),
+    invoiceTotal: blockers.length ? null : money(goodsCents + chargeCents), provisionalTotal: money(goodsCents + chargeCents),
+    commercial, allocationVersion: 0, customer: orderDocument.customer, issuer: orderDocument.issuer, terms: orderDocument.terms,
+    blockers, issueAllowed: blockers.length === 0, paymentAllowed: false, reviewDigest: 'd'.repeat(64),
+  }
+}
+
+async function mockInvoiceApi(page) {
+  const requests = []
+  const state = { draft: null, issued: null, pdfReads: 0 }
+  await mockSignedIn(page)
+  await page.route('https://fonts.googleapis.com/**', route => route.abort())
+  await page.route('https://fonts.gstatic.com/**', route => route.abort())
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname
+    const method = req.method()
+    const body = method === 'GET' ? null : req.postDataJSON()
+    requests.push({ path, method, body, key: req.headers()['idempotency-key'] })
+    const reply = (data, status = 200) => route.fulfill({ status, json: { data } })
+    const invoices = `${projectUrl}/invoice-drafts`
+
+    if (path === '/api/v1/organizations') return reply({ items: [{ id: orgId, name: 'Acme workspace', status: 'active' }], next: null })
+    if (path.endsWith('/permissions')) return reply({ owner: true, grants: grants.map(key => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })) })
+    if (path.endsWith('/access')) return reply({ writesAllowed: true, state: 'normal' })
+    if (path.endsWith('/assignment-options')) return reply({ items: [], clientRepSuggestion: null })
+    if (path === `${base}/clients/${clientId}`) return reply({ _id: clientId, name: 'Acme Studio', status: 'active', __v: 7 })
+    if (path === `${base}/clients/${clientId}/contacts`) return reply({ items: [
+      { _id: '507f1f77bcf86cd7994390e9', name: 'Sam Other', email: 'sam@acme.test', __v: 1 },
+      { _id: contactId, name: 'Morgan Lee', email: 'morgan@acme.test', __v: 4 },
+    ], next: null })
+    if (path === projectUrl) return reply(project)
+    if (path === `${projectUrl}/activity`) return reply({ items: [], next: null })
+    if (path === `${projectUrl}/quote`) return reply({ selectionContext: { issuer: null }, quote: { quoteNumber: 'QTE-ABCD1234', quoteRevision: 2, status: 'active', preparation: {} }, issued: { issuedRevisionId: 'x', document: {} } })
+    if (path === `${projectUrl}/sales-orders`) return reply({ items: [{ _id: orderId, orderNumber: 'SO-ZX81QW55', status: 'confirmed', issuedRevisionId: 'x', createdAt: '2026-12-04T12:00:00.000Z' }], next: null })
+    if (path === `${projectUrl}/sales-orders/${orderId}`) return reply(order)
+
+    if (path === invoices && method === 'GET') {
+      const items = []
+      if (state.issued) items.push({ draftId, revision: 2, status: 'issued', invoiceId, invoiceNumber: state.issued.invoiceNumber, invoiceTotal: state.issued.invoiceTotal, source: state.draft.source, currency: 'USD', selectedGoodsAmount: '200.00', updatedAt: '2026-12-09T10:00:00.000Z' })
+      else if (state.draft) items.push({ draftId, revision: state.draft.revision, status: 'draft', source: state.draft.source, currency: 'USD', selectedGoodsAmount: reviewDraft(state.draft).selectedGoodsAmount, updatedAt: '2026-12-09T10:00:00.000Z' })
+      return reply({ items, next: null })
+    }
+    if (path === invoices && method === 'POST') {
+      state.draft = { ...body, revision: 1 }
+      return reply({ draftId, revision: 1, status: 'draft' }, 201)
+    }
+    if (path === `${invoices}/${draftId}` && method === 'PATCH') {
+      const { expectedRevision, ...rest } = body
+      if (expectedRevision !== state.draft.revision) return route.fulfill({ status: 409, json: { error: { code: 'INVOICE_DRAFT_CHANGED', message: 'Reload draft' } } })
+      state.draft = { ...rest, revision: state.draft.revision + 1 }
+      return reply({ draftId, revision: state.draft.revision, status: 'draft' })
+    }
+    if (path === `${invoices}/${draftId}` && method === 'GET') {
+      if (!state.issued) return reply(reviewDraft(state.draft))
+      const review = reviewDraft(state.draft)
+      state.pdfReads += 1
+      return reply({
+        draftId, revision: state.draft.revision, status: 'issued', invoiceId, invoiceNumber: state.issued.invoiceNumber, documentHash: 'e'.repeat(64),
+        invoiceTotal: state.issued.invoiceTotal,
+        document: {
+          schemaVersion: 'customer-invoice-v1', invoiceNumber: state.issued.invoiceNumber, invoiceDate: review.commercial.invoiceDate, dueDate: review.commercial.dueDate,
+          currency: 'USD', source: state.draft.source, customer: review.customer, issuer: review.issuer,
+          goods: review.goods.map(item => ({ ...item, description: 'Crew tee', display: orderDocument.goods[0].selections.find(entry => entry.selection === item.selection) })),
+          charges: review.components.filter(item => item.selected), selectedGoodsAmount: review.selectedGoodsAmount,
+          selectedChargeAmount: review.selectedChargeAmount, invoiceTotal: review.invoiceTotal, terms: review.terms,
+        },
+        payment: { balance: { confirmedApplied: '0.00', outstanding: state.issued.invoiceTotal, balanceRevision: 'r' } },
+        artifact: { artifacts: state.pdfRequested ? [{ artifactId, artifactRevision: 1, invoiceId, state: state.pdfReads > 2 ? 'ready' : 'claimed',
+          readiness: state.pdfReads > 2 ? 'ready' : 'pending_or_interrupted', retryable: state.pdfReads <= 2, filename: `${state.issued.invoiceNumber}.pdf` }] : [] },
+        issueAllowed: false, paymentAllowed: false, allocation: 'committed', blockers: [],
+      })
+    }
+    if (path === `${invoices}/${draftId}/issue`) {
+      const review = reviewDraft(state.draft)
+      state.issued = { invoiceNumber: `INV-${reference}-A`, invoiceTotal: review.invoiceTotal }
+      return reply({ draftId, revision: state.draft.revision, status: 'issued', invoiceId, invoiceNumber: state.issued.invoiceNumber, invoiceTotal: review.invoiceTotal, documentHash: 'e'.repeat(64) }, 201)
+    }
+    if (path === `${projectUrl}/invoice-pdf-artifacts` && method === 'POST') {
+      state.pdfRequested = true
+      state.pdfReads = 0
+      return reply({ artifactId, artifactRevision: 1, invoiceId, state: 'claimed', readiness: 'pending_or_interrupted', retryable: true, filename: `${state.issued.invoiceNumber}.pdf` }, 202)
+    }
+    if (path === `${projectUrl}/invoice-pdf-artifacts/${artifactId}/download`) {
+      return route.fulfill({ status: 200, headers: { 'Content-Type': 'application/pdf' }, body: '%PDF-1.4 test' })
+    }
+    return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: `Not mocked: ${method} ${path}` } } })
+  })
+  return { requests, state }
+}
+
+function trackConsoleErrors(page) {
+  const errors = []
+  page.on('console', message => { if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED') && !message.text().includes('404')) errors.push(message.text()) })
+  page.on('pageerror', error => errors.push(error.message))
+  return errors
+}
+
+test('overview shows the project journey and leads to the next step', async ({ page }) => {
+  await mockInvoiceApi(page)
+  await page.goto(`/app/projects/${reference}`)
+  const progress = page.getByRole('region', { name: 'Project progress' })
+  // The first page load on a fresh dev server can take a while.
+  await expect(progress.getByText('QTE-ABCD1234 sent')).toBeVisible({ timeout: 20000 })
+  await expect(progress.getByText('Order SO-ZX81QW55 confirmed')).toBeVisible()
+  await progress.getByRole('button', { name: 'Create invoice' }).click()
+  await expect(page.getByRole('heading', { name: 'Invoices', exact: true })).toBeVisible()
+})
+
+test('billing a confirmed order: choose items, check the invoice, issue it and download the PDF', async ({ page }) => {
+  const errors = trackConsoleErrors(page)
+  const { requests } = await mockInvoiceApi(page)
+  await page.goto(`/app/projects/${reference}`)
+  await page.getByRole('tab', { name: 'Invoice', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'No invoices yet' })).toBeVisible()
+  await page.getByRole('button', { name: 'New invoice' }).first().click()
+
+  const dialog = page.getByRole('dialog', { name: 'New invoice' })
+  // Everything left on the order is selected by default.
+  await expect(dialog.getByRole('checkbox', { name: 'Bill all products' })).toBeChecked()
+  await expect(dialog.getByRole('spinbutton', { name: /Quantity to bill/ }).first()).toHaveValue('60')
+  await expect(dialog.getByText('Contact on the invoice:')).toBeVisible()
+
+  // Tax was left open on the quote, so it must be entered before going on.
+  await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
+  await expect(dialog.getByText(/Choose the invoice date and the due date|Enter the tax amount/)).toBeVisible()
+  expect(requests.some(item => item.path.endsWith('/invoice-drafts') && item.method === 'POST')).toBe(false)
+
+  await dialog.getByRole('button', { name: 'Net 30' }).click()
+  await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
+  await expect(dialog.getByText(/Enter the tax amount/)).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Amount (USD)' }).fill('19.4')
+  await dialog.getByRole('textbox', { name: 'Note' }).fill('Texas sales tax 8.25%')
+  // Bill only part of the medium shirts on this invoice.
+  await dialog.getByRole('spinbutton', { name: /Quantity to bill/ }).first().fill('50')
+  await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
+
+  const create = requests.find(item => item.path.endsWith('/invoice-drafts') && item.method === 'POST')
+  expect(create.key).toMatch(/^[0-9a-f-]{36}$/)
+  expect(create.body).toMatchObject({
+    source: { orderId, orderRevisionId, expectedDocumentHash: '8'.repeat(64) },
+    selections: [{ line: 1, selection: 1, quantityEach: 50 }, { line: 1, selection: 2, quantityEach: 40 }],
+    commercial: { components: ['decoration:1', 'freight', 'tax'], tax: { amount: '19.40', explanation: 'Texas sales tax 8.25%' }, contact: { id: contactId, revision: 4 } },
+  })
+  expect(create.body.commercial.dueDate > create.body.commercial.invoiceDate).toBe(true)
+  expect(create.body.commercial).not.toHaveProperty('freight')
+
+  const review = page.getByRole('dialog', { name: 'Check the invoice' })
+  // 90 shirts × $2 + $35 setup + $19.40 tax + $20 freight
+  await expect(review.getByText('$254.40')).toBeVisible()
+  await review.getByRole('button', { name: 'Issue invoice' }).click()
+  const issue = requests.find(item => item.path.endsWith('/issue'))
+  expect(issue.body).toEqual({ expectedRevision: 1, expectedSource: create.body.source, expectedReviewDigest: 'd'.repeat(64) })
+  expect(issue.key).toMatch(/^[0-9a-f-]{36}$/)
+
+  await expect(page.getByRole('status').filter({ hasText: `Invoice INV-${reference}-A issued for $254.40` })).toBeVisible()
+  const row = page.getByRole('button', { name: new RegExp(`INV-${reference}-A`) })
+  await expect(row).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText('Balance due')).toBeVisible()
+
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF' }).click()
+  expect((await download).suggestedFilename()).toBe(`INV-${reference}-A.pdf`)
+  const prepare = requests.find(item => item.path.endsWith('/invoice-pdf-artifacts'))
+  expect(prepare.body).toEqual({ invoiceId, expectedDocumentHash: 'e'.repeat(64) })
+
+  // A second invoice starts from what is left: 10 medium shirts, and no charges billed twice.
+  await page.getByRole('button', { name: 'New invoice' }).click()
+  const next = page.getByRole('dialog', { name: 'New invoice' })
+  await expect(next.getByRole('spinbutton', { name: /Quantity to bill/ })).toHaveValue('10')
+  await expect(next.getByText('Fully billed')).toBeVisible()
+  await expect(next.getByText(`Already billed on INV-${reference}-A`)).toHaveCount(3)
+  expect(errors).toEqual([])
+})
+
+test('a saved draft can be continued later and edits update the same draft', async ({ page }) => {
+  const { requests } = await mockInvoiceApi(page)
+  await page.goto(`/app/projects/${reference}`)
+  await page.getByRole('tab', { name: 'Invoice', exact: true }).click()
+  await page.getByRole('button', { name: 'New invoice' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'New invoice' })
+  await dialog.getByRole('button', { name: 'On receipt' }).click()
+  await dialog.getByRole('textbox', { name: 'Amount (USD)' }).fill('0')
+  await dialog.getByRole('textbox', { name: 'Note' }).fill('Tax exempt')
+  await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
+  await page.getByRole('dialog', { name: 'Check the invoice' }).getByRole('button', { name: 'Save draft and close' }).click()
+
+  await page.getByRole('button', { name: /Draft invoice/ }).click()
+  await expect(page.getByText('This draft is ready to issue.')).toBeVisible()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: 'Draft invoice' })
+  await expect(edit.getByRole('textbox', { name: 'Note' })).toHaveValue('Tax exempt')
+  await edit.getByRole('checkbox', { name: /Bill Crew tee/ }).nth(1).uncheck()
+  await edit.getByRole('button', { name: 'Next: check invoice' }).click()
+  const patch = requests.find(item => item.method === 'PATCH')
+  expect(patch.body).toMatchObject({ expectedRevision: 1, selections: [{ line: 1, selection: 1, quantityEach: 60 }], commercial: { tax: { amount: '0.00', explanation: 'Tax exempt' } } })
+  await expect(page.getByRole('dialog', { name: 'Check the invoice' })).toBeVisible()
+})

@@ -1,13 +1,23 @@
-export function hasColorSizeOptions(configuration) {
-  const dimensions = configuration?.dimensions || []
-  const kinds = dimensions.map((row) =>
-    /^(color|colour)$/i.test(row.label)
-      ? 'color'
-      : /^size$/i.test(row.label)
-        ? 'size'
-        : null,
-  )
-  return kinds.every(Boolean) && new Set(kinds).size === kinds.length
+import { queryPath, readData } from '../../services/workspace'
+
+/** Identity of a combination, independent of the order options were chosen in. */
+export function tupleKey(selections = []) {
+  return selections
+    .map((selection) => `${selection.dimensionId}=${selection.valueId}`)
+    .sort()
+    .join('|')
+}
+
+/** Every page of a variant listing, for editors that need the whole set. */
+export async function readAllVariants(path, options) {
+  const items = []
+  let after
+  do {
+    const page = await readData(queryPath(path, { limit: 50, after }), options)
+    items.push(...(page.items || []))
+    after = page.next || undefined
+  } while (after)
+  return { items }
 }
 
 export function variantName(variant) {
@@ -19,30 +29,40 @@ export function variantName(variant) {
     .join(' · ')
 }
 
-export function packagingValues(units) {
-  return {
-    unitsEnabled: Boolean(units),
-    salesUnit: units?.salesUnit || 'item',
-    procurementUnit: units?.procurementUnit || 'box',
-    salesUnitsPerProcurementUnit: units?.salesUnitsPerProcurementUnit ?? '',
-    procurementMinimum: units?.procurementMinimum ?? '',
-    procurementMultiple: units?.procurementMultiple ?? '',
-  }
+/**
+ * Variants are bought and sold one item at a time. Pricing can only become
+ * current once every variant has confirmed packaging, so this is always sent.
+ */
+export const ITEM_UNITS = {
+  baseUnit: 'item',
+  salesUnit: 'item',
+  procurementUnit: 'item',
+  salesUnitsPerProcurementUnit: 1,
+  procurementMinimum: 1,
+  procurementMultiple: 1,
 }
 
-export function packagingPayload(values) {
-  if (!values.unitsEnabled) return null
+/**
+ * Packaging to send for a saved variant that pricing would still treat as
+ * unconfirmed, or null when it is already confirmed. Mirrors the backend rule.
+ */
+export function packagingFix(units) {
+  if (!units) return ITEM_UNITS
+  const explicit =
+    units.baseUnit === 'item' ||
+    (units.salesUnit === 'each' &&
+      ['each', 'pack', 'carton'].includes(units.procurementUnit))
+  // Another unit conversion cannot be confirmed without asking for packaging.
+  if (!explicit || !units.salesUnitsPerProcurementUnit) return null
+  if (units.procurementMinimum != null && units.procurementMultiple != null)
+    return null
   return {
-    baseUnit: 'item',
-    salesUnit: values.salesUnit.trim(),
-    procurementUnit: values.procurementUnit.trim(),
-    salesUnitsPerProcurementUnit: Number(values.salesUnitsPerProcurementUnit),
-    ...(values.procurementMinimum !== ''
-      ? { procurementMinimum: Number(values.procurementMinimum) }
-      : {}),
-    ...(values.procurementMultiple !== ''
-      ? { procurementMultiple: Number(values.procurementMultiple) }
-      : {}),
+    ...(units.baseUnit ? { baseUnit: units.baseUnit } : {}),
+    salesUnit: units.salesUnit,
+    procurementUnit: units.procurementUnit,
+    salesUnitsPerProcurementUnit: units.salesUnitsPerProcurementUnit,
+    procurementMinimum: units.procurementMinimum ?? 1,
+    procurementMultiple: units.procurementMultiple ?? 1,
   }
 }
 

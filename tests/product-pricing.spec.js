@@ -149,12 +149,12 @@ for (const width of [375, 1440]) {
     await expect(field(page, 'Margin %')).toHaveValue('40')
     await expect(
       page.getByLabel('Margin amount, table 1, break 1', { exact: true }),
-    ).toHaveText('8.00')
+    ).toHaveText('$8.00')
     await field(page, 'Margin %').fill('40')
     await field(page, 'Cost').fill('15')
     await expect(field(page, 'Price')).toHaveValue('25')
     await page
-      .getByRole('button', { name: 'Add quantity', exact: true })
+      .getByRole('button', { name: 'Add row', exact: true })
       .click()
     await field(page, 'Qty', 2).fill('50')
     await field(page, 'Cost', 2).fill('0.1')
@@ -172,7 +172,7 @@ for (const width of [375, 1440]) {
       .toBe(true)
     await expect(
       page.getByLabel('Margin amount, table 1, break 2', { exact: true }),
-    ).toHaveText('0.20')
+    ).toHaveText('$0.20')
     await expect
       .poll(() =>
         page.evaluate(
@@ -241,7 +241,7 @@ test('duplicate quantities and invalid margin are blocked before save', async ({
   await page.getByRole('button', { name: 'Save pricing', exact: true }).click()
   await expect(page.getByRole('alert').first()).toContainText('less than 100')
   await field(page, 'Margin %').fill('40')
-  await page.getByRole('button', { name: 'Add quantity', exact: true }).click()
+  await page.getByRole('button', { name: 'Add row', exact: true }).click()
   await field(page, 'Qty', 2).fill('1')
   await page.getByRole('button', { name: 'Save pricing', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText(
@@ -318,7 +318,7 @@ test('billing restriction keeps saved pricing read-only', async ({ page }) => {
   ).toHaveCount(0)
 })
 
-test('saved margin intent and selected variants round-trip through a draft save', async ({
+test('saved margin intent round-trips and one price list covers every variant', async ({
   page,
 }) => {
   const initial = empty()
@@ -353,10 +353,7 @@ test('saved margin intent and selected variants round-trip through a draft save'
     page.getByText(/Someone with pricing publish access/),
   ).toBeVisible()
   expect(saves[0].body.source).toEqual(initial.source)
-  expect(saves[0].body.tables[0].applicability).toEqual({
-    mode: 'selected',
-    variantIds: [variantId],
-  })
+  expect(saves[0].body.tables[0].applicability).toEqual({ mode: 'all' })
   expect(saves[0].body.tables[0].breaks[0].intent).toEqual({
     driver: 'margin',
     value: '40',
@@ -364,31 +361,20 @@ test('saved margin intent and selected variants round-trip through a draft save'
   await expect(field(page, 'Price')).toHaveValue('5')
 })
 
-test('variant selection only changes pricing applicability', async ({
-  page,
-}) => {
-  const { saves, otherWrites } = await setup(page)
-  await page.locator('summary').filter({ hasText: 'Pricing options' }).click()
-  await page.getByRole('button', { name: 'Applies to 1', exact: true }).click()
-  await page
-    .getByRole('option', { name: 'Selected variants', exact: true })
-    .click()
-  await page
-    .getByRole('button', { name: 'Variants for table 1', exact: true })
-    .click()
-  await page.getByRole('option', { name: /Standard variant/ }).click()
-  await page
-    .getByRole('searchbox', { name: 'Search…', exact: true })
-    .press('Escape')
-  await field(page, 'Cost').fill('12')
-  await field(page, 'Price').fill('20')
-  await page.getByRole('button', { name: 'Save pricing', exact: true }).click()
-  await expect(
-    page.getByText('Pricing saved and current.', { exact: true }),
-  ).toBeVisible()
-  expect(saves[0].body.tables[0].applicability).toEqual({
-    mode: 'selected',
-    variantIds: [variantId],
-  })
-  expect(otherWrites).toEqual([])
+test('pricing shows only the quantity rows', async ({ page }) => {
+  const { saves } = await setup(page)
+  await expect(page.locator('.simple-price-head > span')).toHaveText([
+    'Qty',
+    'Cost',
+    'Margin',
+    'Margin %',
+    'Price',
+    '',
+  ])
+  const panel = page.getByRole('tabpanel')
+  await expect(panel.getByRole('heading')).toHaveCount(0)
+  await expect(panel.getByRole('combobox')).toHaveCount(0)
+  await expect(panel.getByRole('button')).toHaveText(['Add row', 'Save pricing'])
+  await expect(panel.getByText(/Pricing options|USD \/ item/)).toHaveCount(0)
+  expect(saves).toHaveLength(0)
 })

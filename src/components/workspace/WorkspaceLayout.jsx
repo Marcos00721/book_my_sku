@@ -55,7 +55,7 @@ export function WorkspaceLayout() {
     { to: '/app/team', label: 'Team', description: 'Invite and manage teammates', Icon: Users },
     { to: '/app/roles', label: 'Roles & permissions', description: 'Control who can see and do what', Icon: Shield },
     { to: '/app/billing', label: 'Billing', description: 'Plan, invoices and payment details', Icon: CreditCard },
-    { to: '/app/integrations', label: 'Integrations', description: 'Connect SAGE and other services', Icon: Plug },
+    { to: '/app/integrations', label: 'Integrations', description: workspace.owner ? 'Connect SAGE, Outlook and other services' : 'Connect Outlook or SMTP email', Icon: Plug },
   ].filter((link) => workspace.canVisit(link.to))
   const activeLinks = links.map((link) => ({
     ...link,

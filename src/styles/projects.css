@@ -192,3 +192,23 @@
   .project-header-actions > button:last-child { flex: 1; }
   .project-qty-input { width: 5.5rem; }
 }
+
+/* ---------- Overview: project progress ---------- */
+.project-progress { display: grid; gap: var(--space-md); }
+.project-progress-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
+.project-detail-layout .project-progress-head h2 { margin: 0; }
+.project-progress-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
+.project-progress-steps button { display: flex; align-items: flex-start; gap: var(--space-sm); width: 100%; height: 100%; padding: var(--space-sm) var(--space-md);
+  border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); background: rgb(var(--color-surface-muted) / .25);
+  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+.project-progress-steps button:hover { border-color: rgb(var(--color-primary) / .45); }
+.project-progress-steps button:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
+.project-progress-mark { flex-shrink: 0; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: var(--radius-pill);
+  background: rgb(var(--color-surface-muted)); color: rgb(var(--color-text-muted)); font-size: .8125rem; font-weight: 600; }
+.project-progress-text { display: grid; gap: var(--space-tiny); min-width: 0; }
+.project-progress-text small { color: rgb(var(--color-text-muted)); font-size: .8125rem; overflow-wrap: anywhere; }
+.project-progress-steps .is-done .project-progress-mark { background: rgb(var(--color-success)); color: rgb(var(--color-surface)); }
+.project-progress-steps .is-current button { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary-soft) / .5); }
+.project-progress-steps .is-current .project-progress-mark { background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
+.project-progress-note { margin: 0; font-size: .875rem; }
+@media (max-width: 760px) { .project-progress-steps { grid-template-columns: minmax(0, 1fr); } }

@@ -6,14 +6,8 @@ export const customProductFormSchema = z.object({
   supplierId: z.string().trim().min(1, 'Supplier is required'),
   supplierItemCode: textField(120).default(''),
   categoryId: z.string().default(''),
-  description: z
-    .string()
-    .max(4000, 'Use no more than 4000 characters.')
-    .default(''),
-  privateNotes: z
-    .string()
-    .max(4000, 'Use no more than 4000 characters.')
-    .default(''),
+  description: z.string().default(''),
+  privateNotes: z.string().default(''),
 })
 
 /** Map a product record into RHF default values. */

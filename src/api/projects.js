@@ -297,6 +297,11 @@ export function salesOrdersPath(base, reference, before) {
   return queryPath(`${projectPath(base, reference)}/sales-orders`, { limit: 10, before })
 }
 
+// Without a page size, for loadAllBefore.
+export function salesOrdersRootPath(base, reference) {
+  return `${projectPath(base, reference)}/sales-orders`
+}
+
 export function salesOrderPath(base, reference, orderId) {
   return `${projectPath(base, reference)}/sales-orders/${orderId}`
 }
@@ -397,4 +402,71 @@ export function readSupplierOrderingAddress(base, supplierId) {
   return readData(queryPath(`${base}/suppliers/${supplierId}/addresses`, { purpose: 'ordering', status: 'active', limit: 50 }))
     .then(list => list.items?.[0] || null)
     .catch(() => null)
+}
+
+// ---------- Customer invoices ----------
+// An invoice starts as a draft built from a Sales Order. "Issue" gives it its
+// number (INV-<project>-A, -B, …) and freezes it. Drafts reserve nothing.
+
+function invoicesPath(base, reference) {
+  return `${projectPath(base, reference)}/invoice-drafts`
+}
+
+export function invoiceListPath(base, reference) {
+  return invoicesPath(base, reference)
+}
+
+export function invoicePath(base, reference, draftId) {
+  return `${invoicesPath(base, reference)}/${draftId}`
+}
+
+// Reads every page of a list that pages with `before`/`next`.
+export async function loadAllBefore(path, { signal, limit = 20 } = {}) {
+  let before
+  let items = []
+  let data
+  do {
+    data = await readData(queryPath(path, { limit, before }), { signal })
+    items = items.concat(data.items || [])
+    before = data.next || undefined
+  } while (before)
+  return { ...data, items, next: null }
+}
+
+export function readInvoice(base, reference, draftId) {
+  return readData(invoicePath(base, reference, draftId))
+}
+
+export function createInvoiceRequest(base, reference, body) {
+  return ['post', invoicesPath(base, reference), body]
+}
+
+export function updateInvoiceRequest(base, reference, draftId, expectedRevision, body) {
+  return ['patch', invoicePath(base, reference, draftId), { ...body, expectedRevision }]
+}
+
+export function deleteInvoiceDraft(base, reference, draftId, expectedRevision) {
+  return mutate('delete', invoicePath(base, reference, draftId), { expectedRevision })
+}
+
+// `review` is the current draft detail: its revision, source and reviewDigest.
+export function issueInvoiceRequest(base, reference, review) {
+  return ['post', `${invoicePath(base, reference, review.draftId)}/issue`, {
+    expectedRevision: review.revision,
+    expectedSource: review.source,
+    expectedReviewDigest: review.reviewDigest,
+  }]
+}
+
+// Makes (or returns) the PDF of an issued invoice. 200 = ready, 202 = still preparing.
+export function prepareInvoicePdf(base, reference, invoice, retry) {
+  return mutate('post', `${projectPath(base, reference)}/invoice-pdf-artifacts`, {
+    invoiceId: invoice.invoiceId,
+    expectedDocumentHash: invoice.documentHash,
+    ...(retry ? { retry } : {}),
+  })
+}
+
+export function downloadInvoicePdf(base, reference, artifactId) {
+  return downloadBytes(`${projectPath(base, reference)}/invoice-pdf-artifacts/${artifactId}/download`)
 }

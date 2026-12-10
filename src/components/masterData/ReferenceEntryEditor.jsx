@@ -95,11 +95,8 @@ export function ReferenceEntryEditor({ base, entry, category, close, saved }) {
           <FormTextEditor
             name="description"
             label="Description"
-            maxLength={500}
-            maxBytes={2000}
-            basicFormatting
             readOnly={locked}
-            hint="Optional · Up to 500 characters, including formatting."
+            hint="Optional."
             placeholder={`Add context about this ${category.singular}…`}
           />
           {entry.source && (

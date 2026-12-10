@@ -20,7 +20,7 @@ export function LeadCaptureFields({ disabled = false, layout = 'default' }) {
       {!capture && <FormTextField name="requestedInHandsDate" label="Requested in-hands date" type="date" />}
       <div className={capture ? 'lead-capture-requirement' : undefined}>
         {capture && <div className="lead-create-brief-heading"><FileText size={17} aria-hidden="true" /><h3>Requirement<span className="required-mark" aria-hidden="true" /></h3></div>}
-        <FormTextEditor name="requirement" label="Requirement" required maxLength={2000}
+        <FormTextEditor name="requirement" label="Requirement" required
           className={capture ? 'lead-capture-editor' : undefined} compactToolbar={capture} rows={capture ? 6 : 5}
           placeholder={capture ? 'Tell us about the products, quantities, branding and delivery…' : undefined}
           disabled={disabled} hint={capture ? undefined : 'Describe the products, quantity, and delivery requirements.'} />

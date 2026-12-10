@@ -729,9 +729,6 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
           />
           <TextEditor
             label="Description (optional)"
-            maxLength={500}
-            maxBytes={2000}
-            basicFormatting
             disabled={locked}
             value={description}
             onChange={(event) => setDescription(event.target.value)}

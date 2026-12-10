@@ -138,9 +138,6 @@ export function ClientFormFields({ disabled = false, autoFocusName = false, layo
         label="Notes"
         className={isPage ? 'client-edit-notes' : ''}
         hint={isPage ? 'Add useful context and preferences for your team.' : undefined}
-        basicFormatting
-        maxLength={0}
-        maxBytes={16384}
         rows={5}
         placeholder="Write a note…"
         readOnly={disabled}

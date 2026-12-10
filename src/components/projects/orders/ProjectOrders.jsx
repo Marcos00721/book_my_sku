@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ChevronDown, ClipboardCheck, Info, ShoppingCart } from 'lucide-react'
+import { ChevronDown, ClipboardCheck, Info, ReceiptText, ShoppingCart } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
 import { customerQuotePath, salesOrderPath, salesOrdersPath } from '../../../api/projects'
@@ -17,7 +17,7 @@ const requiredGrants = { 'products.view': 'Products', 'master_data.view': 'Maste
 const methodLabels = { email: 'Email', phone: 'Phone call', in_person: 'In person' }
 
 /** "Order" tab: record the client's approval of the quote, and see Sales Orders. */
-export function ProjectOrders({ project, goToQuote }) {
+export function ProjectOrders({ project, goToQuote, goToInvoices }) {
   const workspace = useWorkspace()
   const missing = Object.entries(requiredGrants).filter(([grant]) => !workspace.can(grant)).map(([, name]) => name)
   if (missing.length) {
@@ -25,10 +25,10 @@ export function ProjectOrders({ project, goToQuote }) {
       To see orders you also need view access to: {missing.join(', ')}. Ask your workspace owner.
     </Empty>
   }
-  return <OrdersWorkspace project={project} goToQuote={goToQuote} />
+  return <OrdersWorkspace project={project} goToQuote={goToQuote} goToInvoices={goToInvoices} />
 }
 
-function OrdersWorkspace({ project, goToQuote }) {
+function OrdersWorkspace({ project, goToQuote, goToInvoices }) {
   const workspace = useWorkspace()
   const reference = project.reference
   const quote = useResource(customerQuotePath(workspace.base, reference))
@@ -90,6 +90,14 @@ function OrdersWorkspace({ project, goToQuote }) {
           onNext={() => setPages(current => [...current, orders.data.next])} />
       </div>}
     </section>
+
+    {items.length > 0 && goToInvoices && workspace.can('invoices.view') && <section className="panel project-next-step">
+      <div>
+        <h2>Next: bill the client</h2>
+        <p className="muted">Create an invoice from the confirmed order — for everything, or just part of it.</p>
+      </div>
+      <Action variant="secondary" onClick={goToInvoices}><ReceiptText size={16} aria-hidden="true" />Go to invoices</Action>
+    </section>}
 
     {recording && issued && <AcceptanceDialog reference={reference} clientId={project.clientId} issued={issued}
       close={() => setRecording(false)}

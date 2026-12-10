@@ -25,6 +25,7 @@ import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { customProductPaths } from '../../services/customProductApi'
 import { ProductConfiguration } from './ProductConfiguration'
 import { ProductMedia } from './ProductMedia'
+import { ProductMockups } from './ProductMockups'
 import { ProductPricing } from '../../components/productPricing/ProductPricing'
 import { SageProductTab } from '../../components/sage/SageProductTab'
 
@@ -102,6 +103,7 @@ function ProductRecord({ id }) {
     { value: 'details', label: 'Details' },
     { value: 'configuration', label: 'Variants' },
     { value: 'images', label: 'Images' },
+    { value: 'mockups', label: 'Mockups' },
     ...(workspace.can('sage.view') ? [{ value: 'sage', label: 'SAGE' }] : []),
     ...(pricingAllowed ? [{ value: 'pricing', label: 'Pricing' }] : []),
     ...(workspace.can('products.view')
@@ -242,6 +244,8 @@ function ProductRecord({ id }) {
               product={product}
               changed={resource.reload}
             />
+          ) : tab === 'mockups' ? (
+            <ProductMockups path={path} product={product} />
           ) : tab === 'pricing' ? (
             pricingAllowed ? (
               <ProductPricing path={path} product={product} />

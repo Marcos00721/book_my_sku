@@ -8,6 +8,7 @@ const moduleActions = {
   mail: permissionActions,
   inquiries: ['view', 'add', 'edit'],
   projects: ['view', 'add', 'edit'],
+  invoices: permissionActions,
   sage: ['view', 'add', 'edit'],
   master_data: ['view'],
   diagnostics: ['view'],
@@ -88,7 +89,12 @@ export function createWorkspacePermissions(permissions, access) {
     if (app !== 'app') return false
     if (!section) return true
     if (['team', 'roles', 'billing'].includes(section)) return owner
-    if (section === 'integrations') return owner && (parts.length === 0 || (parts.length === 1 && parts[0] === 'sage'))
+    if (section === 'integrations') {
+      // SAGE is an owner connection; email accounts are personal to each member with Mail View.
+      if (parts.length === 0) return owner || can('mail.view')
+      if (parts.length === 1 && parts[0] === 'sage') return owner
+      return parts[0] === 'email' && (parts.length === 1 || (parts.length === 2 && parts[1] === 'complete')) && can('mail.view')
+    }
     if (section === 'products' && parts[0] === 'sage') return parts.length === 1 && can('products.view') && can('sage.view')
     if (section === 'decoration-matrices') return owner && can('master_data.view')
     const module = routeModules[section]

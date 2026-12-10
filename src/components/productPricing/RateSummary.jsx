@@ -28,7 +28,9 @@ export function RateSummary({ schedule, cost }) {
                 <tr key={tier.id}>
                   <th scope="row">{tier.id}</th>
                   <td>
-                    {tier.min}–{tier.maxExclusive - 1}
+                    {tier.maxExclusive == null
+                      ? `${tier.min}+`
+                      : `${tier.min}–${tier.maxExclusive - 1}`}
                   </td>
                   <td className="pricing-num">
                     {displayPricingValue(tier.net)} /{' '}

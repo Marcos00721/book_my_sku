@@ -29,8 +29,9 @@ export function ScheduleTierSummary({ rules, cost }) {
   const last = tiers[tiers.length - 1]
   return (
     <p className="pricing-summary-inline muted">
-      {tiers.length} tier{tiers.length === 1 ? '' : 's'} · qty {first.min}–
-      {last.maxExclusive - 1}
+      {tiers.length} tier{tiers.length === 1 ? '' : 's'} · qty {first.min}
+      {/* A null upper bound is an open-ended final tier. */}
+      {last.maxExclusive == null ? '+' : `–${last.maxExclusive - 1}`}
       {cost && first.net != null
         ? ` · first tier ${displayPricingValue(first.net)} USD / ${first.netBasis === 'procurement_unit' ? 'purchase unit' : 'item'}`
         : ''}

@@ -19,6 +19,17 @@ test('SAGE catalog and integration routes enforce distinct workspace authorities
   assert.equal(member.canVisit('/app/products/sage/unknown'), false)
 })
 
+test('email integration is personal: Mail View opens Integrations → Email but never SAGE', () => {
+  const mailer = policy(['mail.view'])
+  assert.equal(mailer.canVisit('/app/integrations'), true)
+  assert.equal(mailer.canVisit('/app/integrations/email'), true)
+  assert.equal(mailer.canVisit('/app/integrations/email/complete'), true)
+  assert.equal(mailer.canVisit('/app/integrations/sage'), false)
+  assert.equal(mailer.canVisit('/app/integrations/email/other'), false)
+  assert.equal(mailer.canVisit('/app/integrations/sage/complete'), false)
+  assert.equal(policy([], { owner: true }).canVisit('/app/integrations'), true)
+})
+
 test('deployed SAGE catalog grants authorize only their exact action and supported scope', () => {
   for (const owner of [false, true]) {
     const response = { owner, grants: [

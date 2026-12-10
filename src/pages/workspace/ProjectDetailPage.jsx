@@ -11,6 +11,9 @@ import { ProjectClient, ProjectMember } from '../../components/projects/ProjectR
 import { ProjectForm } from '../../components/projects/ProjectForm'
 import { ProjectQuote } from '../../components/projects/quote/ProjectQuote'
 import { ProjectOrders } from '../../components/projects/orders/ProjectOrders'
+import { ProjectInvoices } from '../../components/projects/invoices/ProjectInvoices'
+import { ProjectProgress } from '../../components/projects/ProjectProgress'
+import { ProjectEmail } from '../../components/mail/ProjectEmail'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { TextLink } from '../../components/common/TextLink'
 import { RichText } from '../../components/common/RichText'
@@ -61,6 +64,8 @@ function ProjectDetail({ reference }) {
       { value: 'overview', label: 'Overview' },
       { value: 'quote', label: 'Quote' },
       { value: 'order', label: 'Order' },
+      { value: 'invoice', label: 'Invoice' },
+      ...(workspace.can('mail.view') ? [{ value: 'email', label: 'Email' }] : []),
       { value: 'activity', label: 'Activity' },
     ],
   }
@@ -69,9 +74,11 @@ function ProjectDetail({ reference }) {
     description={`Created ${dateLabel(project.createdAt)}`} actions={actions} tabs={tabs}>
     <SuccessNotice message={flash} onClose={clearFlash} />
 
-    {tab === 'overview' && <ProjectOverview project={project} owners={owners} onAddProducts={() => setTab('quote')} />}
+    {tab === 'overview' && <ProjectOverview project={project} owners={owners} goTo={setTab} />}
     {tab === 'quote' && <ProjectQuote project={project} goToOrders={() => setTab('order')} />}
-    {tab === 'order' && <ProjectOrders project={project} goToQuote={() => setTab('quote')} />}
+    {tab === 'order' && <ProjectOrders project={project} goToQuote={() => setTab('quote')} goToInvoices={() => setTab('invoice')} />}
+    {tab === 'invoice' && <ProjectInvoices project={project} goToOrders={() => setTab('order')} />}
+    {tab === 'email' && workspace.can('mail.view') && <ProjectEmail project={project} />}
     {tab === 'activity' && <ProjectActivity key={project.revision} reference={project.reference} />}
 
     {editing && <ProjectForm project={project} close={() => setEditing(false)}
@@ -83,7 +90,7 @@ function ProjectDetail({ reference }) {
   </StickyPageChrome>
 }
 
-function ProjectOverview({ project, owners, onAddProducts }) {
+function ProjectOverview({ project, owners, goTo }) {
   const workspace = useWorkspace()
   const contact = useResource(project.contactId && workspace.can('contacts.view')
     ? `${workspace.base}/clients/${project.clientId}/contacts/${project.contactId}` : null)
@@ -105,13 +112,7 @@ function ProjectOverview({ project, owners, onAddProducts }) {
           {workspace.can('inquiries.view') && <TextLink to={`/app/leads/${project.inquiryId}`}>View original lead</TextLink>}
         </div>}
       </section>
-      <section className="panel project-next-step">
-        <div>
-          <h2>Products & quote</h2>
-          <p className="muted">Add the products your client needs, price them and send the quote — all in one place.</p>
-        </div>
-        <Action variant="secondary" onClick={onAddProducts}>Add products & quote</Action>
-      </section>
+      <ProjectProgress project={project} goTo={goTo} />
     </div>
 
     <aside className="project-detail-aside">

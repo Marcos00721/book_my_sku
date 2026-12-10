@@ -16,7 +16,7 @@ export const leadFormSchema = z.object({
   requirement: z.string()
     .refine((value) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value.replace(/\r\n|\n/g, '')), 'Use valid paragraph text.')
     .transform((value) => value.replace(/\r\n/g, '\n').trim())
-    .pipe(z.string().min(1, 'Describe the requirement.').max(2000, 'Use no more than 2000 characters, including formatting.'))
+    .pipe(z.string().min(1, 'Describe the requirement.'))
     .refine(hasRichTextContent, 'Describe the requirement.'),
 })
 

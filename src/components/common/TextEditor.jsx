@@ -1,39 +1,65 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
-import { DOMSerializer } from '@tiptap/pm/model'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
-import StarterKit from '@tiptap/starter-kit'
-import Placeholder from '@tiptap/extension-placeholder'
+import { Selection, TextSelection } from '@tiptap/pm/state'
 import {
-  Bold, Code2, FileCode2, IndentDecrease, IndentIncrease, Italic, Link2,
-  List, ListOrdered, Minus, MoreHorizontal, Quote, Redo2, RemoveFormatting, Strikethrough,
+  AlignCenter, AlignJustify, AlignLeft, AlignRight, Baseline, BetweenHorizontalEnd, BetweenHorizontalStart,
+  BetweenVerticalEnd, BetweenVerticalStart, Bold, Captions, Code2, Columns2, FileCode2, Highlighter, ImagePlus,
+  IndentDecrease, IndentIncrease, Italic, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2, Minus,
+  MoreHorizontal, PanelTop, Quote, Redo2, RemoveFormatting, RotateCcw, Rows2, Strikethrough,
+  Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Table, TableCellsMerge, TableCellsSplit, Trash2,
   Underline, Undo2, Unlink,
 } from 'lucide-react'
 import { theme } from '@/crm-theme'
-import { hasRichTextContent, isSafeBusinessTextUrl, isSafeRichTextUrl, toEditorHtml } from '../../utils/richText'
-import { Button } from './Button'
+import { hasRichTextContent, toEditorHtml } from '../../utils/richText'
+import { cleanPastedHtml, imageFileToSrc, imageFilesFrom } from '../../utils/editorImages'
 import { FieldFrame } from './FieldFrame'
-import { TextField } from './TextField'
 import { Tooltip } from './Tooltip'
+import { ColorPanel, ImageDescriptionPanel, ImagePanel, LinkPanel } from './TextEditorPanels'
+import { editorExtensions } from './textEditorExtensions'
 
-const contentLimitKey = new PluginKey('textEditorContentLimit')
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
 const formats = [
-  { label: 'Bold', mark: 'bold', command: 'toggleBold', icon: Bold },
-  { label: 'Italic', mark: 'italic', command: 'toggleItalic', icon: Italic },
-  { label: 'Underline', mark: 'underline', command: 'toggleUnderline', icon: Underline },
-  { label: 'Strikethrough', mark: 'strike', command: 'toggleStrike', icon: Strikethrough },
-  { label: 'Inline code', mark: 'code', command: 'toggleCode', icon: Code2 },
+  { label: 'Bold', mark: 'bold', command: 'toggleBold', icon: Bold, keys: 'B', compact: true },
+  { label: 'Italic', mark: 'italic', command: 'toggleItalic', icon: Italic, keys: 'I', compact: true },
+  { label: 'Underline', mark: 'underline', command: 'toggleUnderline', icon: Underline, keys: 'U', compact: true },
+  { label: 'Strikethrough', mark: 'strike', command: 'toggleStrike', icon: Strikethrough, keys: 'Shift+S' },
+  { label: 'Inline code', mark: 'code', command: 'toggleCode', icon: Code2, keys: 'E' },
+  { label: 'Subscript', mark: 'subscript', command: 'toggleSubscript', icon: SubscriptIcon, keys: ',' },
+  { label: 'Superscript', mark: 'superscript', command: 'toggleSuperscript', icon: SuperscriptIcon, keys: '.' },
+]
+const alignments = [
+  { value: 'left', label: 'Align left', icon: AlignLeft },
+  { value: 'center', label: 'Align center', icon: AlignCenter },
+  { value: 'right', label: 'Align right', icon: AlignRight },
+  { value: 'justify', label: 'Justify', icon: AlignJustify },
+]
+const lists = [
+  { label: 'Bullet list', mark: 'bulletList', command: 'toggleBulletList', icon: List, compact: true },
+  { label: 'Numbered list', mark: 'orderedList', command: 'toggleOrderedList', icon: ListOrdered, compact: true },
+  { label: 'Checklist', mark: 'taskList', command: 'toggleTaskList', icon: ListChecks },
 ]
 const blocks = [
-  { label: 'Bullet list', mark: 'bulletList', command: 'toggleBulletList', icon: List },
-  { label: 'Numbered list', mark: 'orderedList', command: 'toggleOrderedList', icon: ListOrdered },
   { label: 'Block quote', mark: 'blockquote', command: 'toggleBlockquote', icon: Quote },
   { label: 'Code block', mark: 'codeBlock', command: 'toggleCodeBlock', icon: FileCode2 },
 ]
+const tableTools = [
+  { label: 'Add row above', command: 'addRowBefore', icon: BetweenHorizontalStart },
+  { label: 'Add row below', command: 'addRowAfter', icon: BetweenHorizontalEnd },
+  { label: 'Delete row', command: 'deleteRow', icon: Rows2 },
+  { label: 'Add column left', command: 'addColumnBefore', icon: BetweenVerticalStart },
+  { label: 'Add column right', command: 'addColumnAfter', icon: BetweenVerticalEnd },
+  { label: 'Delete column', command: 'deleteColumn', icon: Columns2 },
+  { label: 'Toggle header row', command: 'toggleHeaderRow', icon: PanelTop },
+  { label: 'Merge cells', command: 'mergeCells', icon: TableCellsMerge },
+  { label: 'Split cell', command: 'splitCell', icon: TableCellsSplit },
+  { label: 'Delete table', command: 'deleteTable', icon: Trash2 },
+]
+const FONT_SIZES = ['12px', '14px', '16px', '18px', '20px', '24px', '30px', '36px', '48px']
 
-function ToolbarButton({ label, active, disabled, onClick, children }) {
+function ToolbarButton({ label, keys, active, disabled, onClick, children }) {
   return (
-    <Tooltip content={label}>
+    <Tooltip content={keys ? `${label} (${MOD}${keys})` : label}>
       <button
         type="button"
         className={theme.cx('text-editor-tool', active && 'is-active')}
@@ -49,96 +75,58 @@ function ToolbarButton({ label, active, disabled, onClick, children }) {
   )
 }
 
-function LinkPanel({ draft, editor, disabled, close, basicFormatting }) {
-  const [url, setUrl] = useState(draft.href)
-  const [error, setError] = useState('')
-
-  function apply() {
-    if (disabled) return
-    const href = url.trim()
-    if (!(basicFormatting ? isSafeBusinessTextUrl : isSafeRichTextUrl)(href)) {
-      setError(basicFormatting
-        ? 'Enter a full http:// or https:// URL, mailto: email, or relative link.'
-        : 'Enter a full http:// or https:// URL, mailto: email, or tel: number.')
-      return
-    }
-    const chain = editor.chain().focus().setTextSelection(draft.selection).extendMarkRange('link')
-    if (draft.selection.from === draft.selection.to && !draft.href) {
-      chain.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }).run()
-    } else {
-      chain.setLink({ href }).run()
-    }
-    close()
+function readState(editor) {
+  const text = editor.getText().trim()
+  const style = editor.getAttributes('textStyle')
+  const image = editor.isActive('image') ? editor.getAttributes('image') : null
+  const inTable = editor.isActive('table')
+  const can = () => editor.can()
+  const blockAttrs = editor.isActive('heading') ? editor.getAttributes('heading') : editor.getAttributes('paragraph')
+  return {
+    active: Object.fromEntries([...formats, ...lists, ...blocks, { mark: 'link' }].map(({ mark }) => [mark, editor.isActive(mark)])),
+    block: editor.isActive('heading') ? String(editor.getAttributes('heading').level) : editor.isActive('paragraph') ? 'paragraph' : '',
+    align: (image ? image.align : blockAttrs.textAlign) || 'left',
+    fontSize: style.fontSize || '',
+    color: style.color || '',
+    highlight: style.backgroundColor || '',
+    image: image && { alt: image.alt || '', sized: Boolean(image.width || image.height) },
+    table: inTable ? Object.fromEntries(tableTools.map(({ command }) => [command, can()[command]()])) : null,
+    undo: can().undo(),
+    redo: can().redo(),
+    indent: can().sinkListItem('listItem') || can().sinkListItem('taskItem'),
+    outdent: can().liftListItem('listItem') || can().liftListItem('taskItem'),
+    words: text ? text.split(/\s+/u).length : 0,
+    // Count code points so an emoji is one character, not two.
+    characters: Array.from(editor.state.doc.textContent).length,
   }
-
-  return (
-    <div
-      className="text-editor-link-panel"
-      role="group"
-      aria-label="Link details"
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault()
-          event.stopPropagation()
-          apply()
-        }
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          close()
-          editor.commands.focus()
-        }
-      }}
-    >
-      <TextField
-        label="Link URL"
-        value={url}
-        autoFocus
-        disabled={disabled}
-        placeholder="https://example.com"
-        error={error}
-        onChange={(event) => { setUrl(event.target.value); setError('') }}
-      />
-      <div className="text-editor-link-actions">
-        <Button size="sm" disabled={disabled} onClick={apply}>Apply link</Button>
-        <Button size="sm" variant="ghost" onClick={() => { close(); editor.commands.focus() }}>Cancel</Button>
-      </div>
-    </div>
-  )
 }
 
-/** Shared HTML editor. The length limit includes markup to match the API contract. */
+/**
+ * Shared rich-text editor. Text has no length limit. Pictures can be pasted,
+ * dropped or uploaded; they are scaled down and embedded in the saved HTML.
+ */
 export function TextEditor({
   label, hint, error, required = false, id, name, className = '', disabled = false,
-  maxLength = 4000, rows = 5, placeholder = 'Start typing…', value = '', onChange, onBlur, compactToolbar = false,
-  basicFormatting = false, maxBytes = 0,
+  rows = 5, placeholder = 'Start typing…', value = '', onChange, onBlur, compactToolbar = false,
 }) {
   const autoId = useId()
   const fieldId = id || autoId
-  const [linkDraft, setLinkDraft] = useState(null)
-  const [limitReached, setLimitReached] = useState(false)
+  const rootRef = useRef(null)
+  const [panel, setPanel] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [pendingImages, setPendingImages] = useState(0)
   const [expandedToolbar, setExpandedToolbar] = useState(false)
-  const showAllTools = !compactToolbar || expandedToolbar
+  const [fullscreen, setFullscreen] = useState(false)
+  const showAllTools = !compactToolbar || expandedToolbar || fullscreen
   const minHeight = Math.max(4, Number(rows) || 5) * 1.5
   const describedBy = [
     hint && !error && `${fieldId}-hint`, error && `${fieldId}-error`, `${fieldId}-status`,
   ].filter(Boolean).join(' ')
+  // Paste and drop handlers are fixed when the editor is created; they call the latest version.
+  const addImagesRef = useRef(null)
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: basicFormatting ? false : { levels: [1, 2, 3] },
-        code: basicFormatting ? false : {},
-        codeBlock: basicFormatting ? false : {},
-        horizontalRule: basicFormatting ? false : {},
-        link: {
-          openOnClick: false,
-          defaultProtocol: 'https',
-          isAllowedUri: basicFormatting ? isSafeBusinessTextUrl : isSafeRichTextUrl,
-        },
-      }),
-      Placeholder.configure({ placeholder }),
-    ],
+    extensions: editorExtensions({ placeholder }),
     content: toEditorHtml(value),
     editable: !disabled,
     editorProps: {
@@ -153,9 +141,36 @@ export function TextEditor({
         'aria-invalid': String(Boolean(error)),
         'aria-describedby': describedBy,
       },
+      transformPastedHTML: (html) => {
+        const cleaned = cleanPastedHtml(html)
+        setNotice(cleaned.droppedImages
+          ? 'Some pictures stayed behind because they are saved only on your computer. Add them with Insert image.'
+          : '')
+        return cleaned.html
+      },
+      handlePaste: (view, event) => {
+        const files = imageFilesFrom(event.clipboardData)
+        if (!files.length) return false
+        // Spreadsheets and documents also copy a picture of the selection; keep their text instead.
+        const html = event.clipboardData.getData('text/html')
+        if (html && new DOMParser().parseFromString(html, 'text/html').body.textContent.trim()) return false
+        event.preventDefault()
+        addImagesRef.current?.(files)
+        return true
+      },
+      handleDrop: (view, event, slice, moved) => {
+        if (moved || !event.dataTransfer?.files?.length) return false
+        event.preventDefault()
+        const files = imageFilesFrom(event.dataTransfer)
+        if (!files.length) {
+          setNotice('Only pictures can be dropped here. Attach other files to the record instead.')
+          return true
+        }
+        addImagesRef.current?.(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos)
+        return true
+      },
     },
     onUpdate: ({ editor: current }) => {
-      setLimitReached(false)
       const html = current.getHTML()
       const next = hasRichTextContent(html) ? html : ''
       onChange?.({ target: { name, value: next }, currentTarget: { name, value: next } })
@@ -167,59 +182,11 @@ export function TextEditor({
   })
 
   // Subscribe to selection changes as well as typing, so toolbar states stay accurate.
-  const state = useEditorState({
-    editor,
-    selector: ({ editor: current }) => {
-      if (!current) return null
-      const text = current.getText().trim()
-      return {
-        active: Object.fromEntries([...formats, ...blocks, { mark: 'link' }].map(({ mark }) => [mark, current.isActive(mark)])),
-        block: current.isActive('heading') ? String(current.getAttributes('heading').level) : current.isActive('paragraph') ? 'paragraph' : '',
-        undo: current.can().undo(),
-        redo: current.can().redo(),
-        indent: current.can().sinkListItem('listItem'),
-        outdent: current.can().liftListItem('listItem'),
-        words: text ? text.split(/\s+/u).length : 0,
-        length: hasRichTextContent(current.getHTML()) ? current.getHTML().length : 0,
-        bytes: hasRichTextContent(current.getHTML()) ? new TextEncoder().encode(current.getHTML()).length : 0,
-      }
-    },
-  })
+  const state = useEditorState({ editor, selector: ({ editor: current }) => (current ? readState(current) : null) })
 
   useEffect(() => {
     if (editor) editor.setEditable(!disabled)
   }, [disabled, editor])
-
-  useEffect(() => {
-    if (!editor) return
-    // Reject an oversized transaction before it enters history, preserving undo and selection.
-    const plugin = new Plugin({
-      key: contentLimitKey,
-      filterTransaction(transaction, previous) {
-        if (!transaction.docChanged) return true
-        if ((!maxLength && !maxBytes) || transaction.getMeta('preventUpdate')) {
-          setLimitReached(false)
-          return true
-        }
-        const serialize = (doc) => {
-          const container = document.createElement('div')
-          container.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content))
-          return hasRichTextContent(container.innerHTML) ? container.innerHTML : ''
-        }
-        const next = serialize(transaction.doc)
-        const before = serialize(previous.doc)
-        const nextBytes = new TextEncoder().encode(next).length
-        const beforeBytes = new TextEncoder().encode(before).length
-        const lengthFits = !maxLength || next.length <= maxLength || next.length < before.length
-        const bytesFit = !maxBytes || nextBytes <= maxBytes || nextBytes < beforeBytes
-        if (lengthFits && bytesFit) return true
-        setLimitReached(true)
-        return false
-      },
-    })
-    editor.registerPlugin(plugin)
-    return () => { editor.unregisterPlugin(contentLimitKey) }
-  }, [editor, maxLength, maxBytes])
 
   useEffect(() => {
     if (!editor) return
@@ -229,21 +196,108 @@ export function TextEditor({
     editor.commands.setContent(incoming, { emitUpdate: false })
   }, [editor, value])
 
+  useEffect(() => {
+    // The description panel belongs to the selected picture; close it when the selection moves on.
+    if (!editor || panel?.type !== 'alt') return
+    const closeWhenDeselected = () => { if (!editor.isActive('image')) setPanel(null) }
+    editor.on('selectionUpdate', closeWhenDeselected)
+    return () => { editor.off('selectionUpdate', closeWhenDeselected) }
+  }, [editor, panel])
+
+  useEffect(() => {
+    const sync = () => setFullscreen(Boolean(rootRef.current) && document.fullscreenElement === rootRef.current)
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
+
   const locked = disabled || !editor
+  const canFullscreen = typeof document !== 'undefined' && document.fullscreenEnabled
+
+  async function addImages(files, position) {
+    if (locked) return
+    setNotice('')
+    setPendingImages((count) => count + files.length)
+    const results = await Promise.allSettled(files.map(imageFileToSrc))
+    setPendingImages((count) => count - files.length)
+    if (editor.isDestroyed || !editor.isEditable) return
+    const images = results.filter((result) => result.status === 'fulfilled')
+      .map((result) => ({ type: 'image', attrs: { src: result.value } }))
+    const failed = results.length - images.length
+    if (failed) {
+      setNotice(results.length === 1
+        ? 'That picture could not be added. Use a PNG, JPEG, GIF or WebP image.'
+        : `${failed} of ${results.length} pictures could not be added. Use PNG, JPEG, GIF or WebP images.`)
+    }
+    if (images.length) insertImages(images, position)
+  }
+
+  /**
+   * Insert pictures and put the cursor after them. Left alone, the editor
+   * selects the new picture, so the next paste or keystroke would replace it.
+   */
+  function insertImages(images, position) {
+    const chain = editor.chain().focus()
+    const at = position == null ? null : Math.min(position, editor.state.doc.content.size)
+    ;(at == null ? chain.insertContent(images) : chain.insertContentAt(at, images))
+      .command(({ tr }) => {
+        const end = tr.selection.to
+        let after = Selection.findFrom(tr.doc.resolve(end), 1, true)
+        if (!after) {
+          tr.insert(end, editor.schema.nodes.paragraph.create())
+          after = TextSelection.create(tr.doc, end + 1)
+        }
+        tr.setSelection(after)
+        return true
+      })
+      .run()
+  }
+  useEffect(() => { addImagesRef.current = addImages })
+
+  function run(command, ...args) {
+    if (!locked) editor.chain().focus()[command](...args).run()
+  }
 
   function openLink() {
     if (locked) return
-    setLinkDraft({
+    setPanel({
+      type: 'link',
       href: editor.getAttributes('link').href || '',
       selection: { from: editor.state.selection.from, to: editor.state.selection.to },
     })
   }
 
+  function togglePanel(type) {
+    if (!locked) setPanel((current) => (current?.type === type ? null : { type }))
+  }
+
+  function align(value) {
+    if (locked) return
+    if (state?.image) run('updateAttributes', 'image', { align: value === 'left' || value === 'justify' ? null : value })
+    else run('setTextAlign', value)
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement === rootRef.current) {
+      document.exitFullscreen?.()
+      return
+    }
+    rootRef.current?.requestFullscreen?.()
+      .then(() => editor?.commands.focus())
+      .catch(() => setNotice('Full screen is not available in this browser window.'))
+  }
+
+  const closePanel = () => { setPanel(null); editor?.commands.focus() }
+  const status = pendingImages
+    ? `Adding ${pendingImages === 1 ? 'picture' : `${pendingImages} pictures`}…`
+    : notice
+
   return (
     <FieldFrame id={fieldId} label={label} required={required} hint={hint} error={error} className={className}>
       {({ invalid }) => (
         <div
-          className={theme.cx('text-editor text-editor--rich', invalid && 'text-editor--invalid', disabled && 'text-editor--disabled')}
+          ref={rootRef}
+          className={theme.cx('text-editor text-editor--rich', invalid && 'text-editor--invalid', disabled && 'text-editor--disabled',
+            fullscreen && 'text-editor--fullscreen')}
           onKeyDown={(event) => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
               event.preventDefault()
@@ -254,66 +308,122 @@ export function TextEditor({
         >
           <div className="text-editor-toolbar" role="toolbar" aria-label={`${label || 'Editor'} formatting`}>
             <div className="text-editor-tool-group" role="group" aria-label="History">
-              <ToolbarButton label="Undo" disabled={locked || !state?.undo} onClick={() => editor.chain().focus().undo().run()}><Undo2 size={16} /></ToolbarButton>
-              <ToolbarButton label="Redo" disabled={locked || !state?.redo} onClick={() => editor.chain().focus().redo().run()}><Redo2 size={16} /></ToolbarButton>
+              <ToolbarButton label="Undo" keys="Z" disabled={locked || !state?.undo} onClick={() => run('undo')}><Undo2 size={16} /></ToolbarButton>
+              <ToolbarButton label="Redo" keys="Shift+Z" disabled={locked || !state?.redo} onClick={() => run('redo')}><Redo2 size={16} /></ToolbarButton>
             </div>
-            <div className="text-editor-tool-group" role="group" aria-label="Text style">
-              {showAllTools && !basicFormatting && <select
-                className="text-editor-style-select"
-                aria-label="Text style"
-                disabled={locked}
-                value={state?.block || ''}
+            {showAllTools && <div className="text-editor-tool-group" role="group" aria-label="Text size">
+              <select className="text-editor-style-select" aria-label="Text style" disabled={locked} value={state?.block || ''}
                 onChange={(event) => {
-                  const chain = editor.chain().focus()
-                  if (event.target.value === 'paragraph') chain.setParagraph().run()
-                  else chain.setHeading({ level: Number(event.target.value) }).run()
-                }}
-              >
+                  if (event.target.value === 'paragraph') run('setParagraph')
+                  else run('setHeading', { level: Number(event.target.value) })
+                }}>
                 <option value="" disabled>Text style</option>
                 <option value="paragraph">Paragraph</option>
                 <option value="1">Heading 1</option>
                 <option value="2">Heading 2</option>
                 <option value="3">Heading 3</option>
-              </select>}
-              {formats.filter(({ mark }) => (!basicFormatting || mark !== 'code') && (showAllTools || ['bold', 'italic', 'underline'].includes(mark))).map(({ label: actionLabel, mark, command, icon: Icon }) => (
-                <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked} onClick={() => editor.chain().focus()[command]().run()}><Icon size={16} aria-hidden="true" /></ToolbarButton>
-              ))}
-            </div>
-            <div className="text-editor-tool-group" role="group" aria-label="Blocks and lists">
-              {blocks.filter(({ mark }) => (!basicFormatting || mark !== 'codeBlock') && (showAllTools || ['bulletList', 'orderedList'].includes(mark))).map(({ label: actionLabel, mark, command, icon: Icon }) => (
-                <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked} onClick={() => editor.chain().focus()[command]().run()}><Icon size={16} aria-hidden="true" /></ToolbarButton>
+              </select>
+              <select className="text-editor-style-select" aria-label="Font size" disabled={locked} value={state?.fontSize || ''}
+                onChange={(event) => (event.target.value ? run('setFontSize', event.target.value) : run('unsetFontSize'))}>
+                <option value="">Default size</option>
+                {state?.fontSize && !FONT_SIZES.includes(state.fontSize) && <option value={state.fontSize}>{state.fontSize}</option>}
+                {FONT_SIZES.map((size) => <option key={size} value={size}>{size.replace('px', '')}</option>)}
+              </select>
+            </div>}
+            <div className="text-editor-tool-group" role="group" aria-label="Text formatting">
+              {formats.filter((format) => showAllTools || format.compact).map(({ label: actionLabel, mark, command, icon: Icon, keys }) => (
+                <ToolbarButton key={mark} label={actionLabel} keys={keys} active={Boolean(state?.active[mark])} disabled={locked}
+                  onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
               ))}
               {showAllTools && <>
-                <ToolbarButton label="Indent list item" disabled={locked || !state?.indent} onClick={() => editor.chain().focus().sinkListItem('listItem').run()}><IndentIncrease size={16} /></ToolbarButton>
-                <ToolbarButton label="Outdent list item" disabled={locked || !state?.outdent} onClick={() => editor.chain().focus().liftListItem('listItem').run()}><IndentDecrease size={16} /></ToolbarButton>
+                <ToolbarButton label="Text color" active={panel?.type === 'color'} disabled={locked} onClick={() => togglePanel('color')}>
+                  <span className="text-editor-color-icon"><Baseline size={16} aria-hidden="true" /><span style={{ background: state?.color || 'currentColor' }} /></span>
+                </ToolbarButton>
+                <ToolbarButton label="Highlight color" active={panel?.type === 'highlight'} disabled={locked} onClick={() => togglePanel('highlight')}>
+                  <span className="text-editor-color-icon"><Highlighter size={16} aria-hidden="true" /><span style={{ background: state?.highlight || 'transparent' }} /></span>
+                </ToolbarButton>
               </>}
             </div>
-            <div className="text-editor-tool-group" role="group" aria-label="Links and cleanup">
-              <ToolbarButton label={state?.active.link ? 'Edit link' : 'Insert link'} active={Boolean(state?.active.link)} disabled={locked} onClick={openLink}><Link2 size={16} /></ToolbarButton>
+            {showAllTools && <div className="text-editor-tool-group" role="group" aria-label="Alignment">
+              {alignments.filter(({ value }) => !state?.image || value !== 'justify').map(({ value, label: actionLabel, icon: Icon }) => (
+                <ToolbarButton key={value} label={state?.image ? `${actionLabel.replace('Align', 'Align image')}` : actionLabel}
+                  active={state?.align === value} disabled={locked} onClick={() => align(value)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
+              ))}
+            </div>}
+            <div className="text-editor-tool-group" role="group" aria-label="Lists">
+              {lists.filter((list) => showAllTools || list.compact).map(({ label: actionLabel, mark, command, icon: Icon }) => (
+                <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked}
+                  onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
+              ))}
               {showAllTools && <>
-                <ToolbarButton label="Remove link" disabled={locked || !state?.active.link} onClick={() => editor.chain().focus().extendMarkRange('link').unsetLink().run()}><Unlink size={16} /></ToolbarButton>
-                {!basicFormatting && <ToolbarButton label="Insert divider" disabled={locked} onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus size={16} /></ToolbarButton>}
-                <ToolbarButton label="Clear formatting" disabled={locked} onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()}><RemoveFormatting size={16} /></ToolbarButton>
+                <ToolbarButton label="Indent list item" disabled={locked || !state?.indent}
+                  onClick={() => run('sinkListItem', editor.isActive('taskItem') ? 'taskItem' : 'listItem')}><IndentIncrease size={16} /></ToolbarButton>
+                <ToolbarButton label="Outdent list item" disabled={locked || !state?.outdent}
+                  onClick={() => run('liftListItem', editor.isActive('taskItem') ? 'taskItem' : 'listItem')}><IndentDecrease size={16} /></ToolbarButton>
               </>}
             </div>
-            {compactToolbar && <ToolbarButton label={expandedToolbar ? 'Less formatting' : 'More formatting'} active={expandedToolbar}
-              disabled={locked} onClick={() => setExpandedToolbar(value => !value)}><MoreHorizontal size={16} /></ToolbarButton>}
+            <div className="text-editor-tool-group" role="group" aria-label="Insert">
+              <ToolbarButton label={state?.active.link ? 'Edit link' : 'Insert link'} keys="K" active={Boolean(state?.active.link)} disabled={locked}
+                onClick={openLink}><Link2 size={16} /></ToolbarButton>
+              {showAllTools && <ToolbarButton label="Remove link" disabled={locked || !state?.active.link}
+                onClick={() => run('unsetLink')}><Unlink size={16} /></ToolbarButton>}
+              <ToolbarButton label="Insert image" active={panel?.type === 'image'} disabled={locked} onClick={() => togglePanel('image')}><ImagePlus size={16} /></ToolbarButton>
+              {showAllTools && <>
+                <ToolbarButton label="Insert table" disabled={locked || Boolean(state?.table)}
+                  onClick={() => run('insertTable', { rows: 3, cols: 3, withHeaderRow: true })}><Table size={16} /></ToolbarButton>
+                {blocks.map(({ label: actionLabel, mark, command, icon: Icon }) => (
+                  <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked}
+                    onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
+                ))}
+                <ToolbarButton label="Insert divider" disabled={locked} onClick={() => run('setHorizontalRule')}><Minus size={16} /></ToolbarButton>
+              </>}
+            </div>
+            {showAllTools && <div className="text-editor-tool-group" role="group" aria-label="Cleanup and view">
+              <ToolbarButton label="Clear formatting" disabled={locked}
+                onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().unsetTextAlign().run()}>
+                <RemoveFormatting size={16} />
+              </ToolbarButton>
+              {canFullscreen && <ToolbarButton label={fullscreen ? 'Exit full screen' : 'Full screen'} active={fullscreen} disabled={!editor}
+                onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</ToolbarButton>}
+            </div>}
+            {compactToolbar && !fullscreen && <ToolbarButton label={expandedToolbar ? 'Less formatting' : 'More formatting'} active={expandedToolbar}
+              disabled={locked} onClick={() => setExpandedToolbar((open) => !open)}><MoreHorizontal size={16} /></ToolbarButton>}
+            {state?.image && !locked && <div className="text-editor-tool-group text-editor-context-tools" role="group" aria-label="Image">
+              <ToolbarButton label="Image description" active={panel?.type === 'alt'} onClick={() => togglePanel('alt')}><Captions size={16} /></ToolbarButton>
+              <ToolbarButton label="Original image size" disabled={!state.image.sized}
+                onClick={() => run('updateAttributes', 'image', { width: null, height: null })}><RotateCcw size={16} /></ToolbarButton>
+              <ToolbarButton label="Remove image" onClick={() => run('deleteSelection')}><Trash2 size={16} /></ToolbarButton>
+            </div>}
+            {state?.table && !locked && <div className="text-editor-tool-group text-editor-context-tools" role="group" aria-label="Table">
+              {tableTools.map(({ label: actionLabel, command, icon: Icon }) => (
+                <ToolbarButton key={command} label={actionLabel} disabled={!state.table[command]} onClick={() => run(command)}>
+                  <Icon size={16} aria-hidden="true" />
+                </ToolbarButton>
+              ))}
+            </div>}
           </div>
-          {linkDraft && !locked && <LinkPanel key={JSON.stringify(linkDraft)} draft={linkDraft} editor={editor} disabled={disabled} basicFormatting={basicFormatting} close={() => setLinkDraft(null)} />}
+          {panel && !locked && (
+            panel.type === 'link' ? <LinkPanel key={JSON.stringify(panel)} draft={panel} editor={editor} disabled={disabled} close={closePanel} />
+              : panel.type === 'image' ? <ImagePanel disabled={disabled} close={closePanel}
+                onFiles={(files) => addImages(files)} onUrl={(src) => insertImages([{ type: 'image', attrs: { src } }])} />
+                : panel.type === 'alt' && state?.image ? <ImageDescriptionPanel editor={editor} initial={state.image.alt} disabled={disabled} close={closePanel} />
+                  : panel.type === 'color' || panel.type === 'highlight'
+                    ? <ColorPanel key={panel.type} kind={panel.type} editor={editor} disabled={disabled} close={closePanel}
+                      current={panel.type === 'color' ? state?.color : state?.highlight} />
+                    : null
+          )}
           <div className="text-editor-surface" style={{ '--editor-min-height': `${minHeight}rem` }} onClick={(event) => {
             if (event.target === event.currentTarget) editor?.commands.focus()
           }}>
             <EditorContent editor={editor} />
           </div>
           <div className="text-editor-footer" id={`${fieldId}-status`}>
-            <span>{state?.words || 0} {(state?.words || 0) === 1 ? 'word' : 'words'}</span>
-            <Tooltip content="Stored characters include HTML formatting and count toward the field limit.">
-              <span className="text-editor-counter">{maxBytes && !maxLength
-                ? `${state?.bytes || 0} / ${maxBytes} bytes`
-                : <>{state?.length || 0}{maxLength ? ` / ${maxLength}` : ''} {compactToolbar ? 'characters' : 'stored characters'}</>}</span>
-            </Tooltip>
+            <span className="text-editor-counter">
+              {state?.words || 0} {(state?.words || 0) === 1 ? 'word' : 'words'}
+              {' · '}{state?.characters || 0} {(state?.characters || 0) === 1 ? 'character' : 'characters'}
+            </span>
+            <span className="text-editor-notice" role="status">{status}</span>
           </div>
-          <div className="text-editor-limit" role="status">{limitReached ? `This change exceeds the ${maxLength ? `${maxLength} character` : `${maxBytes} byte`} limit, including formatting. Shorten the text or clear some formatting.` : ''}</div>
         </div>
       )}
     </FieldFrame>

@@ -8,6 +8,7 @@ import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elemen
 import { AddDecorationDialog } from './AddDecorationDialog'
 import { optionLabel } from './quoteHelpers'
 import { DecorationChargesTable } from './DecorationChargesTable'
+import { DecorationMockups } from './DecorationMockups'
 import { HistoryPanel } from './HistoryPanel'
 
 /** Step 2: decoration (printing, embroidery, setup) prices. A quote needs at least one. */
@@ -83,6 +84,15 @@ export function DecorationStep({ reference, project, lines, decoration, canEdit,
 
   const activeLines = lines.items.filter(line => line.selections.some(selection => selection.demandEach > 0))
 
+  // Mockups follow the saved decoration, one per placement.
+  const mockupPlacements = (savedRevision?.placements || []).map(placement => ({
+    placementId: placement.placementId,
+    designKey: placement.designKey,
+    lineId: placement.lineId,
+    title: describeSaved(placement.placementId) || 'Decoration',
+    location: savedRevision.evidence?.find(item => item.placementId === placement.placementId)?.location?.label || '',
+  }))
+
   return <section className="quote-step" aria-label="Decoration prices">
     <div className="quote-step-head">
       <div>
@@ -150,6 +160,9 @@ export function DecorationStep({ reference, project, lines, decoration, canEdit,
     {adding && <AddDecorationDialog lines={activeLines} options={options} locations={locations.data?.items || []}
       close={() => setAdding(false)}
       add={placement => { setAdding(false); changePlacements([...placements, placement]) }} />}
+
+    {!editing && mockupPlacements.length > 0 && <DecorationMockups reference={reference} placements={mockupPlacements}
+      lines={lines.items} canEdit={canEdit} />}
 
     {savedRevision && <HistoryPanel path={decorationPricingPaths(workspace.base, reference).history} title="Decoration history"
       describe={item => `Version ${item.decorationRevision}`} />}

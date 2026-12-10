@@ -1,20 +1,17 @@
 import { useState } from 'react'
-import { ChevronDown, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
-import { queryPath } from '../../services/workspace'
 import { Button } from '../common/Button'
 import { TextField } from '../common/TextField'
-import { SelectField } from '../common/SelectField'
 import { Empty, ErrorNotice, Loading } from '../workspace/Elements'
-import { Pager } from '../workspace/RecordTools'
-import { variantName } from '../customProducts/variantHelpers'
 import {
   buildPriceTables,
   newPriceBreak,
   priceTablesToEditor,
   priceTableValues,
+  roundedDecimal,
 } from '../../utils/priceTable'
 import './price-tables.css'
 
@@ -23,7 +20,7 @@ const blockerMessage = (blocker) =>
     NET_UNKNOWN: 'Enter the missing cost.',
     SALE_UNKNOWN: 'Enter a price or margin %.',
     PROCUREMENT_UNCONFIRMED:
-      'Confirm packaging in Product setup before making pricing current.',
+      'Open the Variants tab and save your variants before making pricing current.',
     PUBLISH_PERMISSION_REQUIRED:
       'Someone with pricing publish access must save to make these prices current.',
   })[blocker.code || blocker] ||
@@ -90,29 +87,6 @@ function PriceTableWorkspace({
     edit && cost && workspace.canWrite('products.edit')
   return (
     <div className="product-pricing simple-pricing">
-      <div className="section-heading">
-        <div>
-          <h2>Pricing</h2>
-          <p className="product-pricing-lead">
-            {editable
-              ? 'Enter cost and price. Your margin is calculated for you.'
-              : 'Your saved prices, per item.'}
-          </p>
-        </div>
-        <div className="simple-pricing-meta">
-          <span>USD / item</span>
-          <span className="simple-pricing-status">
-            {resource.data.source?.draft &&
-            editable &&
-            JSON.stringify(resource.data.draft) !==
-              JSON.stringify(resource.data.current)
-              ? 'Saved draft'
-              : resource.data.current?.length
-                ? 'Current prices'
-                : 'New pricing'}
-          </span>
-        </div>
-      </div>
       {receipt && (
         <div className="notice" role="status">
           <p>
@@ -137,9 +111,7 @@ function PriceTableWorkspace({
         </div>
       )}
       {!resource.data.eligibleVariantIds.length && (
-        <p className="notice">
-          Add a variant in the Variants tab before creating pricing.
-        </p>
+        <p className="notice">Save your variants in the Variants tab first.</p>
       )}
       <PriceTablesForm
         key={JSON.stringify([path, resource.data, editable])}
@@ -157,16 +129,24 @@ function PriceTableWorkspace({
   )
 }
 
+/** One price list for every variant, starting with a single empty row. */
+function freshTable() {
+  return {
+    key: crypto.randomUUID(),
+    name: 'Standard',
+    mode: 'all',
+    variantIds: [],
+    breaks: [newPriceBreak()],
+  }
+}
+
 function PriceTablesForm({ path, data, editable, cost, reload, saved }) {
   const eligible = data.eligibleVariantIds
   const initial = editable && data.draft !== null ? data.draft : data.current
-  const [startingTables] = useState(() =>
-    Array.isArray(initial)
-      ? priceTablesToEditor(initial)
-      : editable && eligible.length
-        ? [freshTable()]
-        : [],
-  )
+  const [startingTables] = useState(() => {
+    const loaded = initial?.length ? priceTablesToEditor(initial, editable ? eligible : null) : []
+    return loaded.length ? loaded : editable && eligible.length ? [freshTable()] : []
+  })
   const [tables, setTables] = useState(startingTables)
   const [validation, setValidation] = useState('')
   const mutation = useMutation()
@@ -179,15 +159,6 @@ function PriceTablesForm({ path, data, editable, cost, reload, saved }) {
     'IDEMPOTENCY_CONFLICT',
   ].includes(mutation.error?.code)
 
-  function freshTable() {
-    return {
-      key: crypto.randomUUID(),
-      name: 'Standard',
-      mode: 'all',
-      variantIds: [],
-      breaks: [newPriceBreak()],
-    }
-  }
   function update(key, change) {
     mutation.reset()
     setValidation('')
@@ -196,15 +167,6 @@ function PriceTablesForm({ path, data, editable, cost, reload, saved }) {
         table.key === key ? { ...table, ...change } : table,
       ),
     )
-  }
-  function addTable() {
-    const next = freshTable()
-    next.name = tables.length
-      ? 'Price table ' + (tables.length + 1)
-      : 'Standard'
-    if (tables.length) next.mode = 'selected'
-    setTables((current) => [...current, next])
-    setValidation('')
   }
   async function save(event) {
     event.preventDefault()
@@ -224,6 +186,25 @@ function PriceTablesForm({ path, data, editable, cost, reload, saved }) {
     const result = await mutation.run('post', path + '/pricing/tables', payload)
     if (result) saved(result.data)
   }
+  function addRow(table) {
+    update(table.key, {
+      breaks: [
+        ...table.breaks,
+        newPriceBreak((Number(table.breaks.at(-1)?.from) || 0) + 1),
+      ],
+    })
+  }
+  const addButton = (table) => (
+    <Button
+      className="simple-price-add"
+      variant="ghost"
+      disabled={locked || conflict}
+      onClick={() => addRow(table)}
+    >
+      <Plus size={16} aria-hidden="true" />
+      Add row
+    </Button>
+  )
   return (
     <form className="simple-pricing-form" onSubmit={save}>
       <fieldset disabled={!editable || locked || conflict}>
@@ -233,10 +214,9 @@ function PriceTablesForm({ path, data, editable, cost, reload, saved }) {
             key={table.key}
             aria-label={'Price table ' + (index + 1)}
           >
-            {(tables.length > 1 || table.name !== 'Standard') && (
-              <h3 className="simple-price-table-name">
-                {table.name || 'Untitled pricing'}
-              </h3>
+            {/* Products priced before one list covered every variant. */}
+            {tables.length > 1 && (
+              <h3 className="simple-price-table-name">{table.name}</h3>
             )}
             <PriceGrid
               table={table}
@@ -245,101 +225,13 @@ function PriceTablesForm({ path, data, editable, cost, reload, saved }) {
               cost={cost}
               change={(breaks) => update(table.key, { breaks })}
             />
-            {editable ? (
-              <details className="simple-pricing-options">
-                <summary>
-                  Pricing options{' '}
-                  <span>
-                    {table.mode === 'all'
-                      ? 'All current variants'
-                      : table.variantIds.length +
-                        (table.variantIds.length === 1
-                          ? ' variant'
-                          : ' variants')}
-                  </span>
-                  <ChevronDown size={14} aria-hidden="true" />
-                </summary>
-                <div className="simple-price-table-settings">
-                  <TextField
-                    label="Price list name"
-                    aria-label={'Table name ' + (index + 1)}
-                    value={table.name}
-                    maxLength={80}
-                    onChange={(event) =>
-                      update(table.key, { name: event.target.value })
-                    }
-                  />
-                  <SelectField
-                    label="Apply these prices to"
-                    aria-label={'Applies to ' + (index + 1)}
-                    value={table.mode}
-                    onChange={(event) =>
-                      update(table.key, { mode: event.target.value })
-                    }
-                  >
-                    <option value="all">All current variants</option>
-                    <option value="selected">Selected variants</option>
-                  </SelectField>
-                  {table.mode === 'selected' && (
-                    <TableVariants
-                      path={path}
-                      eligible={eligible}
-                      value={table.variantIds}
-                      onChange={(variantIds) =>
-                        update(table.key, { variantIds })
-                      }
-                      label={'Variants for table ' + (index + 1)}
-                      disabled={locked || conflict}
-                    />
-                  )}
-                </div>
-                <div className="simple-pricing-options-actions">
-                  {index === tables.length - 1 && (
-                    <Button
-                      variant="secondary"
-                      disabled={tables.length >= 100}
-                      onClick={addTable}
-                    >
-                      <Plus size={15} />
-                      Add price table
-                    </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    aria-label={'Remove price table ' + (index + 1)}
-                    onClick={() => {
-                      setTables((current) =>
-                        current.filter((item) => item.key !== table.key),
-                      )
-                      setValidation('')
-                    }}
-                  >
-                    <Trash2 size={15} />
-                    Remove price table
-                  </Button>
-                </div>
-              </details>
-            ) : (
-              <p className="simple-price-coverage">
-                {table.variantIds.length === eligible.length
-                  ? 'All current variants'
-                  : table.variantIds.length + ' variants'}
-              </p>
-            )}
+            {editable && tables.length > 1 && addButton(table)}
           </section>
         ))}
-        {!tables.length && (
+        {!tables.length && !editable && (
           <Empty title="No prices yet">
-            {editable
-              ? 'Add a quantity to get started.'
-              : 'Prices will appear here once they are saved.'}
+            Prices will appear here once they are saved.
           </Empty>
-        )}
-        {!tables.length && editable && eligible.length > 0 && (
-          <Button variant="secondary" onClick={addTable}>
-            <Plus size={16} />
-            Add pricing
-          </Button>
         )}
       </fieldset>
       {validation && (
@@ -368,19 +260,9 @@ function PriceTablesForm({ path, data, editable, cost, reload, saved }) {
       )}
       {editable && eligible.length > 0 && (
         <div className="simple-pricing-footer">
-          <p className="simple-price-save-state" aria-live="polite">
-            {!tables.length && dirty
-              ? 'Saving will remove existing pricing.'
-              : mutation.uncertain
-                ? 'Waiting for save confirmation'
-                : dirty
-                  ? 'Unsaved changes'
-                  : data.source.draft || data.source.current
-                    ? 'All changes saved'
-                    : 'Start with a cost and price'}
-          </p>
+          {tables.length === 1 && addButton(tables[0])}
           <Button type="submit" disabled={locked || conflict || !dirty}>
-            {mutation.pending ? 'Saving?' : 'Save pricing'}
+            {mutation.pending ? 'Saving…' : 'Save pricing'}
           </Button>
         </div>
       )}
@@ -388,48 +270,12 @@ function PriceTablesForm({ path, data, editable, cost, reload, saved }) {
   )
 }
 
-function TableVariants({ path, eligible, value, onChange, label, disabled }) {
-  const [pages, setPages] = useState([])
-  const resource = useResource(
-    queryPath(`${path}/variants`, {
-      status: 'selectable',
-      limit: 50,
-      after: pages.at(-1),
-    }),
-  )
-  const items = resource.data?.items || []
-  const labels = new Map(
-    items.map((variant) => [variant.id, variantName(variant)]),
-  )
-  const ids = [
-    ...new Set([...value, ...items.map((variant) => variant.id)]),
-  ].filter((id) => eligible.includes(id))
-  return (
-    <div>
-      <SelectField
-        multiple
-        label={label}
-        value={value}
-        disabled={disabled || resource.loading || Boolean(resource.error)}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {ids.map((id) => (
-          <option value={id} key={id}>
-            {labels.get(id) || `Selected variant ${eligible.indexOf(id) + 1}`}
-          </option>
-        ))}
-      </SelectField>
-      <ErrorNotice error={resource.error} retry={resource.reload} />
-      {(pages.length > 0 || resource.data?.next) && (
-        <Pager
-          resource={resource}
-          pages={pages}
-          setPages={setPages}
-          label="variant choices"
-        />
-      )}
-    </div>
-  )
+/** Margin per item as money, e.g. $8.00 or -$0.50. */
+function money(value) {
+  if (value === '') return '—'
+  const rounded = roundedDecimal(value)
+  const [whole, fraction = ''] = rounded.replace('-', '').split('.')
+  return `${rounded.startsWith('-') ? '-' : ''}$${whole}.${fraction.padEnd(2, '0')}`
 }
 
 function PriceGrid({ table, index, editable, cost, change }) {
@@ -442,29 +288,30 @@ function PriceGrid({ table, index, editable, cost, change }) {
       ),
     )
   }
-  const amount = (value) => {
-    if (value === '') return '?'
-    const [whole, fraction = ''] = value.split('.')
-    return whole + '.' + fraction.padEnd(2, '0')
-  }
+  const columns = cost
+    ? ['Qty', 'Cost', 'Margin', 'Margin %', 'Price']
+    : ['Qty', 'Price']
   return (
-    <>
-      <div
-        className="simple-price-rows"
-        role="group"
-        aria-label={'Quantity pricing for table ' + (index + 1)}
-      >
+    <div
+      className={'simple-price-grid' + (cost ? '' : ' simple-price-grid-sale')}
+      role="group"
+      aria-label={'Quantity pricing for table ' + (index + 1)}
+    >
+      {/* Fields carry their own labels; these headings are visual only. */}
+      <div className="simple-price-head" aria-hidden="true">
+        {columns.map((name) => (
+          <span key={name}>{name}</span>
+        ))}
+        <span />
+      </div>
+      <div className="simple-price-rows">
         {table.breaks.map((row, position) => {
           const values = priceTableValues(row)
+          const margin = money(values.marginAmount)
           const editIntent = (driver) => (event) =>
             updateRow(row.key, { driver, value: event.target.value })
           return (
-            <div
-              className={
-                'simple-price-row' + (cost ? '' : ' simple-price-row-sale')
-              }
-              key={row.key}
-            >
+            <div className="simple-price-row" key={row.key}>
               <TextField
                 label="Qty"
                 aria-label={label('Qty', position)}
@@ -488,24 +335,39 @@ function PriceGrid({ table, index, editable, cost, change }) {
                 />
               )}
               {cost && (
-                <div className="simple-price-margin-field">
-                  <TextField
-                    label="Margin %"
-                    aria-label={label('Margin %', position)}
-                    inputMode="decimal"
-                    placeholder="Auto"
-                    value={
-                      row.driver === 'margin' ? row.value : values.marginPercent
+                <div className="simple-price-margin">
+                  <span className="simple-price-margin-label" aria-hidden="true">
+                    Margin
+                  </span>
+                  <output
+                    aria-label={label('Margin amount', position)}
+                    className={
+                      'simple-price-margin-value' +
+                      (values.marginAmount === ''
+                        ? ' is-empty'
+                        : margin.startsWith('-')
+                          ? ' is-loss'
+                          : '')
                     }
-                    onInput={editIntent('margin')}
-                    onChange={editIntent('margin')}
-                  />
-                  {row.driver === 'margin' &&
-                    values.marginPercent !== '' &&
-                    values.marginPercent !== row.value && (
-                      <small>Effective: {values.marginPercent}%</small>
-                    )}
+                  >
+                    {margin}
+                  </output>
                 </div>
+              )}
+              {cost && (
+                <TextField
+                  label="Margin %"
+                  aria-label={label('Margin %', position)}
+                  inputMode="decimal"
+                  placeholder="Auto"
+                  value={
+                    row.driver === 'margin'
+                      ? row.value
+                      : roundedDecimal(values.marginPercent)
+                  }
+                  onInput={editIntent('margin')}
+                  onChange={editIntent('margin')}
+                />
               )}
               <TextField
                 label="Price"
@@ -517,34 +379,12 @@ function PriceGrid({ table, index, editable, cost, change }) {
                 onInput={editIntent('price')}
                 onChange={editIntent('price')}
               />
-              {cost && (
-                <div className="simple-price-profit-cell">
-                  <span className="simple-price-profit-label">
-                    Margin <small>/ item</small>
-                  </span>
-                  <div
-                    className={
-                      'simple-price-profit' +
-                      (values.marginAmount.startsWith('-')
-                        ? ' simple-price-loss'
-                        : '')
-                    }
-                  >
-                    {values.marginAmount !== '' && (
-                      <span aria-hidden="true">$</span>
-                    )}
-                    <output aria-label={label('Margin amount', position)}>
-                      {amount(values.marginAmount)}
-                    </output>
-                  </div>
-                </div>
-              )}
               <div className="simple-price-remove">
                 {editable && table.breaks.length > 1 && (
                   <Button
                     variant="ghost"
-                    aria-label={label('Remove quantity', position)}
-                    title="Remove quantity"
+                    aria-label={label('Remove row', position)}
+                    title="Remove row"
                     onClick={() =>
                       change(
                         table.breaks.filter((item) => item.key !== row.key),
@@ -552,6 +392,7 @@ function PriceGrid({ table, index, editable, cost, change }) {
                     }
                   >
                     <Trash2 size={16} aria-hidden="true" />
+                    <span className="simple-price-remove-text">Remove</span>
                   </Button>
                 )}
               </div>
@@ -564,27 +405,6 @@ function PriceGrid({ table, index, editable, cost, change }) {
           )
         })}
       </div>
-      {editable && (
-        <Button
-          className="simple-price-add"
-          variant="ghost"
-          disabled={table.breaks.length >= 100}
-          onClick={() =>
-            change([
-              ...table.breaks,
-              newPriceBreak(
-                Math.min(
-                  1_000_000,
-                  (Number(table.breaks.at(-1)?.from) || 0) + 1,
-                ),
-              ),
-            ])
-          }
-        >
-          <Plus size={16} aria-hidden="true" />
-          Add quantity
-        </Button>
-      )}
-    </>
+    </div>
   )
 }

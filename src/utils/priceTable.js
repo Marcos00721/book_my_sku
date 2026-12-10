@@ -65,6 +65,13 @@ export function priceTableValues(row) {
   }
 }
 
+/** A decimal string rounded half away from zero for display, e.g. 66.666667 → 66.67. */
+export function roundedDecimal(value, places = 2) {
+  if (value === '') return ''
+  const step = 10n ** BigInt(6 - places)
+  return format(round(parse(value), step) * step)
+}
+
 export function newPriceBreak(from = '1') {
   return {
     key: crypto.randomUUID(),
@@ -75,12 +82,22 @@ export function newPriceBreak(from = '1') {
   }
 }
 
-export function priceTablesToEditor(tables) {
-  return tables.map((table) => ({
+/**
+ * Saved tables → editor state. With `eligibleVariantIds` (editing), variants
+ * archived since the last save are left out of older multi-table pricing, and
+ * tables left with no variants are dropped; otherwise every save would fail.
+ */
+export function priceTablesToEditor(tables, eligibleVariantIds = null) {
+  const eligible = eligibleVariantIds && new Set(eligibleVariantIds)
+  const kept = !eligible || tables.length === 1 ? tables : tables
+    .map((table) => ({ ...table, variantIds: (table.variantIds || []).filter((id) => eligible.has(id)) }))
+    .filter((table) => table.variantIds.length)
+  return kept.map((table) => ({
     key: table.id || crypto.randomUUID(),
     id: table.id,
     name: table.name || 'Standard',
-    mode: 'selected',
+    // One price list covers every variant, including ones added later.
+    mode: kept.length === 1 ? 'all' : 'selected',
     variantIds: table.variantIds || [],
     breaks: table.breaks.map((row) => ({
       key: crypto.randomUUID(),
@@ -93,7 +110,6 @@ export function priceTablesToEditor(tables) {
 }
 
 export function buildPriceTables(tables, eligibleVariantIds) {
-  if (tables.length > 100) throw new Error('Use at most 100 price tables.')
   const assigned = new Set()
   const names = new Set()
   return tables.map((table, tableIndex) => {
@@ -109,8 +125,6 @@ export function buildPriceTables(tables, eligibleVariantIds) {
       table.mode === 'all' ? eligibleVariantIds : table.variantIds
     if (!variantIds.length)
       throw new Error(`${name}: select at least one variant.`)
-    if (variantIds.length > 100)
-      throw new Error('Use at most 100 variants across the price tables.')
     for (const id of variantIds) {
       if (!eligibleVariantIds.includes(id))
         throw new Error(
@@ -120,23 +134,18 @@ export function buildPriceTables(tables, eligibleVariantIds) {
         throw new Error('Each variant can belong to only one price table.')
       assigned.add(id)
     }
-    if (assigned.size > 100)
-      throw new Error('Use at most 100 variants across the price tables.')
-    if (!table.breaks.length || table.breaks.length > 100)
-      throw new Error(`${name}: use between 1 and 100 quantity breaks.`)
+    if (!table.breaks.length)
+      throw new Error(`${name}: add at least one quantity break.`)
     let previous = 0
     const breaks = table.breaks.map((row, index) => {
       const from = Number(row.from)
       const context = `${name}, quantity break ${index + 1}`
       if (
         !/^\d+$/.test(row.from) ||
-        !Number.isInteger(from) ||
-        from < 1 ||
-        from > 1_000_000
+        !Number.isSafeInteger(from) ||
+        from < 1
       )
-        throw new Error(
-          `${context}: Qty must be a whole number from 1 to 1,000,000.`,
-        )
+        throw new Error(`${context}: Qty must be a whole number of 1 or more.`)
       if (from <= previous)
         throw new Error(
           `${name}: quantities must increase from left to right without duplicates.`,
