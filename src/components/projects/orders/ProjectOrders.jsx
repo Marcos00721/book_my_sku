@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ChevronDown, ClipboardCheck, Info, ReceiptText, ShoppingCart } from 'lucide-react'
+import { ChevronDown, ClipboardCheck, Hourglass, Info, ReceiptText, ShoppingCart } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
 import { customerQuotePath, salesOrderPath, salesOrdersPath } from '../../../api/projects'
@@ -16,8 +16,12 @@ import '../../../styles/project-quote.css'
 const requiredGrants = { 'products.view': 'Products', 'master_data.view': 'Master data', 'clients.view': 'Clients' }
 const methodLabels = { email: 'Email', phone: 'Phone call', in_person: 'In person' }
 
-/** "Order" tab: record the client's approval of the quote, and see Sales Orders. */
-export function ProjectOrders({ project, goToQuote, goToInvoices }) {
+/**
+ * Step 7: record the client's approval of the quote. That creates a confirmed order
+ * (a Sales Order in the API), where purchasing is planned.
+ * `onChanged` runs after an order is created so the project steps can update.
+ */
+export function ProjectOrders({ project, goToQuote, goToInvoices, onChanged }) {
   const workspace = useWorkspace()
   const missing = Object.entries(requiredGrants).filter(([grant]) => !workspace.can(grant)).map(([, name]) => name)
   if (missing.length) {
@@ -25,10 +29,10 @@ export function ProjectOrders({ project, goToQuote, goToInvoices }) {
       To see orders you also need view access to: {missing.join(', ')}. Ask your workspace owner.
     </Empty>
   }
-  return <OrdersWorkspace project={project} goToQuote={goToQuote} goToInvoices={goToInvoices} />
+  return <OrdersWorkspace project={project} goToQuote={goToQuote} goToInvoices={goToInvoices} onChanged={onChanged} />
 }
 
-function OrdersWorkspace({ project, goToQuote, goToInvoices }) {
+function OrdersWorkspace({ project, goToQuote, goToInvoices, onChanged }) {
   const workspace = useWorkspace()
   const reference = project.reference
   const quote = useResource(customerQuotePath(workspace.base, reference))
@@ -51,21 +55,24 @@ function OrdersWorkspace({ project, goToQuote, goToInvoices }) {
 
     {!quote.loading && !hasOrderForQuote && <section className="panel quote-step">
       {quoteActive
-        ? <div className="quote-step-head">
+        ? <div className="approval-waiting">
+            <span className="approval-waiting-icon" aria-hidden="true"><Hourglass size={20} /></span>
             <div>
               <h2>Client approved {quote.data.quote.quoteNumber}?</h2>
-              <p className="muted">Record who approved it and how. This creates a Sales Order.</p>
+              <p className="muted">Write down who said yes and how (email, phone or in person). We’ll create the confirmed order for you. This is not a payment.</p>
             </div>
             {canEdit && <Action onClick={() => setRecording(true)}><ClipboardCheck size={16} aria-hidden="true" />Record client approval</Action>}
           </div>
         : <div className="quote-callout"><Info size={16} aria-hidden="true" />
-            <p>{issued ? `Quote ${quote.data.quote.quoteNumber} is ${quote.data.quote.status}. Reopen or issue a new version to record approval.` : 'Issue a quote first. When the client approves it, record the approval here.'}</p>
+            <p>{issued
+              ? `Quote ${quote.data.quote.quoteNumber} is ${quote.data.quote.status === 'expired' ? 'expired' : 'no longer active'}. Reopen it or make a new version to record approval.`
+              : 'Finalize the quote first. When your client approves it, record the approval here.'}</p>
             <Action variant="text-button" onClick={goToQuote}>Go to quote</Action>
           </div>}
     </section>}
 
-    <section className="panel quote-step" aria-label="Sales orders">
-      <div className="quote-step-head"><div><h2>Sales orders</h2></div></div>
+    <section className="panel quote-step" aria-label="Confirmed orders">
+      <div className="quote-step-head"><div><h2>Confirmed orders</h2></div></div>
       <ErrorNotice error={orders.error} retry={orders.reload} />
       {orders.loading ? <ListSkeleton variant="list" label="Loading orders…" /> : !orders.error && (items.length
         ? <ul className="order-list">
@@ -73,7 +80,7 @@ function OrdersWorkspace({ project, goToQuote, goToInvoices }) {
               <button type="button" className="order-row" aria-expanded={openOrderId === order._id}
                 onClick={() => setOpenOrderId(current => current === order._id ? null : order._id)}>
                 <ShoppingCart size={18} aria-hidden="true" />
-                <span className="order-row-main"><strong>{order.orderNumber}</strong><span className="muted">Confirmed {dateLabel(order.createdAt)}</span></span>
+                <span className="order-row-main"><strong>{order.orderNumber}</strong><span className="muted">Confirmed {dateLabel(order.createdAt)} · open to see the order and plan purchasing</span></span>
                 <Badge tone="success">{order.status === 'confirmed' ? 'Confirmed' : order.status}</Badge>
                 <ChevronDown size={16} aria-hidden="true" className="order-row-chevron" />
               </button>
@@ -81,7 +88,7 @@ function OrdersWorkspace({ project, goToQuote, goToInvoices }) {
             </li>)}
           </ul>
         : <Empty title="No orders yet" icon={<ShoppingCart size={27} aria-hidden="true" />}>
-            When the client approves a quote, record it above to create a Sales Order.
+            When your client approves the quote, record it above. The confirmed order appears here.
           </Empty>)}
       {(pages.length > 0 || orders.data?.next) && <div className="quote-history-pager">
         <PaginationNav label="Sales order pages" page={pages.length + 1} previousLabel="Newer" nextLabel="Older"
@@ -93,21 +100,22 @@ function OrdersWorkspace({ project, goToQuote, goToInvoices }) {
 
     {items.length > 0 && goToInvoices && workspace.can('invoices.view') && <section className="panel project-next-step">
       <div>
-        <h2>Next: bill the client</h2>
-        <p className="muted">Create an invoice from the confirmed order — for everything, or just part of it.</p>
+        <h2>Next: create the invoice</h2>
+        <p className="muted">Bill your client for the confirmed order: everything at once, or just part of it.</p>
       </div>
-      <Action variant="secondary" onClick={goToInvoices}><ReceiptText size={16} aria-hidden="true" />Go to invoices</Action>
+      <Action onClick={goToInvoices}><ReceiptText size={16} aria-hidden="true" />Create invoice</Action>
     </section>}
 
-    {recording && issued && <AcceptanceDialog reference={reference} clientId={project.clientId} issued={issued}
+    {recording && issued && <AcceptanceDialog reference={reference} clientId={project.clientId} contactId={project.contactId} issued={issued}
       close={() => setRecording(false)}
       done={receipt => {
         setRecording(false)
-        setFlash(`Order ${receipt.orderNumber} created.`)
+        setFlash(`Confirmed order ${receipt.orderNumber} created. You can now plan purchasing below and create the invoice.`)
         setPages([])
         orders.reload()
         quote.reload()
         setOpenOrderId(receipt.orderId)
+        onChanged?.()
       }} />}
   </div>
 }

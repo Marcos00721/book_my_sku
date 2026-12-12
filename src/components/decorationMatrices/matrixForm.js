@@ -1,4 +1,4 @@
-import { OPEN_END, chargeName, chargeTypes } from '../../utils/decorationRules'
+import { OPEN_END, chargeName, chargeTypes, isOpenEnd } from '../../utils/decorationRules'
 
 // The editor keeps everything as text while the user types, then converts
 // back to the API shape on save. No React in this file.
@@ -42,9 +42,9 @@ export function toForm(content) {
         source: cell,
         id: cell.id,
         qtyFrom: text(cell.quantity.min),
-        qtyTo: cell.quantity.maxExclusive >= OPEN_END ? '' : text(cell.quantity.maxExclusive - 1),
+        qtyTo: isOpenEnd(cell.quantity.maxExclusive) ? '' : text(cell.quantity.maxExclusive - 1),
         unitFrom: text(cell.parameter.min),
-        unitTo: cell.parameter.maxExclusive >= OPEN_END ? '' : text(cell.parameter.maxExclusive - 1),
+        unitTo: isOpenEnd(cell.parameter.maxExclusive) ? '' : text(cell.parameter.maxExclusive - 1),
         offered: cell.available !== false,
         cost: text(cell.cost),
         sale: text(cell.sale),

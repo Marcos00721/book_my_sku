@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openProjectStep } from './helpers/projectSteps'
 import { clientAddress, decoratorAddress, decoratorId, mockProcurementApi, orderUrl, placementId, redSel, reference, supplierId } from './helpers/procurementMock'
 
 // Purchasing plan inside a Sales Order (simple planner), against a mocked API.
@@ -11,8 +12,7 @@ function trackConsoleErrors(page) {
 }
 
 async function openOrder(page) {
-  await page.goto(`/app/projects/${reference}`)
-  await page.getByRole('tab', { name: 'Order', exact: true }).click()
+  await openProjectStep(page, reference, 'Approval')
   await page.getByRole('button', { name: /SO-ZX81QW55/ }).click()
   await expect(page.getByRole('heading', { name: 'Purchasing plan' })).toBeVisible()
 }

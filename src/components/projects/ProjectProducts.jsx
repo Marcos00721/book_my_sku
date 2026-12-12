@@ -15,9 +15,9 @@ import { formatQuantity, lineWarnings, selectionLabel } from './lineLabels'
 
 /**
  * The project's products: what the client wants, and how many.
- * Shown inside step 1 of the Quote tab, which passes its own `lines` resource and
+ * Shown in step 2 of the project steps, which passes its own `lines` resource and
  * an `onChanged` callback so prices refresh after every change. `readOnly` hides
- * the add / edit actions (used while prices are being worked out).
+ * the add / edit actions.
  */
 export function ProjectProducts({ reference, lines: sharedLines, onChanged, readOnly = false, embedded = false }) {
   const workspace = useWorkspace()
@@ -31,6 +31,7 @@ export function ProjectProducts({ reference, lines: sharedLines, onChanged, read
 
   const items = lines.data?.items || []
   const setRevision = lines.data?.setRevision ?? 0
+  const totalItems = items.reduce((sum, line) => sum + (Number(line.quantityEach) || 0), 0)
   const canEdit = workspace.canWrite('projects.edit') && !readOnly
   const canAdd = canEdit && workspace.can('products.view')
 
@@ -99,17 +100,23 @@ export function ProjectProducts({ reference, lines: sharedLines, onChanged, read
     {lines.loading
       ? <ListSkeleton variant="list" label="Loading products…" />
       : !lines.error && (items.length
-        ? <ol className="project-line-list" aria-busy={busy}>
-            {items.map((line, index) => <ProductLineCard key={line._id} line={line}
-              canEdit={canEdit} busy={busy}
-              isFirst={index === 0} isLast={index === items.length - 1}
-              onEdit={() => setDialog({ line })}
-              onRemove={() => handleRemove(line)}
-              onMoveUp={() => handleMove(index, -1)}
-              onMoveDown={() => handleMove(index, 1)} />)}
-          </ol>
+        ? <>
+            <ol className="project-line-list" aria-busy={busy}>
+              {items.map((line, index) => <ProductLineCard key={line._id} line={line}
+                canEdit={canEdit} busy={busy}
+                isFirst={index === 0} isLast={index === items.length - 1}
+                onEdit={() => setDialog({ line })}
+                onRemove={() => handleRemove(line)}
+                onMoveUp={() => handleMove(index, -1)}
+                onMoveDown={() => handleMove(index, 1)} />)}
+            </ol>
+            <p className="project-products-summary">
+              <span>In total</span>
+              <strong>{items.length.toLocaleString()} product{items.length === 1 ? '' : 's'} · {totalItems.toLocaleString()} item{totalItems === 1 ? '' : 's'}</strong>
+            </p>
+          </>
         : <Empty title="No products yet" icon={<Package size={27} aria-hidden="true" />} action={addButton}>
-            {canAdd ? 'Add the products your client needs and how many of each.' : 'Products added to this project will show here.'}
+            {canAdd ? 'Search your catalog, pick a product, then enter how many of each size or color your client needs.' : 'Products added to this project will show here.'}
           </Empty>)}
 
     {dialog && <LineDialog reference={reference} setRevision={setRevision} line={dialog.line}

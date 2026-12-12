@@ -1,0 +1,171 @@
+/* Stripe connection settings and the pages Stripe returns to (Connect callback,
+   Checkout return). Builds on the connection panel styles in sage.css. */
+
+/* Settings: not connected */
+.stripe-connect-main {
+  display: grid;
+  align-content: start;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+.stripe-steps {
+  display: grid;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: stripe-step;
+}
+.stripe-steps li {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  column-gap: var(--space-sm);
+  row-gap: var(--space-micro);
+  counter-increment: stripe-step;
+}
+.stripe-steps li::before {
+  content: counter(stripe-step);
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: rgb(var(--color-primary-soft));
+  color: rgb(var(--color-primary-ink));
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+.stripe-steps strong {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-normal);
+}
+.stripe-steps span {
+  color: rgb(var(--color-text-muted));
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+/* Settings: connected */
+.stripe-account-facts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+.stripe-account-id {
+  display: block;
+  margin-top: var(--space-micro);
+  color: rgb(var(--color-text-muted));
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
+}
+.stripe-unknown {
+  color: rgb(var(--color-text-muted));
+  font-weight: var(--font-weight-normal);
+}
+.stripe-setup-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin: var(--space-lg) 0 0;
+  padding: var(--space-sm) var(--space-md);
+  border: var(--border-width) solid rgb(var(--color-info) / 0.25);
+  border-radius: var(--radius-control);
+  background: rgb(var(--color-info-muted));
+  color: rgb(var(--color-text-base));
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+.stripe-setup-hint svg {
+  flex-shrink: 0;
+  margin-top: 0.15em;
+  color: rgb(var(--color-info));
+}
+
+/* Return pages: one result card with a status icon, message, details and next step */
+.stripe-result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-lg);
+  padding: var(--space-xl);
+}
+.stripe-result-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 3rem;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg-muted);
+  color: rgb(var(--color-text-base));
+}
+.stripe-result-icon.is-success {
+  background: rgb(var(--color-success-muted));
+  color: rgb(var(--color-success));
+}
+.stripe-result-icon.is-warning {
+  background: rgb(var(--color-warning-muted));
+  color: rgb(var(--color-warning));
+}
+.stripe-result-icon.is-danger {
+  background: rgb(var(--color-danger-muted));
+  color: rgb(var(--color-danger));
+}
+.stripe-result-body {
+  display: grid;
+  flex: 1;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.stripe-result-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.stripe-result-title h2 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-snug);
+}
+.stripe-result-body p {
+  margin: 0;
+  max-width: 44rem;
+  color: rgb(var(--color-text-muted));
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+  overflow-wrap: anywhere;
+}
+.stripe-result-body .stripe-support-reference {
+  font-size: var(--font-size-xs);
+}
+.stripe-result-body > .sage-account-facts {
+  margin: var(--space-md) 0 0;
+  padding-top: var(--space-md);
+  border-top: var(--border-width) solid var(--glass-border);
+}
+.stripe-result-body > .actions {
+  margin-top: var(--space-md);
+}
+.stripe-result-loading {
+  padding: var(--space-xl);
+}
+
+@media (max-width: 680px) {
+  .stripe-account-facts,
+  .stripe-result-body > .sage-account-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-md);
+  }
+  .stripe-result {
+    flex-direction: column;
+    gap: var(--space-md);
+    padding: var(--space-lg);
+  }
+  .stripe-result-loading {
+    padding: var(--space-lg);
+  }
+  .stripe-result-body > .actions > * {
+    flex: 1 1 auto;
+  }
+}

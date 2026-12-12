@@ -90,10 +90,14 @@ export function createWorkspacePermissions(permissions, access) {
     if (!section) return true
     if (['team', 'roles', 'billing'].includes(section)) return owner
     if (section === 'integrations') {
-      // SAGE is an owner connection; email accounts are personal to each member with Mail View.
+      // SAGE and Stripe are workspace connections (owners). Email accounts are personal.
       if (parts.length === 0) return owner || can('mail.view')
-      if (parts.length === 1 && parts[0] === 'sage') return owner
+      if (parts.length === 1 && (parts[0] === 'sage' || parts[0] === 'stripe')) return owner
+      if (parts[0] === 'stripe' && parts.length === 2 && parts[1] === 'callback') return owner
       return parts[0] === 'email' && (parts.length === 1 || (parts.length === 2 && parts[1] === 'complete')) && can('mail.view')
+    }
+    if (section === 'invoice-payments') {
+      return parts.length === 1 && (parts[0] === 'success' || parts[0] === 'cancel') && can('invoices.view')
     }
     if (section === 'products' && parts[0] === 'sage') return parts.length === 1 && can('products.view') && can('sage.view')
     if (section === 'decoration-matrices') return owner && can('master_data.view')

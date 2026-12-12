@@ -46,7 +46,8 @@ export function WorkspaceLayout() {
   const links = [
     { to: '/app', label: 'Overview', Icon: LayoutDashboard, end: true },
     { to: '/app/leads', label: 'Leads', Icon: UserRoundSearch },
-    { to: '/app/projects', label: 'Projects', Icon: FolderKanban },
+    // Stripe Checkout returns to /app/invoice-payments for a project invoice.
+    { to: '/app/projects', label: 'Projects', Icon: FolderKanban, alsoActive: ['/app/invoice-payments'] },
     { to: '/app/clients', label: 'Clients', Icon: Building2 },
     { to: '/app/suppliers', label: 'Suppliers', Icon: Truck },
     { to: '/app/products', label: 'Products', Icon: Boxes },
@@ -55,13 +56,13 @@ export function WorkspaceLayout() {
     { to: '/app/team', label: 'Team', description: 'Invite and manage teammates', Icon: Users },
     { to: '/app/roles', label: 'Roles & permissions', description: 'Control who can see and do what', Icon: Shield },
     { to: '/app/billing', label: 'Billing', description: 'Plan, invoices and payment details', Icon: CreditCard },
-    { to: '/app/integrations', label: 'Integrations', description: workspace.owner ? 'Connect SAGE, Outlook and other services' : 'Connect Outlook or SMTP email', Icon: Plug },
+    { to: '/app/integrations', label: 'Integrations', description: workspace.owner ? 'Connect SAGE, Stripe, Outlook and other services' : 'Connect Outlook or SMTP email', Icon: Plug },
   ].filter((link) => workspace.canVisit(link.to))
   const activeLinks = links.map((link) => ({
     ...link,
     active: link.end
       ? location.pathname === link.to
-      : location.pathname === link.to || location.pathname.startsWith(link.to + '/'),
+      : [link.to, ...(link.alsoActive || [])].some((to) => location.pathname === to || location.pathname.startsWith(to + '/')),
   }))
   const groups = [
     { label: 'Overview', paths: ['/app'] },

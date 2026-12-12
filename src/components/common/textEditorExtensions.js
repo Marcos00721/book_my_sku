@@ -32,11 +32,24 @@ const EditorImage = Image.extend({
   },
 })
 
-export function editorExtensions({ placeholder }) {
+export function editorExtensions({ placeholder, profile }) {
+  const link = { openOnClick: false, defaultProtocol: 'https', isAllowedUri: isSafeLinkUrl }
+  if (profile === 'description') {
+    return [
+      StarterKit.configure({
+        heading: false,
+        code: false,
+        codeBlock: false,
+        horizontalRule: false,
+        link,
+      }),
+      Placeholder.configure({ placeholder }),
+    ]
+  }
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
-      link: { openOnClick: false, defaultProtocol: 'https', isAllowedUri: isSafeLinkUrl },
+      link,
     }),
     Placeholder.configure({ placeholder }),
     TextStyle,

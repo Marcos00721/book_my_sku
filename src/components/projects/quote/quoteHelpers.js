@@ -5,14 +5,15 @@ export function optionLabel(option) {
   return [option.name, option.method?.label, option.decorator?.name].filter(Boolean).join(' · ')
 }
 
-// Name of a decoration charge: run (colors/stitches), extra or setup.
+// Plain name of a customization charge: printing (colors), embroidery (stitches), extra or setup.
 export function chargeName(component) {
   if (component.type === 'run') {
-    const unit = component.parameterUnit === 'stitch' ? 'stitches' : component.parameter === 1 ? 'color' : 'colors'
-    return `Decoration run · ${Number(component.parameter).toLocaleString()} ${unit}`
+    const count = Number(component.parameter).toLocaleString()
+    if (component.parameterUnit === 'stitch') return `Embroidery · ${count} stitches`
+    return `Printing · ${count} ${component.parameter === 1 ? 'color' : 'colors'}`
   }
   if (component.type === 'extra') return 'Extra charge'
-  if (component.type === 'setup') return 'Setup'
+  if (component.type === 'setup') return 'Setup fee'
   return 'Not priced'
 }
 

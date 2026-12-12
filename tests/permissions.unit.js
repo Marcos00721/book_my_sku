@@ -28,6 +28,14 @@ test('email integration is personal: Mail View opens Integrations → Email but 
   assert.equal(mailer.canVisit('/app/integrations/email/other'), false)
   assert.equal(mailer.canVisit('/app/integrations/sage/complete'), false)
   assert.equal(policy([], { owner: true }).canVisit('/app/integrations'), true)
+  assert.equal(policy([], { owner: true }).canVisit('/app/integrations/stripe'), true)
+  assert.equal(policy([], { owner: true }).canVisit('/app/integrations/stripe/callback'), true)
+  assert.equal(mailer.canVisit('/app/integrations/stripe'), false)
+  assert.equal(mailer.canVisit('/app/integrations/stripe/callback'), false)
+  assert.equal(policy(['invoices.view']).canVisit('/app/invoice-payments/success'), true)
+  assert.equal(policy(['invoices.view']).canVisit('/app/invoice-payments/cancel'), true)
+  assert.equal(policy(['invoices.view']).canVisit('/app/invoice-payments/other'), false)
+  assert.equal(mailer.canVisit('/app/invoice-payments/success'), false)
 })
 
 test('deployed SAGE catalog grants authorize only their exact action and supported scope', () => {

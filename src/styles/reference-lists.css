@@ -214,65 +214,110 @@
 .reference-list-panel > .table-bottom {
   flex-wrap: wrap;
 }
+/* Create / edit entry modal: the same shell as the supplier and product forms
+   (divided header, scrolling body, sticky footer). */
 .app-dialog.reference-entry-dialog {
   --dialog-width: 560px;
   padding: 0;
+  overflow: hidden;
 }
-.reference-entry-dialog > .app-dialog-header {
+.app-dialog.reference-entry-dialog > .app-dialog-header {
   margin: 0;
-  padding: var(--space-lg);
-  padding-bottom: var(--space-ml);
-  align-items: flex-start;
-}
-.reference-entry-dialog .app-dialog-description {
-  line-height: var(--line-height-relaxed);
+  padding: var(--space-ml) var(--space-lg) var(--space-md);
+  border-bottom: var(--border-width) solid rgb(var(--color-border-subtle));
 }
 .reference-entry-dialog > .app-dialog-body {
-  padding: var(--space-micro) var(--space-lg) var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: auto;
 }
-.reference-entry-form .crm-input:focus,
-.reference-entry-form .crm-input:focus-visible {
-  outline: none;
-  border-color: rgb(var(--color-primary));
-  box-shadow: 0 0 0 3px rgb(var(--color-primary) / 0.18);
+.reference-entry-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
-.reference-entry-form .crm-input[aria-invalid='true']:focus,
-.reference-entry-form .crm-input[aria-invalid='true']:focus-visible {
-  outline: none;
-  border-color: rgb(var(--color-danger));
-  box-shadow: 0 0 0 3px rgb(var(--color-danger) / 0.18);
+.reference-entry-body {
+  display: grid;
+  gap: var(--space-ml);
+  min-width: 0;
+  padding: var(--space-ml) var(--space-lg) var(--dialog-content-footer-gap);
 }
-.reference-entry-form .dialog-footer {
-  gap: var(--space-sm);
-  margin-top: var(--space-lg);
-  padding-top: var(--space-ml);
-}
-.reference-entry-form .dialog-footer > button {
-  margin-bottom: 0;
+.reference-entry-body > .notice {
+  margin: 0;
 }
 .reference-entry-fields {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-ml);
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
+/* Invalid fields use the app's focus ring shape in red, not the theme's outline,
+   so the full border stays visible inside the scrolling body. */
+.reference-entry-form .crm-input[aria-invalid='true']:is(:focus, :focus-visible) {
+  outline: none;
+  border-color: rgb(var(--color-danger));
+  box-shadow: 0 0 0 var(--focus-offset) rgb(var(--color-surface)),
+    0 0 0 calc(var(--focus-width) + var(--focus-offset)) rgb(var(--color-danger));
+}
+/* SaveFooter's "outcome is uncertain" notice sits between the body and the footer. */
+.reference-entry-form > .notice {
+  margin: 0 var(--space-lg) var(--space-md);
+}
+.reference-entry-form .dialog-footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: var(--space-md) var(--space-lg) var(--space-ml);
+  background: rgb(var(--color-surface));
+  border-top: var(--border-width) solid rgb(var(--color-border-subtle));
+}
 .reference-template-note {
   display: flex;
-  align-items: start;
+  align-items: flex-start;
   gap: var(--space-xs);
   margin: 0;
-  padding: var(--space-sm);
-  border-radius: var(--radius-md);
+  padding: var(--space-sm) var(--space-md);
+  border: var(--border-width) solid rgb(var(--color-border-subtle));
+  border-radius: var(--radius-control);
   background: rgb(var(--color-surface-muted));
   color: rgb(var(--color-text-muted));
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-relaxed);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
 }
 .reference-template-note svg {
   flex-shrink: 0;
-  margin-top: var(--space-hairline);
+  margin-top: 0.15em;
+}
+.reference-duplicate-notice {
+  align-items: flex-start;
+}
+.reference-duplicate-notice > svg {
+  margin-top: 0;
+  color: rgb(var(--color-warning));
+}
+.reference-duplicate-notice-body {
+  display: grid;
+  gap: var(--space-tiny);
+  min-width: 0;
+}
+.reference-duplicate-notice-body p {
+  margin: 0;
+  line-height: var(--line-height-normal);
+}
+.reference-duplicate-notice-body .reference-duplicate-notice-title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.reference-duplicate-notice-body > button {
+  justify-self: start;
+  margin-top: var(--space-xs);
 }
 @media (max-width: 760px) {
   .reference-list-search {
@@ -351,29 +396,13 @@
     box-shadow: none;
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 560px) {
+  .app-dialog.reference-entry-dialog > .app-dialog-header,
+  .reference-entry-body,
   .reference-entry-form .dialog-footer {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-sm);
+    padding-inline: var(--space-md);
   }
-  .reference-entry-form .dialog-footer > button {
-    margin: 0;
-  }
-  .reference-entry-form .dialog-footer > .form-clear-button {
-    justify-self: start;
-  }
-  .reference-entry-form .dialog-footer > button:nth-last-child(2) {
-    justify-self: end;
-  }
-  .reference-entry-form .dialog-footer > button[type='submit'] {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-  .reference-entry-dialog > .app-dialog-header {
-    padding: var(--space-ml);
-  }
-  .reference-entry-dialog > .app-dialog-body {
-    padding: var(--space-micro) var(--space-ml) var(--space-ml);
+  .reference-entry-form > .notice {
+    margin-inline: var(--space-md);
   }
 }

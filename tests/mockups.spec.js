@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openProjectStep } from './helpers/projectSteps'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
@@ -275,9 +276,7 @@ async function setupProject(page) {
     if (media) return media
     return reply({ items: [], next: null })
   })
-  await page.goto(`/app/projects/${reference}`)
-  await page.getByRole('tab', { name: 'Quote', exact: true }).click()
-  await page.getByRole('list', { name: 'Quote steps' }).getByRole('button', { name: /Decoration/ }).click()
+  await openProjectStep(page, reference, 'Customize')
 }
 
 test('each saved decoration gets a mockup that starts at its location', async ({ page }, testInfo) => {

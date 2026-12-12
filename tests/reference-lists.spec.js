@@ -141,6 +141,36 @@ test('interrupted saves lock the draft and retry the same operation', async ({ p
   expect(writes[1]).toEqual(writes[0])
 })
 
+test('a duplicate name offers the existing entry only after a successful search', async ({ page }) => {
+  const existing = { ...entry, id: '507f1f77bcf86cd799439033', label: 'Healthcare', sortOrder: 20 }
+  const { writes } = await setup(page, { respond: async ({ route, request, url, reply }) => {
+    if (request.method() === 'POST') {
+      await route.fulfill({ status: 409, json: { error: {
+        code: 'MASTER_DATA_DUPLICATE',
+        message: 'Correct the highlighted fields',
+        fields: [{ field: 'label', code: 'DUPLICATE_LABEL', message: 'This name is already active in this category.' }],
+      } } })
+      return true
+    }
+    if (request.method() === 'GET' && url.searchParams.get('search') === 'healthcare') {
+      await reply({ items: [existing], next: null })
+      return true
+    }
+    return false
+  } })
+  await page.goto('/app/master-data')
+  await page.getByRole('button', { name: 'Create industry', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create industry', exact: true })
+  await dialog.getByLabel('Name', { exact: true }).fill('Healthcare')
+  await dialog.getByRole('button', { name: 'Create industry', exact: true }).click()
+  const openExisting = dialog.getByRole('button', { name: 'Open existing', exact: true })
+  await expect(openExisting).toBeVisible()
+  await openExisting.click()
+  const editor = page.getByRole('dialog', { name: 'Edit industry', exact: true })
+  await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('Healthcare')
+  expect(writes).toHaveLength(1)
+})
+
 test('server field errors preserve the draft and allow correction', async ({ page }) => {
   const { writes } = await setup(page, { respond: async ({ route, request, writes }) => {
     if (request.method() !== 'GET' && writes.length === 1) {
@@ -454,7 +484,9 @@ test('keyboard ordering loads every page and filtered lists keep their handles d
   expect(reads.some(url => url.searchParams.get('limit') === '50' && url.searchParams.get('after') === '50')).toBe(true)
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByRole('button', { name: 'Reorder Reference 26', exact: true }).press('ArrowUp')
-  await expect(page.getByText('Page 1 · 25 entries shown', { exact: true })).toBeVisible()
+  await expect(page.getByText('25 entries shown', { exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Pagination' })).toContainText('1')
+  await expect(page.getByRole('button', { name: 'Previous', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(page.getByRole('table').locator('tbody .reference-entry-name strong').first()).toHaveText('Reference 26')

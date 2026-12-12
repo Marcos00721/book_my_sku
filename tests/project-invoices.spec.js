@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { mockSignedIn } from './helpers/auth'
+import { openProjectStep } from './helpers/projectSteps'
 
 // Invoice tab: bill a confirmed Sales Order, check the draft, issue it and download the PDF.
 const orgId = '507f1f77bcf86cd799439011'
@@ -15,6 +16,8 @@ const base = `/api/v1/organizations/${orgId}`
 const projectUrl = `${base}/projects/${reference}`
 const grants = ['projects.view', 'projects.edit', 'clients.view', 'contacts.view', 'products.view', 'master_data.view',
   'invoices.view', 'invoices.add', 'invoices.edit', 'invoices.delete']
+// One product line and saved pricing, so steps 2–5 are done.
+const line = { _id: '507f1f77bcf86cd799439071', revision: 2, productId: '507f1f77bcf86cd799439051', state: 'active', blockers: [], selections: [{ id: '507f1f77bcf86cd799439081', demandEach: 60 }] }
 const project = { _id: '507f1f77bcf86cd799439021', reference, name: 'Conference merchandise', clientId, revision: 3, createdAt: '2026-11-28T10:00:00.000Z' }
 
 // The confirmed order: two shirt sizes, a separately charged print setup,
@@ -98,6 +101,10 @@ async function mockInvoiceApi(page) {
     ], next: null })
     if (path === projectUrl) return reply(project)
     if (path === `${projectUrl}/activity`) return reply({ items: [], next: null })
+    if (path === `${projectUrl}/lines`) return reply({ setRevision: 4, items: [line], next: null })
+    if (path === `${projectUrl}/goods-pricing-revisions/current`) return reply({ pricingRevision: 1, latestRevisionId: 'g1', draftComparison: 'same', revision: { _id: 'g1', items: [] } })
+    if (path === `${projectUrl}/decoration-pricing-revisions/current`) return reply({ decorationRevision: 1, latestRevisionId: 'd1', draftComparison: 'same', revision: { _id: 'd1', components: [], evidence: [] } })
+    if (path === `${projectUrl}/quote-draft-revisions/current`) return reply({ draftRevision: 1, latestRevisionId: 'q1', revision: { _id: 'q1', treatments: [], goodsEvidence: { _id: 'g1' }, decorationEvidence: { _id: 'd1' } } })
     if (path === `${projectUrl}/quote`) return reply({ selectionContext: { issuer: null }, quote: { quoteNumber: 'QTE-ABCD1234', quoteRevision: 2, status: 'active', preparation: {} }, issued: { issuedRevisionId: 'x', document: {} } })
     if (path === `${projectUrl}/sales-orders`) return reply({ items: [{ _id: orderId, orderNumber: 'SO-ZX81QW55', status: 'confirmed', issuedRevisionId: 'x', createdAt: '2026-12-04T12:00:00.000Z' }], next: null })
     if (path === `${projectUrl}/sales-orders/${orderId}`) return reply(order)
@@ -163,26 +170,28 @@ function trackConsoleErrors(page) {
   return errors
 }
 
-test('overview shows the project journey and leads to the next step', async ({ page }) => {
+test('once the order is confirmed the steps open on the invoice', async ({ page }) => {
   await mockInvoiceApi(page)
   await page.goto(`/app/projects/${reference}`)
-  const progress = page.getByRole('region', { name: 'Project progress' })
+  const steps = page.getByRole('navigation', { name: 'Project progress' })
   // The first page load on a fresh dev server can take a while.
-  await expect(progress.getByText('QTE-ABCD1234 sent')).toBeVisible({ timeout: 20000 })
-  await expect(progress.getByText('Order SO-ZX81QW55 confirmed')).toBeVisible()
-  await progress.getByRole('button', { name: 'Create invoice' }).click()
-  await expect(page.getByRole('heading', { name: 'Invoices', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'It’s time to create your invoice.' })).toBeVisible({ timeout: 20000 })
+  await expect(steps.getByRole('button', { name: 'Step 6: Quote (done)' })).toBeVisible()
+  await expect(steps.getByRole('button', { name: 'Step 7: Approval (done)' })).toBeVisible()
+  await expect(steps.getByRole('button', { name: /^Step 8: Invoice \(/ })).toHaveAttribute('aria-current', 'step')
+  await expect(page.getByRole('heading', { name: 'No invoices yet' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create invoice' }).click()
+  await expect(page.getByRole('dialog', { name: 'Create invoice' })).toBeVisible()
 })
 
 test('billing a confirmed order: choose items, check the invoice, issue it and download the PDF', async ({ page }) => {
   const errors = trackConsoleErrors(page)
   const { requests } = await mockInvoiceApi(page)
-  await page.goto(`/app/projects/${reference}`)
-  await page.getByRole('tab', { name: 'Invoice', exact: true }).click()
+  await openProjectStep(page, reference, 'Invoice')
   await expect(page.getByRole('heading', { name: 'No invoices yet' })).toBeVisible()
-  await page.getByRole('button', { name: 'New invoice' }).first().click()
+  await page.getByRole('button', { name: 'Create invoice' }).first().click()
 
-  const dialog = page.getByRole('dialog', { name: 'New invoice' })
+  const dialog = page.getByRole('dialog', { name: 'Create invoice' })
   // Everything left on the order is selected by default.
   await expect(dialog.getByRole('checkbox', { name: 'Bill all products' })).toBeChecked()
   await expect(dialog.getByRole('spinbutton', { name: /Quantity to bill/ }).first()).toHaveValue('60')
@@ -232,8 +241,8 @@ test('billing a confirmed order: choose items, check the invoice, issue it and d
   expect(prepare.body).toEqual({ invoiceId, expectedDocumentHash: 'e'.repeat(64) })
 
   // A second invoice starts from what is left: 10 medium shirts, and no charges billed twice.
-  await page.getByRole('button', { name: 'New invoice' }).click()
-  const next = page.getByRole('dialog', { name: 'New invoice' })
+  await page.getByRole('button', { name: 'Create invoice' }).click()
+  const next = page.getByRole('dialog', { name: 'Create invoice' })
   await expect(next.getByRole('spinbutton', { name: /Quantity to bill/ })).toHaveValue('10')
   await expect(next.getByText('Fully billed')).toBeVisible()
   await expect(next.getByText(`Already billed on INV-${reference}-A`)).toHaveCount(3)
@@ -242,10 +251,9 @@ test('billing a confirmed order: choose items, check the invoice, issue it and d
 
 test('a saved draft can be continued later and edits update the same draft', async ({ page }) => {
   const { requests } = await mockInvoiceApi(page)
-  await page.goto(`/app/projects/${reference}`)
-  await page.getByRole('tab', { name: 'Invoice', exact: true }).click()
-  await page.getByRole('button', { name: 'New invoice' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'New invoice' })
+  await openProjectStep(page, reference, 'Invoice')
+  await page.getByRole('button', { name: 'Create invoice' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create invoice' })
   await dialog.getByRole('button', { name: 'On receipt' }).click()
   await dialog.getByRole('textbox', { name: 'Amount (USD)' }).fill('0')
   await dialog.getByRole('textbox', { name: 'Note' }).fill('Tax exempt')

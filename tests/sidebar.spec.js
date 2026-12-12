@@ -38,6 +38,7 @@ for (const mode of ['light', 'dark']) {
     await page.reload()
     await expect(sidebar).toHaveClass(/is-collapsed/)
     await expect(sidebar.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+    await expect(sidebar.getByRole('searchbox', { name: 'Find a page' })).toHaveCount(0)
     await nav.getByRole('link', { name: 'Clients', exact: true }).click()
     await expect(page).toHaveURL(/\/app\/clients$/)
     await expect(nav.getByRole('link', { name: 'Clients', exact: true })).toHaveAttribute('aria-current', 'page')

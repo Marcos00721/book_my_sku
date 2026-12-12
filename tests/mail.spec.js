@@ -323,7 +323,7 @@ test('compose works like a mail app: chips, Cc, minimise, and Send opens the exa
 test('the Email tab and email integration are hidden without Mail access', async ({ page }) => {
   await mockMail(page, { grants: projectGrants })
   await page.goto(`/app/projects/${project.reference}`)
-  await expect(page.getByRole('tab', { name: 'Quote', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Steps', exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Email', exact: true })).toHaveCount(0)
   await page.goto('/app/integrations/email')
   await expect(page.getByRole('heading', { name: 'Access is limited', exact: true })).toBeVisible()

@@ -1,5 +1,28 @@
 import { queryPath, readData } from './workspace'
 
+export function normalizedReferenceLabel(value) {
+  return String(value || '').trim().normalize('NFC').toLowerCase()
+}
+
+// The duplicate error does not identify the other row. Find it with an
+// authorized active search, then compare the full normalized label.
+export async function findActiveReference(base, label, { excludeId, signal } = {}) {
+  const target = normalizedReferenceLabel(label)
+  if (!target) return null
+  const search = target.length > 80 ? target.slice(0, 80) : target
+  const seen = new Set()
+  let after
+  do {
+    const page = await readData(queryPath(base, { status: 'active', limit: 50, search, after }), { signal })
+    const match = page.items?.find((item) => item.id !== excludeId && normalizedReferenceLabel(item.label) === target)
+    if (match) return match
+    after = page.next
+    if (!after || seen.has(after)) return null
+    seen.add(after)
+  } while (after)
+  return null
+}
+
 export async function loadReferenceEntries(base, { signal } = {}) {
   const items = []
   const seen = new Set()

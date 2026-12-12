@@ -1,63 +1,181 @@
-/* Decoration matrices: list, detail view and editor. */
+/* Decoration matrices: list, detail view, history and editor. */
 
-.matrix-list-filter { max-width: 14rem; margin-bottom: var(--space-md); }
+/* Hairlines inside cards. The app's glass border is white in light mode, which vanishes on light surfaces. */
+:root { --matrix-line: rgb(var(--color-border-subtle) / .75); }
+.dark { --matrix-line: var(--glass-border); }
 
-/* ---------- Detail ---------- */
-.matrix-callout { display: flex; gap: var(--space-sm); align-items: flex-start; margin-bottom: var(--space-md); padding: var(--space-md);
-  border: 1px solid rgb(var(--color-warning) / .35); border-radius: var(--radius-md); background: rgb(var(--color-warning-muted) / .55); font-size: .875rem; }
-.matrix-callout > svg { flex-shrink: 0; margin-top: .1rem; color: rgb(var(--color-warning)); }
-.matrix-callout ul { margin: var(--space-xs) 0 0; padding-left: 1.1rem; }
+/* ---------- Shared bits ---------- */
+.matrix-segmented { display: inline-flex; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; border: 1px solid var(--matrix-line); border-radius: var(--radius-pill); background: var(--glass-bg-muted); }
+.matrix-segmented button { padding: .375rem .875rem; border: 0; border-radius: var(--radius-pill); background: none; color: rgb(var(--color-text-muted)); font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); cursor: pointer;
+  transition: background-color var(--duration-fast), color var(--duration-fast); }
+.matrix-segmented button:hover { background: var(--surface-hover); color: rgb(var(--color-text-base)); }
+.matrix-segmented button[aria-pressed='true'] { background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
 
-.matrix-facts { display: flex; flex-wrap: wrap; gap: var(--space-md) var(--space-xl); margin: 0 0 var(--space-lg); }
-.matrix-facts dt, .matrix-flat-price dt { font-size: .75rem; color: rgb(var(--color-text-muted)); }
-.matrix-facts dd, .matrix-flat-price dd { margin: 0; font-weight: 500; }
+/* Rounded square that holds an icon: used by the summary, charges and list rows. */
+.matrix-summary-icon, .matrix-charge-icon, .matrix-list-icon, .matrix-version-number, .matrix-callout-icon {
+  display: grid; flex-shrink: 0; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--radius-control);
+  background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); }
 
-.matrix-charges { display: grid; gap: var(--space-md); }
-.matrix-charge { display: grid; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-lg); background: rgb(var(--color-surface)); }
-.matrix-charge-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-sm) var(--space-lg); }
-.matrix-charge-head h3 { margin: 0; font-size: 1rem; }
-.matrix-charge-head p { margin: var(--space-tiny) 0 0; font-size: .8125rem; }
-.matrix-flat-price { display: flex; gap: var(--space-xl); margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+/* ---------- List ---------- */
+.matrix-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-md); }
+.matrix-list-name { display: inline-flex; align-items: center; gap: var(--space-sm); font-weight: var(--font-weight-semibold); }
+.matrix-list-icon { width: 2rem; height: 2rem; border-radius: var(--radius-md); }
+.matrix-list td { vertical-align: middle; }
+.matrix-list-charges { max-width: 24rem; overflow: hidden; color: rgb(var(--color-text-muted)); text-overflow: ellipsis; white-space: nowrap; }
 
-.matrix-grid { border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
-.matrix-grid th, .matrix-grid td { padding: var(--space-xs) var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); text-align: right; white-space: nowrap; }
-.matrix-grid thead th, .matrix-grid tbody th { background: rgb(var(--color-surface-muted) / .6); font-weight: 500; font-size: .8125rem; }
-.matrix-grid tbody th, .matrix-grid thead th:first-child { text-align: left; }
-.matrix-grid td strong { display: block; }
-.matrix-grid td small { display: block; font-size: .75rem; color: rgb(var(--color-text-muted)); }
-.matrix-grid td.is-empty { color: rgb(var(--color-text-muted)); font-size: .8125rem; }
-.matrix-grid-note { margin: var(--space-xs) 0 0; font-size: .75rem; }
+/* ---------- Detail header ---------- */
+.matrix-status-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 
-.matrix-section-title { margin: 0; font-size: 1rem; }
-.matrix-log { display: grid; gap: var(--space-sm); margin: 0 0 var(--space-md); padding: 0; list-style: none; }
-.matrix-log li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) var(--space-md);
-  border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
-.matrix-log li > div { display: grid; gap: var(--space-tiny); min-width: 0; flex: 1; }
-.matrix-log li .muted { font-size: .8125rem; }
-.matrix-log details { margin-top: var(--space-xs); }
-.matrix-log summary { cursor: pointer; font-size: .875rem; }
-.matrix-log details .matrix-charges { margin-top: var(--space-sm); }
+/* ---------- Prices tab ---------- */
+.matrix-prices { display: grid; gap: var(--space-ml); min-width: 0; }
+
+.matrix-callout { display: flex; flex-wrap: wrap; gap: var(--space-md); align-items: flex-start; padding: var(--space-md) var(--space-lg);
+  border: 1px solid rgb(var(--color-warning) / .35); border-radius: var(--radius-card); background: rgb(var(--color-warning-muted) / .6); font-size: var(--font-size-sm); }
+.matrix-callout > div { flex: 1 1 18rem; min-width: 0; }
+.matrix-callout-icon { border-radius: var(--radius-pill); background: rgb(var(--color-warning) / .15); color: rgb(var(--color-warning)); }
+.matrix-callout strong { display: block; margin-top: .4rem; color: rgb(var(--color-text-base)); }
+.matrix-callout ul { display: grid; gap: 2px; margin: var(--space-xs) 0 0; padding-left: 1.1rem; color: rgb(var(--color-text-muted)); list-style: disc; }
+
+.matrix-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: var(--space-md) var(--space-lg); }
+.matrix-summary-item { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; padding: var(--space-xs) var(--space-md); }
+.matrix-summary-item:first-child { padding-left: 0; }
+.matrix-summary-item + .matrix-summary-item { border-left: 1px solid var(--matrix-line); }
+.matrix-summary-item > div { min-width: 0; }
+.matrix-summary dt { font-size: var(--font-size-xs); color: rgb(var(--color-text-subtle)); }
+.matrix-summary dd { margin: 0; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+
+.matrix-charges { display: grid; gap: var(--space-ml); min-width: 0; }
+/* Grid gaps handle spacing; drop the app-wide margin between stacked panels. */
+:is(.matrix-prices, .matrix-charges, .matrix-snapshot) > .panel + .panel, .matrix-form .panel.matrix-charge + .panel.matrix-charge { margin-top: 0; }
+.matrix-charge { display: grid; gap: var(--space-ml); min-width: 0; }
+.matrix-charge-head { display: flex; align-items: flex-start; gap: var(--space-sm); min-width: 0; }
+.matrix-charge-title { display: grid; flex: 1; gap: var(--space-tiny); min-width: 0; }
+.matrix-charge-title h3 { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); line-height: 2.25rem; }
+.matrix-charge-title:has(.matrix-chips) h3 { line-height: var(--line-height-snug); }
+.matrix-charge-empty { margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); }
+
+.matrix-chips { display: flex; flex-wrap: wrap; gap: var(--space-tiny); margin: 0; padding: 0; list-style: none; }
+.matrix-chips li { padding: 1px var(--space-xs); border: 1px solid var(--matrix-line); border-radius: var(--radius-pill); background: var(--glass-bg-muted);
+  color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); line-height: var(--line-height-normal); }
+.matrix-chips li.is-warning, .matrix-chip-warning { border: 1px solid rgb(var(--color-warning) / .35); border-radius: var(--radius-pill); background: rgb(var(--color-warning-muted)); color: rgb(var(--color-warning)); }
+.matrix-chip-warning { padding: 1px var(--space-xs); font-size: var(--font-size-xs); }
+
+/* Price grid: full width like the charges table below, each box centred like a price tag. */
+.matrix-grid-block { display: grid; gap: var(--space-xs); min-width: 0; }
+.matrix-grid-scroll, .matrix-flat-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--matrix-line); border-radius: var(--radius-control); background: var(--glass-bg-muted); }
+.matrix-grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.matrix-grid th, .matrix-grid td { padding: var(--space-sm) var(--space-ml); border-bottom: 1px solid var(--matrix-line); border-left: 1px solid var(--matrix-line); white-space: nowrap; }
+.matrix-grid tr > :first-child { border-left: 0; }
+.matrix-grid thead tr + tr > th:first-child { border-left: 1px solid var(--matrix-line); }
+.matrix-grid tbody tr:last-child > * { border-bottom: 0; }
+.matrix-grid thead th, .matrix-grid tbody th { background: rgb(var(--color-surface-muted)); }
+.matrix-grid thead th { color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-align: center; }
+.matrix-grid thead th.matrix-grid-axis { padding-block: var(--space-xs); color: rgb(var(--color-primary-ink)); letter-spacing: var(--tracking-wide); text-align: center; text-transform: uppercase; }
+.matrix-grid thead th.matrix-grid-corner { text-align: left; vertical-align: bottom; }
+/* The quantity column stays put when a wide grid scrolls sideways. */
+.matrix-grid-corner, .matrix-grid tbody th { position: sticky; left: 0; z-index: 1; }
+.matrix-grid tbody th { width: 1%; min-width: 7rem; font-weight: var(--font-weight-semibold); text-align: left; }
+.matrix-grid td { min-width: 7.5rem; text-align: center; transition: background-color var(--duration-fast); }
+.matrix-grid tbody tr:hover > td { background-color: rgb(var(--color-primary) / .07); }
+.matrix-grid td.is-blank { color: rgb(var(--color-text-subtle)); font-size: var(--font-size-xs); }
+.matrix-grid td.is-unavailable { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgb(var(--color-text-base) / .045) 6px 12px);
+  color: rgb(var(--color-text-subtle)); font-size: var(--font-size-xs); }
+.matrix-price { display: block; color: rgb(var(--color-text-base)); font-weight: var(--font-weight-semibold); }
+.matrix-cost { display: block; margin-top: 1px; color: rgb(var(--color-text-subtle)); font-size: var(--font-size-xs); }
+.matrix-grid-note { margin: 0; color: rgb(var(--color-text-subtle)); font-size: var(--font-size-xs); }
+
+/* Setup and extra charges share one simple table. */
+.matrix-flat { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
+.matrix-flat th, .matrix-flat td { padding: var(--space-sm) var(--space-ml); border-bottom: 1px solid var(--matrix-line); text-align: left; vertical-align: middle; }
+.matrix-flat thead th { background: rgb(var(--color-surface-muted)); color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); white-space: nowrap; }
+.matrix-flat tbody tr:last-child > * { border-bottom: 0; }
+.matrix-flat tbody th { font-weight: var(--font-weight-normal); }
+.matrix-flat-name { display: block; font-weight: var(--font-weight-semibold); }
+.matrix-flat-type { display: block; color: rgb(var(--color-text-subtle)); font-size: var(--font-size-xs); }
+.matrix-flat .is-number { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.matrix-flat td.matrix-cost { display: table-cell; font-size: var(--font-size-sm); }
+
+/* ---------- Published versions and history ---------- */
+.matrix-evidence { display: grid; gap: var(--space-ml); min-width: 0; }
+.matrix-evidence-head h2 { margin: 0; font-size: var(--font-size-lg); }
+.matrix-evidence-head p { margin: var(--space-micro) 0 0; font-size: var(--font-size-sm); }
+
+.matrix-versions { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
+.matrix-versions > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); padding: var(--space-md) var(--space-ml);
+  border: 1px solid var(--matrix-line); border-radius: var(--radius-control); background: var(--glass-bg-muted); }
+.matrix-versions > li.is-current { border-color: rgb(var(--color-success) / .45); }
+.matrix-versions > li.is-current .matrix-version-number { background: rgb(var(--color-success-muted)); color: rgb(var(--color-success)); }
+.matrix-version-number { width: 2.5rem; height: 2.5rem; font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); }
+.matrix-version-text { flex: 1; min-width: 10rem; }
+.matrix-version-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: 0; font-weight: var(--font-weight-semibold); }
+.matrix-version-text .muted { margin: 2px 0 0; font-size: var(--font-size-sm); }
+
+.matrix-timeline { display: grid; gap: var(--space-md); margin: 0; padding: 0; list-style: none; }
+.matrix-event { position: relative; display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); gap: var(--space-md); }
+.matrix-event:not(:last-child)::before { content: ''; position: absolute; top: 2.75rem; bottom: calc(-1 * var(--space-md) + .5rem); left: calc(1.125rem - 1px); width: 2px;
+  border-radius: 1px; background: var(--matrix-line); }
+.matrix-event-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border: 1px solid var(--matrix-line); border-radius: var(--radius-pill);
+  background: var(--glass-bg-muted); color: rgb(var(--color-text-muted)); }
+.tone-success .matrix-event-icon { border-color: rgb(var(--color-success) / .35); background: rgb(var(--color-success-muted)); color: rgb(var(--color-success)); }
+.tone-info .matrix-event-icon { border-color: rgb(var(--color-info) / .35); background: rgb(var(--color-info-muted)); color: rgb(var(--color-info)); }
+.tone-primary .matrix-event-icon { border-color: rgb(var(--color-primary) / .4); background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); }
+.matrix-event-card { display: grid; gap: var(--space-xs); min-width: 0; padding: var(--space-md) var(--space-ml); border: 1px solid var(--matrix-line); border-radius: var(--radius-control); background: var(--glass-bg-muted); }
+.matrix-event-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-micro) var(--space-md); }
+.matrix-event-head h3 { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
+.matrix-event-head time { color: rgb(var(--color-text-subtle)); font-size: var(--font-size-xs); }
+.matrix-event-actor { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); }
+.matrix-avatar { display: grid; flex-shrink: 0; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-pill);
+  background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); font-size: .625rem; font-weight: var(--font-weight-bold); }
+.matrix-event-summary { margin: 0; font-size: var(--font-size-sm); }
+.matrix-event-changes { display: grid; gap: 2px; margin: 0; padding-left: 1.1rem; font-size: var(--font-size-sm); list-style: disc; }
+.matrix-event-changes li::marker { color: rgb(var(--color-primary-ink)); }
+.matrix-event-details { min-width: 0; }
+.matrix-event-details > summary { display: inline-flex; align-items: center; gap: var(--space-micro); width: fit-content; margin-left: calc(-1 * var(--space-xs)); padding: var(--space-micro) var(--space-xs);
+  border-radius: var(--radius-pill); color: rgb(var(--color-primary-ink)); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); list-style: none; cursor: pointer; }
+.matrix-event-details > summary::-webkit-details-marker { display: none; }
+.matrix-event-details > summary:hover { background: rgb(var(--color-primary) / .1); }
+.matrix-event-details > summary svg { transition: transform var(--duration-fast) var(--ease-standard); }
+.matrix-event-details[open] > summary { margin-bottom: var(--space-sm); }
+.matrix-event-details[open] > summary svg { transform: rotate(90deg); }
+
+/* A saved copy of the prices, inside history or the version dialog. */
+.matrix-snapshot { display: grid; gap: var(--space-md); min-width: 0; }
+.matrix-snapshot .matrix-charges { gap: var(--space-md); }
+.matrix-snapshot .matrix-charge, .matrix-snapshot .matrix-summary { padding: var(--space-md); }
+.matrix-snapshot .matrix-charge { gap: var(--space-md); }
 
 /* ---------- Editor ---------- */
 .matrix-form { display: grid; gap: var(--space-lg); }
 .matrix-form-section { display: grid; gap: var(--space-md); min-width: 0; margin: 0; padding: 0; border: 0; }
-.matrix-form-section > legend { padding: 0; margin-bottom: var(--space-sm); font-weight: 600; font-size: 1rem; }
+.matrix-form-section > legend { display: flex; align-items: center; gap: var(--space-xs); padding: 0; margin-bottom: var(--space-sm); font-weight: var(--font-weight-semibold); font-size: var(--font-size-base); }
+.matrix-step { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-pill); background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); }
 .matrix-form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); align-items: start; }
 .matrix-form-pair > .reference-picker { margin: 0; }
 .matrix-form-hint { margin: 0; font-size: .8125rem; }
-.matrix-form-problem { margin: 0; color: rgb(var(--color-danger)); font-size: .875rem; }
-.matrix-form .matrix-charge { background: rgb(var(--color-surface-muted) / .3); }
+.matrix-form-problem { margin: 0; color: rgb(var(--color-danger)); font-size: var(--font-size-sm); }
+.matrix-form .matrix-charge { gap: var(--space-md); padding: var(--space-md) var(--space-ml); }
+.matrix-form .matrix-charge-head { align-items: center; }
 .matrix-form .matrix-remove { color: rgb(var(--color-danger)); }
-.matrix-add-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
-.matrix-add-bar > .muted { font-size: .875rem; }
+
+/* "Add a charge" choices: one tile per charge type. */
+.matrix-add { display: grid; gap: var(--space-xs); }
+.matrix-add-label { margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
+.matrix-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+.matrix-add-option { display: flex; align-items: flex-start; gap: var(--space-sm); min-width: 0; padding: var(--space-sm) var(--space-md); border: 1px dashed rgb(var(--color-border-control) / .6); border-radius: var(--radius-control);
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color var(--duration-fast), background-color var(--duration-fast); }
+.matrix-add-option:hover:not(:disabled) { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary) / .07); }
+.matrix-add-option:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
+.matrix-add-option .matrix-charge-icon { width: 2rem; height: 2rem; }
+.matrix-add-option strong { display: block; font-size: var(--font-size-sm); }
+.matrix-add-option small { display: block; color: rgb(var(--color-text-subtle)); font-size: var(--font-size-xs); }
 
 .matrix-rows { display: grid; gap: var(--space-sm); justify-items: start; min-width: 0; }
 /* Price rows: a simple grid that always fits the dialog (no sideways scrolling). */
 .matrix-grid-rows { display: grid; gap: var(--space-xs); width: 100%; }
 .matrix-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) 1.75rem; gap: var(--space-sm); align-items: center; }
-.matrix-row-head { font-size: .75rem; font-weight: 500; color: rgb(var(--color-text-muted)); }
+.matrix-row-head { color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
 .matrix-range, .matrix-money { display: flex; align-items: center; min-width: 0; height: 2.25rem; padding: 0 var(--space-xs); border: 1px solid rgb(var(--color-border-control)); border-radius: var(--radius-control);
-  background: rgb(var(--color-surface)); font-size: .875rem; font-variant-numeric: tabular-nums; }
+  background: rgb(var(--color-surface)); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .matrix-range:focus-within, .matrix-money:focus-within { border-color: rgb(var(--color-primary)); box-shadow: var(--shadow-focus); }
 .matrix-range > span, .matrix-money > span { flex-shrink: 0; color: rgb(var(--color-text-muted)); }
 .matrix-range input, .matrix-money input { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0 var(--space-tiny); border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
@@ -67,13 +185,27 @@
 .matrix-not-offered button { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .matrix-row-remove { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; color: rgb(var(--color-text-muted)); cursor: pointer; }
 .matrix-row-remove:hover { background: rgb(var(--color-danger-muted)); color: rgb(var(--color-danger)); }
-.matrix-row-remove:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 1px; }
+
+/* ---------- Small screens ---------- */
+@media (max-width: 900px) {
+  .matrix-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+  .matrix-summary-item, .matrix-summary-item:first-child { padding: var(--space-xs) 0; }
+  .matrix-summary-item + .matrix-summary-item { border-left: 0; }
+}
 
 @media (max-width: 640px) {
-  .matrix-form-pair { grid-template-columns: 1fr; }
-  .matrix-charge { padding: var(--space-md); }
-  .matrix-flat-price { text-align: left; }
-  .matrix-add-bar > button { flex: 1 1 100%; }
+  .matrix-callout { padding: var(--space-md); }
+  .matrix-grid th, .matrix-grid td { padding: var(--space-xs) var(--space-sm); }
+  .matrix-grid td { min-width: 6rem; }
+  .matrix-flat th, .matrix-flat td { padding: var(--space-xs) var(--space-sm); }
+  .matrix-flat tbody th .matrix-flat-type { display: none; }
+  .matrix-summary { padding: var(--space-sm) var(--space-md); }
+  .matrix-summary-icon { width: 2rem; height: 2rem; }
+  .matrix-event { grid-template-columns: minmax(0, 1fr); }
+  .matrix-event-icon, .matrix-event:not(:last-child)::before { display: none; }
+  .matrix-versions > li > .crm-button, .matrix-versions > li > button { flex: 1 1 100%; }
+  .matrix-form-pair, .matrix-add-grid { grid-template-columns: minmax(0, 1fr); }
   .matrix-row { gap: var(--space-xs); }
   .matrix-range, .matrix-money { padding: 0 var(--space-tiny); font-size: .8125rem; }
+  .matrix-list-charges { max-width: 12rem; }
 }

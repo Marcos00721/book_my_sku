@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openProjectStep } from './helpers/projectSteps'
 import { mockProcurementApi, orderUrl, reference } from './helpers/procurementMock'
 
 // Owner-only costs, issuing, PDF and withdrawing purchase orders, against a mocked API.
@@ -12,8 +13,7 @@ function trackConsoleErrors(page) {
 
 // Open the order and save a simple plan (two POs: products and decoration).
 async function savePlan(page) {
-  await page.goto(`/app/projects/${reference}`)
-  await page.getByRole('tab', { name: 'Order', exact: true }).click()
+  await openProjectStep(page, reference, 'Approval')
   await page.getByRole('button', { name: /SO-ZX81QW55/ }).click()
   await page.getByRole('button', { name: 'Create plan' }).click()
   await page.getByLabel('Supplier ships on').fill('2026-12-10')

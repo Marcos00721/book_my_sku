@@ -18,8 +18,11 @@ const requiredGrants = {
   'invoices.view': 'Invoices', 'products.view': 'Products', 'master_data.view': 'Master data', 'clients.view': 'Clients',
 }
 
-/** "Invoice" tab: bill the client for a confirmed Sales Order. */
-export function ProjectInvoices({ project, goToOrders }) {
+/**
+ * Step 8: bill the client for a confirmed order (Sales Order in the API).
+ * `onChanged` runs when invoices change so the project steps can update.
+ */
+export function ProjectInvoices({ project, goToOrders, onChanged }) {
   const workspace = useWorkspace()
   const missing = Object.entries(requiredGrants).filter(([grant]) => !workspace.can(grant)).map(([, name]) => name)
   if (missing.length) {
@@ -27,10 +30,10 @@ export function ProjectInvoices({ project, goToOrders }) {
       To see invoices you also need view access to: {missing.join(', ')}. Ask your workspace owner.
     </Empty>
   }
-  return <InvoicesWorkspace project={project} goToOrders={goToOrders} />
+  return <InvoicesWorkspace project={project} goToOrders={goToOrders} onChanged={onChanged} />
 }
 
-function InvoicesWorkspace({ project, goToOrders }) {
+function InvoicesWorkspace({ project, goToOrders, onChanged }) {
   const workspace = useWorkspace()
   const reference = project.reference
   const invoices = useResource(invoiceListPath(workspace.base, reference), { load: loadAllBefore, retainDataOnError: true })
@@ -60,11 +63,11 @@ function InvoicesWorkspace({ project, goToOrders }) {
       <div className="quote-step-head">
         <div>
           <h2>Invoices</h2>
-          <p className="muted">Bill the client for a confirmed order — all at once or in parts.</p>
+          <p className="muted">Each invoice bills part or all of a confirmed order. Drafts are saved, so you can finish them later.</p>
         </div>
         <div className="quote-step-actions">
           <Action variant="text-button" onClick={refresh} aria-label="Refresh invoices"><RefreshCw size={15} aria-hidden="true" />Refresh</Action>
-          {canAdd && orderItems.length > 0 && <Action onClick={() => setDialog({})} disabled={loading}><Plus size={16} aria-hidden="true" />New invoice</Action>}
+          {canAdd && orderItems.length > 0 && items.length > 0 && <Action onClick={() => setDialog({})} disabled={loading}><Plus size={16} aria-hidden="true" />Create invoice</Action>}
         </div>
       </div>
 
@@ -73,8 +76,8 @@ function InvoicesWorkspace({ project, goToOrders }) {
 
       {loading ? <ListSkeleton variant="list" label="Loading invoices…" /> : <>
         {orderItems.length === 0 && !orders.error && <div className="quote-callout"><Info size={16} aria-hidden="true" />
-          <p>You can invoice once the client approves the quote. Record the approval in the Order tab to create a sales order.</p>
-          <Action variant="text-button" onClick={goToOrders}>Go to order</Action>
+          <p>You can create an invoice once your client approves the quote. Record their approval in step 7 to create the confirmed order.</p>
+          <Action variant="text-button" onClick={goToOrders}>Go to step 7</Action>
         </div>}
 
         {items.length > 0
@@ -87,25 +90,26 @@ function InvoicesWorkspace({ project, goToOrders }) {
                   : <DraftInvoice reference={reference} item={item}
                       edit={() => setDialog({ draftId: item.draftId })}
                       review={() => setDialog({ draftId: item.draftId, review: true })}
-                      removed={() => { setOpenId(null); setFlash('Draft invoice deleted.'); invoices.reload() }} />)}
+                      removed={() => { setOpenId(null); setFlash('Draft invoice deleted.'); invoices.reload(); onChanged?.() }} />)}
               </li>)}
             </ul>
           : orderItems.length > 0 && !invoices.error && <Empty title="No invoices yet" icon={<ReceiptText size={27} aria-hidden="true" />}
-              action={canAdd && <Action onClick={() => setDialog({})}><Plus size={16} aria-hidden="true" />New invoice</Action>}>
-              Create an invoice to bill the client for their order.
+              action={canAdd && <Action onClick={() => setDialog({})}><Plus size={16} aria-hidden="true" />Create invoice</Action>}>
+              Bill your client for the confirmed order. You choose what to include, then check the invoice before it’s issued.
             </Empty>}
       </>}
     </section>
 
     {dialog && <InvoiceDialog reference={reference} orders={orderItems} invoices={items}
       draftId={dialog.draftId} startWithReview={Boolean(dialog.review)}
-      close={() => { setDialog(null); invoices.reload() }}
+      close={() => { setDialog(null); invoices.reload(); onChanged?.() }}
       saved={() => invoices.reload()}
       done={receipt => {
         setDialog(null)
         setFlash(`Invoice ${receipt.invoiceNumber} issued for ${formatMoney(receipt.invoiceTotal)}. Download the PDF to send it to your client.`)
         setOpenId(receipt.draftId)
         invoices.reload()
+        onChanged?.()
       }} />}
   </div>
 }

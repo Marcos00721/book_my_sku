@@ -6,6 +6,18 @@ import { chargeIdFromName, chargeName, chargeTypes, occurrenceLabels, quantityBa
 import { Action, Dialog, Field, SaveFooter } from '../workspace/Elements'
 import { ConflictReview, ReferenceSelect } from '../workspace/RecordTools'
 import { MAX_CHARGES, MAX_ROWS, blankContent, checkForm, newCharge, newRow, toContent, toForm } from './matrixForm'
+import { chargeIcons } from './chargeIcons'
+
+const chargeHints = {
+  color: 'Per-piece price by quantity and number of colors.',
+  stitch: 'Per-piece price by quantity and stitch count.',
+  setup: 'A one-off fee per design, location, batch or order.',
+  extra: 'A per-piece add-on, like a rush or fold-and-bag fee.',
+}
+
+function Step({ number, children }) {
+  return <legend><span className="matrix-step" aria-hidden="true">{number}</span>{children}</legend>
+}
 
 /** Create a decoration matrix, or edit one when `matrix` is passed. Always saves a draft. */
 export function MatrixEditor({ base, matrix, close, saved }) {
@@ -46,7 +58,7 @@ export function MatrixEditor({ base, matrix, close, saved }) {
     close={close} locked={locked} hasUnsavedChanges={form !== initial || mutation.uncertain}>
     <form onSubmit={submit} className="matrix-form">
       <fieldset className="matrix-form-section" disabled={locked}>
-        <legend>1. Basics</legend>
+        <Step number={1}>Basics</Step>
         <Field label="Name" required maxLength={120} value={form.name} placeholder="e.g. Screen print – Acme Decorators"
           onChange={event => change({ name: event.target.value })} />
         <div className="matrix-form-pair">
@@ -63,7 +75,7 @@ export function MatrixEditor({ base, matrix, close, saved }) {
       </fieldset>
 
       <fieldset className="matrix-form-section" disabled={locked}>
-        <legend>2. Charges</legend>
+        <Step number={2}>Charges</Step>
         {form.charges.length === 0 && <p className="muted matrix-form-hint">
           Add the charges this decorator has. Most matrices have one price table and a setup charge.
         </p>}
@@ -72,12 +84,22 @@ export function MatrixEditor({ base, matrix, close, saved }) {
           change={patch => changeCharge(charge.key, patch)}
           remove={() => change({ charges: form.charges.filter(item => item.key !== charge.key) })} />)}
 
-        <div className="matrix-add-bar">
-          <span className="muted">Add a charge:</span>
-          {Object.entries(chargeTypes).map(([type, labels]) => <Action key={type} variant="secondary" disabled={full}
-            onClick={() => change({ charges: [...form.charges, newCharge(type, form.charges)] })}>
-            <Plus size={15} aria-hidden="true" />{labels.title}
-          </Action>)}
+        <div className="matrix-add">
+          <p className="matrix-add-label">{form.charges.length ? 'Add another charge' : 'Add a charge'}</p>
+          <div className="matrix-add-grid">
+            {Object.entries(chargeTypes).map(([type, labels]) => {
+              const Icon = chargeIcons[type] || Plus
+              return <button key={type} type="button" className="matrix-add-option" disabled={full}
+                aria-label={`Add ${labels.title.toLowerCase()}`}
+                onClick={() => change({ charges: [...form.charges, newCharge(type, form.charges)] })}>
+                <span className="matrix-charge-icon" aria-hidden="true"><Icon size={16} /></span>
+                <span>
+                  <strong>{labels.title}</strong>
+                  <small>{chargeHints[type]}</small>
+                </span>
+              </button>
+            })}
+          </div>
         </div>
         {full && <p className="muted matrix-form-hint">A matrix can have up to {MAX_CHARGES} charges.</p>}
       </fieldset>
@@ -97,9 +119,12 @@ function ChargeCard({ charge, currency, change, remove }) {
   const setup = charge.type === 'setup'
   const basisOptions = setup ? occurrenceLabels : quantityBasisLabels
 
-  return <section className="matrix-charge" aria-label={labels.title}>
+  const Icon = chargeIcons[charge.type] || Plus
+
+  return <section className="panel matrix-charge" aria-label={labels.title}>
     <header className="matrix-charge-head">
-      <h3>{labels.title}</h3>
+      <span className="matrix-charge-icon" aria-hidden="true"><Icon size={18} /></span>
+      <div className="matrix-charge-title"><h3>{labels.title}</h3></div>
       <Action variant="text-button" className="matrix-remove" onClick={remove}>
         <Trash2 size={15} aria-hidden="true" />Remove
       </Action>

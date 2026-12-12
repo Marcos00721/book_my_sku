@@ -30,10 +30,10 @@ export function ProjectsPage() {
   const canEdit = workspace.canWrite('projects.edit')
   const addAction = canAdd && <Action disabled={!workspace.writesAllowed}
     title={!workspace.writesAllowed ? 'Workspace changes are paused.' : undefined}
-    onClick={() => setCreating(true)}><Plus size={17} aria-hidden="true" />Add project</Action>
+    onClick={() => setCreating(true)}><Plus size={17} aria-hidden="true" />Start a project</Action>
 
   return <div className="projects-page">
-    <PageHeader title="Projects" description="Every client project in one place. Open one to add products and track progress." actions={addAction} />
+    <PageHeader title="Projects" description="Each project guides you step by step: add products, send the quote, record the client’s approval and invoice." actions={addAction} />
     <SuccessNotice message={flash} onClose={clearFlash} />
     <ProjectsDirectory key={listVersion} addAction={addAction} onEdit={canEdit ? setEditingReference : null} />
 
@@ -83,7 +83,7 @@ function ProjectsDirectory({ addAction, onEdit }) {
     </TextLink> },
     { key: 'client', label: 'Client', render: project => <ProjectClient clientId={project.clientId} /> },
     { key: 'owner', label: 'Owner', render: project => <ProjectMember actorId={project.ownerId} options={owners.data?.items} /> },
-    { key: 'delivery', label: 'Requested in-hands', render: project => project.requestedInHandsDate
+    { key: 'delivery', label: 'Delivery date', render: project => project.requestedInHandsDate
       ? <time dateTime={project.requestedInHandsDate}>{dateLabel(`${project.requestedInHandsDate}T12:00:00`)}</time>
       : <span className="muted">Not set</span> },
     { key: 'created', label: 'Created', render: project => <span className="muted">{dateLabel(project.createdAt)}</span> },
@@ -149,7 +149,7 @@ function ProjectsDirectory({ addAction, onEdit }) {
                 action={activeCount ? <Action variant="secondary" onClick={resetFilters}>Clear filters</Action> : addAction}>
                 {activeCount
                   ? 'Try a different name or reference, or clear the filters.'
-                  : 'Create your first project for a client. You can also convert a qualified lead into a project.'}
+                  : 'Start your first project for a client and we’ll guide you from products to invoice. You can also turn a qualified lead into a project.'}
               </Empty>}
           {(items.length > 0 || pages.length > 0) && <CursorPager count={items.length} label="project" pages={pages} setPages={setPages} next={resource.data?.next} />}
         </>}

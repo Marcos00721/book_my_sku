@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mockSignedIn } from './helpers/auth'
 
-// Quote tab: product prices → decoration → combine → customer quote, against a mocked API.
+// Project steps 3–6: product prices → printing & embroidery → charging → quote, against a mocked API.
 const orgId = '507f1f77bcf86cd799439011'
 const clientId = '507f1f77bcf86cd799439031'
 const productId = '507f1f77bcf86cd799439051'
@@ -44,7 +44,7 @@ const decorationOption = {
 const runId = '1'.repeat(64)
 const setupId = '2'.repeat(64)
 
-async function mockQuoteApi(page, { grants = allGrants } = {}) {
+async function mockQuoteApi(page, { grants = allGrants, schedules = [] } = {}) {
   const requests = []
   const state = {
     goods: { pricingRevision: 0, latestRevisionId: null, revision: null, draftComparison: 'not_checked' },
@@ -80,7 +80,7 @@ async function mockQuoteApi(page, { grants = allGrants } = {}) {
 
     // Step 1
     if (path === `${base}/products/${productId}/pricing/tables`) return reply({ source: { current: { versionId: tableVersion, intervalRevision: 1 } } })
-    if (path === `${base}/products/${productId}/pricing/schedules`) return reply({ items: [], next: null })
+    if (path === `${base}/products/${productId}/pricing/schedules`) return reply({ items: schedules, next: null })
     if (path === `${projectUrl}/lines/goods-preview`) return reply({ items: [pricedItem], reviewDigest: 'd'.repeat(64), pricingRevision: 0 })
     if (path === `${projectUrl}/goods-pricing-revisions` && method === 'POST') {
       state.goods = { pricingRevision: 1, latestRevisionId: '507f1f77bcf86cd7994391a1', draftComparison: 'same', revision: { _id: '507f1f77bcf86cd7994391a1', items: [pricedItem] } }
@@ -138,6 +138,8 @@ async function mockQuoteApi(page, { grants = allGrants } = {}) {
       return reply({ revisionId: state.draft.latestRevisionId, draftRevision: 1 }, 201)
     }
     if (path === `${projectUrl}/quote-draft-revisions/current`) return reply(state.draft)
+    // Once the quote is final, the steps check whether the client has approved it yet.
+    if (path === `${projectUrl}/sales-orders`) return reply({ items: [], next: null })
 
     // Step 4
     if (path === `${projectUrl}/quote` && method === 'GET') return reply({
@@ -196,22 +198,22 @@ function trackConsoleErrors(page) {
   return errors
 }
 
-async function openQuote(page) {
+async function openSteps(page) {
   await page.goto(`/app/projects/${reference}`)
-  await page.getByRole('tab', { name: 'Quote', exact: true }).click()
 }
 
 const last = (requests, method, path) => requests.filter(item => item.method === method && item.path === path).at(-1)
 
-test('the full quote journey sends the exact contract bodies and downloads the PDF', async ({ page }) => {
+test('the full guided journey sends the exact contract bodies and downloads the PDF', async ({ page }) => {
   const errors = trackConsoleErrors(page)
   const { requests } = await mockQuoteApi(page)
-  await openQuote(page)
+  await openSteps(page)
 
-  // Step 1: price tables are picked automatically and calculated straight away.
-  await expect(page.getByRole('heading', { name: 'Product prices' })).toBeVisible()
-  await page.getByRole('button', { name: 'Price products' }).click()
+  // The project already has products, so the steps open on prices, which are fetched straight away.
+  await expect(page.getByRole('heading', { name: 'Check your product prices.' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Products \(done\)/ })).toBeVisible()
   await expect(page.getByText('$300.00').first()).toBeVisible()
+  await expect(page.getByText('100 × $2.00')).toBeVisible()
   const goodsReview = last(requests, 'POST', `${projectUrl}/lines/goods-preview`).body
   expect(goodsReview).toMatchObject({
     reviewForSave: true, expectedProjectRevision: 3, expectedPricingRevision: 0, expectedSetRevision: 4,
@@ -225,17 +227,16 @@ test('the full quote journey sends the exact contract bodies and downloads the P
   delete goodsSaveExpected.reviewForSave
   expect(last(requests, 'POST', `${projectUrl}/goods-pricing-revisions`).body).toEqual({ ...goodsSaveExpected, expectedReviewDigest: 'd'.repeat(64) })
 
-  // Step 2: the next unfinished step opens on its own.
-  await expect(page.getByRole('heading', { name: 'Decoration', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Add decoration' }).first().click()
-  await page.getByRole('button', { name: 'Add decoration' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Add decoration' })
+  // Step 4 opens next, ready to add printing or embroidery; the cost is worked out on its own.
+  await expect(page.getByRole('heading', { name: 'Does your product need printing or embroidery?' })).toBeVisible()
+  await expect(page).toHaveURL(/step=customize/)
+  await page.getByRole('button', { name: 'Add printing or embroidery' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add printing or embroidery' })
   await dialog.getByRole('spinbutton', { name: 'Number of colors' }).fill('2')
-  await dialog.getByRole('button', { name: 'Setup charge', exact: true }).click()
-  await page.getByRole('option', { name: 'setup', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Add decoration', exact: true }).click()
-  await expect(page.getByText('Crew tee · Front')).toBeVisible()
-  await page.getByRole('button', { name: 'Calculate', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Setup fee', exact: true }).click()
+  await page.getByRole('option', { name: 'Setup', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Add customization', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Added: Crew tee · Front (Front print, 2 colors).' })).toBeVisible()
   await expect(page.getByText('$200.00').first()).toBeVisible()
   const placement = last(requests, 'POST', `${projectUrl}/lines/decoration-preview`).body.placements[0]
   expect(placement).toMatchObject({
@@ -244,26 +245,28 @@ test('the full quote journey sends the exact contract bodies and downloads the P
     locationId, expectedLocationRevision: 0, designRevision: 1, runRuleId: 'print', parameter: 2, setup: { ruleId: 'setup' },
   })
   expect(placement.setup.occurrenceId).toMatch(/^[0-9a-f-]{36}$/)
-  await page.getByRole('button', { name: 'Save decoration' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Decoration prices saved.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Save printing & embroidery' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Printing & embroidery saved.' })).toBeVisible()
 
-  // Step 3: choose how each charge is shown; the subtotal follows.
-  await expect(page.getByRole('heading', { name: 'Combine' })).toBeVisible()
-  await expect(page.getByText('Choose an option for every charge')).toBeVisible()
-  await page.getByRole('group', { name: /Decoration run/ }).getByRole('button', { name: 'Included' }).click()
-  await page.getByRole('group', { name: 'How to charge Setup' }).getByRole('button', { name: 'Charge separately' }).click()
+  // Step 5: one choice for everything, or mix and match per charge; the subtotal follows.
+  await expect(page.getByRole('heading', { name: 'How would you like to charge for customization?' })).toBeVisible()
+  await expect(page.getByText('Choose an option above to see the subtotal')).toBeVisible()
+  await page.getByRole('radio', { name: /Charge separately/ }).check()
+  await expect(page.locator('.quote-total strong')).toHaveText('$500.00')
+  await page.getByText('Mix and match').click()
+  await page.getByRole('group', { name: /How to charge Printing/ }).getByRole('button', { name: 'Included' }).click()
+  await expect(page.getByText('You’ve mixed both choices.')).toBeVisible()
   await expect(page.locator('.quote-total strong')).toHaveText('$350.00')
-  await page.getByRole('button', { name: 'Save draft' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Quote draft saved.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Save and continue' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Charging choice saved.' })).toBeVisible()
   expect(last(requests, 'POST', `${projectUrl}/quote-draft-revisions`).body).toMatchObject({
     expectedDraftRevision: 0, expectedReviewDigest: 'f'.repeat(64),
     treatments: expect.arrayContaining([{ componentId: runId, treatment: 'included_in_goods' }, { componentId: setupId, treatment: 'charge_separately' }]),
   })
 
-  // Step 4: fill the form, review the document and issue.
-  await expect(page.getByRole('heading', { name: 'Customer quote' })).toBeVisible()
-  await page.getByRole('button', { name: 'Billing address', exact: true }).click()
-  await page.getByRole('option', { name: /HQ, 1 Main St/ }).click()
+  // Step 6: the only complete billing address is already chosen; fill the rest, preview and finalize.
+  await expect(page.getByRole('heading', { name: 'Your quote is almost ready!' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Billing address', exact: true })).toContainText('HQ, 1 Main St')
   await page.getByRole('button', { name: 'Tax choice', exact: true }).click()
   await page.getByRole('option', { name: 'Add an amount' }).click()
   await page.getByRole('textbox', { name: 'Tax amount (USD)' }).fill('28')
@@ -271,9 +274,17 @@ test('the full quote journey sends the exact contract bodies and downloads the P
   await page.getByRole('option', { name: 'Not included in this quote' }).click()
   await page.getByRole('textbox', { name: /Freight note/ }).fill('Freight billed separately')
   await page.getByLabel('Valid until', { exact: true }).fill('2030-01-15')
-  await page.getByRole('textbox', { name: 'Customer terms' }).fill('50% deposit.')
+  await page.getByRole('textbox', { name: /Payment and delivery terms/ }).fill('50% deposit.')
+  const summary = page.getByRole('complementary', { name: 'Quote summary' })
+  await expect(summary.getByText('$350.00')).toBeVisible()
+  await expect(summary.getByText('$378.00')).toBeVisible()
+  // Previewing without the confirmation shows the problem next to it, and saves nothing.
+  const savesBefore = requests.filter(item => item.method === 'PUT').length
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await expect(page.getByText('Please confirm before you preview the quote.')).toBeVisible()
+  expect(requests.filter(item => item.method === 'PUT')).toHaveLength(savesBefore)
   await page.getByRole('checkbox', { name: /I confirm all production charges/ }).check()
-  await page.getByRole('button', { name: 'Review & issue' }).click()
+  await page.getByRole('button', { name: 'Preview quote' }).click()
 
   const preparation = last(requests, 'PUT', `${projectUrl}/quote/preparation`).body
   expect(preparation.expectedQuoteRevision).toBe(0)
@@ -286,11 +297,11 @@ test('the full quote journey sends the exact contract bodies and downloads the P
   })
   expect(preparation.preparation.validity.validUntil).toMatch(/^2030-01-1[56]T/)
 
-  const review = page.getByRole('dialog', { name: 'Review quote' })
+  const review = page.getByRole('dialog', { name: 'Preview your quote' })
   await expect(review.getByText('Total of quoted charges (some charges not included)')).toBeVisible()
   await expect(review.getByText('$378.00')).toBeVisible()
-  await review.getByRole('button', { name: 'Issue quote' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Quote QTE-ABCD1234 issued.' })).toBeVisible()
+  await review.getByRole('button', { name: 'Finalize quote' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Quote QTE-ABCD1234 is final.' })).toBeVisible()
   expect(last(requests, 'POST', `${projectUrl}/quote/issued-revisions`).body).toEqual({ expectedQuoteRevision: 1, expectedReviewDigest: '9'.repeat(64) })
   await expect(page.getByRole('heading', { name: 'QTE-ABCD1234' })).toBeVisible()
 
@@ -315,29 +326,50 @@ test('the full quote journey sends the exact contract bodies and downloads the P
   expect(errors).toEqual([])
 })
 
+test('leaving a step with unsaved prices asks first', async ({ page }) => {
+  await mockQuoteApi(page, { schedules: [{ id: '507f1f77bcf86cd7994390a9', pricingMode: 'basic', start: '2026-01-01T00:00:00.000Z' }] })
+  await openSteps(page)
+  await expect(page.getByText('$300.00').first()).toBeVisible()
+  // Prices fetched automatically don't count as unsaved work; choosing different pricing does.
+  await page.getByRole('button', { name: 'Pricing', exact: true }).click()
+  await page.getByRole('option', { name: 'Basic pricing' }).click()
+  await expect(page.getByText('$300.00').first()).toBeVisible()
+  const steps = page.getByRole('navigation', { name: 'Project progress' })
+  await steps.getByRole('button', { name: /Step 1: Project/ }).click()
+  const confirm = page.getByRole('dialog', { name: 'Leave without saving?' })
+  await confirm.getByRole('button', { name: 'Stay on this step' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your product prices.' })).toBeVisible()
+  await steps.getByRole('button', { name: /Step 1: Project/ }).click()
+  await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Leave without saving' }).click()
+  await expect(page.getByRole('heading', { name: 'Your project details' })).toBeVisible()
+  // Back returns to the step before.
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Check your product prices.' })).toBeVisible()
+})
+
 test('missing read access explains which permissions are needed', async ({ page }) => {
   await mockQuoteApi(page, { grants: ['projects.view', 'projects.edit', 'clients.view', 'products.view'] })
-  await openQuote(page)
-  await expect(page.getByRole('heading', { name: 'Quote access is limited' })).toBeVisible()
-  await expect(page.getByText('Master data')).toBeVisible()
+  await openSteps(page)
+  await page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 3: Prices/ }).click()
+  await expect(page.getByRole('heading', { name: 'You need more access for this step' })).toBeVisible()
+  await expect(page.getByText(/Master data/)).toBeVisible()
 })
 
 test('later steps explain what to finish first', async ({ page }) => {
   await mockQuoteApi(page)
-  await openQuote(page)
-  await page.getByRole('button', { name: /Combine/ }).click()
-  await expect(page.getByText('Save the product prices (step 1) and decoration (step 2) first.')).toBeVisible()
-  await page.getByRole('button', { name: 'Go to step 2' }).click()
-  await expect(page.getByRole('heading', { name: 'Decoration', exact: true })).toBeVisible()
+  await openSteps(page)
+  await page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 5: Charging/ }).click()
+  await expect(page.getByRole('heading', { name: 'First, finish step 3: Prices' })).toBeVisible()
+  await page.getByRole('button', { name: 'Go to step 3' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your product prices.' })).toBeVisible()
 })
 
 for (const width of [375, 1440]) {
-  test(`Quote tab fits ${width}px without horizontal scrolling`, async ({ page }) => {
+  test(`project steps fit ${width}px without horizontal scrolling`, async ({ page }) => {
     const errors = trackConsoleErrors(page)
     await page.setViewportSize({ width, height: 900 })
     await mockQuoteApi(page)
-    await openQuote(page)
-    await page.getByRole('button', { name: 'Price products' }).click()
+    await openSteps(page)
     await expect(page.getByText('$300.00').first()).toBeVisible()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(0)

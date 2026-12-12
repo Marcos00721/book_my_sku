@@ -125,6 +125,8 @@ const ProductsPage = lazy(() =>
   })),
 );
 const IntegrationsPage = lazy(() => import('./pages/workspace/IntegrationsPage').then(page => ({ default: page.IntegrationsPage })));
+const StripeCallbackPage = lazy(() => import('./pages/workspace/StripeCallbackPage').then(page => ({ default: page.StripeCallbackPage })));
+const InvoicePaymentReturnPage = lazy(() => import('./pages/workspace/InvoicePaymentReturnPage').then(page => ({ default: page.InvoicePaymentReturnPage })));
 const SageCatalogPage = lazy(() => import('./pages/workspace/SageCatalogPage').then(page => ({ default: page.SageCatalogPage })));
 const ProductDetailPage = lazy(() =>
   import("./pages/workspace/CustomProductDetailPage").then((page) => ({
@@ -220,6 +222,9 @@ export default function App() {
           <Route path="products" element={<ProductsPage />} />
           <Route path="products/sage" element={<SageCatalogPage />} />
           <Route path="integrations" element={<IntegrationsPage />} />
+          <Route path="integrations/stripe/callback" element={<StripeCallbackPage />} />
+          <Route path="invoice-payments/success" element={<InvoicePaymentReturnPage outcome="success" />} />
+          <Route path="invoice-payments/cancel" element={<InvoicePaymentReturnPage outcome="cancel" />} />
           <Route path="integrations/:provider" element={<IntegrationsPage />} />
           {/* Microsoft sign-in returns here: /app/integrations/email/complete#mail-connect=<handle> */}
           <Route path="integrations/:provider/complete" element={<IntegrationsPage />} />

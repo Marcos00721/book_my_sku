@@ -1,22 +1,18 @@
 import { useCallback, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, CalendarDays, Pencil, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Building2, CalendarDays, Pencil, RefreshCw } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { readLeadActivity } from '../../services/leads'
 import { dateLabel } from '../../utils/format'
 import { projectAssignments } from '../../services/projects'
 import { assignmentOptionsPath, projectActivityPath, projectPath } from '../../api/projects'
-import { ProjectClient, ProjectMember } from '../../components/projects/ProjectReferences'
+import { ProjectClient } from '../../components/projects/ProjectReferences'
 import { ProjectForm } from '../../components/projects/ProjectForm'
-import { ProjectQuote } from '../../components/projects/quote/ProjectQuote'
-import { ProjectOrders } from '../../components/projects/orders/ProjectOrders'
-import { ProjectInvoices } from '../../components/projects/invoices/ProjectInvoices'
-import { ProjectProgress } from '../../components/projects/ProjectProgress'
+import { ProjectJourney } from '../../components/projects/journey/ProjectJourney'
 import { ProjectEmail } from '../../components/mail/ProjectEmail'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { TextLink } from '../../components/common/TextLink'
-import { RichText } from '../../components/common/RichText'
 import { Action, CursorPager, Empty, ErrorNotice, ListSkeleton, Loading, PermissionDenied, StickyPageChrome } from '../../components/workspace/Elements'
 import '../../styles/projects.css'
 
@@ -33,14 +29,14 @@ function ProjectDetail({ reference }) {
   const workspace = useWorkspace()
   const location = useLocation()
   const navigate = useNavigate()
-  const [tab, setTab] = useState('overview')
+  // "Steps" walks the project from products to invoice; it is where a new project opens too.
+  const [tab, setTab] = useState('steps')
   const [editing, setEditing] = useState(false)
-  // A newly created project arrives with a one-time "created" flag in router state.
-  const [flash, setFlash] = useState(location.state?.createdProject ? 'Project added successfully. Next, open the Quote tab and add the products your client needs.' : '')
+  const [flash, setFlash] = useState(location.state?.createdProject ? 'Project created. Next, add the products your client needs.' : '')
   const clearFlash = useCallback(() => {
     setFlash('')
-    if (location.state?.createdProject) navigate(location.pathname, { replace: true, state: null })
-  }, [location.pathname, location.state, navigate])
+    if (location.state?.createdProject) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
+  }, [location.pathname, location.search, location.state, navigate])
 
   const valid = PROJECT_REFERENCE.test(reference)
   const resource = useResource(valid ? projectPath(workspace.base, reference) : null)
@@ -61,23 +57,26 @@ function ProjectDetail({ reference }) {
   const tabs = {
     label: 'Project sections', value: tab, onChange: setTab,
     items: [
-      { value: 'overview', label: 'Overview' },
-      { value: 'quote', label: 'Quote' },
-      { value: 'order', label: 'Order' },
-      { value: 'invoice', label: 'Invoice' },
+      { value: 'steps', label: 'Steps' },
       ...(workspace.can('mail.view') ? [{ value: 'email', label: 'Email' }] : []),
       { value: 'activity', label: 'Activity' },
     ],
   }
 
+  const inHands = project.requestedInHandsDate ? dateLabel(`${project.requestedInHandsDate}T12:00:00`) : null
+  const description = <span className="project-meta">
+    <span><Building2 size={14} aria-hidden="true" /><ProjectClient clientId={project.clientId} /></span>
+    {inHands && <span><CalendarDays size={14} aria-hidden="true" />Delivery {inHands}</span>}
+    <span>Created {dateLabel(project.createdAt)}</span>
+  </span>
+
   return <StickyPageChrome className="project-detail-page" before={back} title={project.name} eyebrow={project.reference}
-    description={`Created ${dateLabel(project.createdAt)}`} actions={actions} tabs={tabs}>
+    description={description} actions={actions} tabs={tabs}>
     <SuccessNotice message={flash} onClose={clearFlash} />
 
-    {tab === 'overview' && <ProjectOverview project={project} owners={owners} goTo={setTab} />}
-    {tab === 'quote' && <ProjectQuote project={project} goToOrders={() => setTab('order')} />}
-    {tab === 'order' && <ProjectOrders project={project} goToQuote={() => setTab('quote')} goToInvoices={() => setTab('invoice')} />}
-    {tab === 'invoice' && <ProjectInvoices project={project} goToOrders={() => setTab('order')} />}
+    {/* Keyed by revision: editing the project refreshes every step built on it. */}
+    {tab === 'steps' && <ProjectJourney key={project.revision} project={project} owners={owners}
+      onEditProject={canEdit ? () => setEditing(true) : null} goToEmail={() => setTab('email')} />}
     {tab === 'email' && workspace.can('mail.view') && <ProjectEmail project={project} />}
     {tab === 'activity' && <ProjectActivity key={project.revision} reference={project.reference} />}
 
@@ -90,58 +89,9 @@ function ProjectDetail({ reference }) {
   </StickyPageChrome>
 }
 
-function ProjectOverview({ project, owners, goTo }) {
-  const workspace = useWorkspace()
-  const contact = useResource(project.contactId && workspace.can('contacts.view')
-    ? `${workspace.base}/clients/${project.clientId}/contacts/${project.contactId}` : null)
-
-  let contactText = <span className="muted">Not selected</span>
-  if (project.contactId) {
-    if (!workspace.can('contacts.view')) contactText = <span className="muted">Contact access required</span>
-    else if (contact.loading) contactText = <span className="muted">Loading contact…</span>
-    else contactText = contact.data?.name || <span className="muted">Saved contact unavailable</span>
-  }
-
-  return <div className="project-detail-layout">
-    <div className="project-detail-main">
-      <section className="panel project-brief-panel">
-        <h2>Project brief</h2>
-        {project.brief ? <RichText value={project.brief} /> : <p className="muted">No brief added yet.</p>}
-        {project.inquiryId && <div className="project-origin">
-          <span className="muted">Created from a qualified lead</span>
-          {workspace.can('inquiries.view') && <TextLink to={`/app/leads/${project.inquiryId}`}>View original lead</TextLink>}
-        </div>}
-      </section>
-      <ProjectProgress project={project} goTo={goTo} />
-    </div>
-
-    <aside className="project-detail-aside">
-      <section className="panel">
-        <h2>Client & delivery</h2>
-        <dl className="project-facts">
-          <div><dt>Client</dt><dd><ProjectClient clientId={project.clientId} /></dd></div>
-          <div><dt>Client contact</dt><dd>{contactText}</dd></div>
-          <div><dt><CalendarDays size={14} aria-hidden="true" />In-hands date</dt>
-            <dd>{project.requestedInHandsDate ? dateLabel(`${project.requestedInHandsDate}T12:00:00`) : <span className="muted">Not set</span>}</dd></div>
-        </dl>
-      </section>
-      <section className="panel">
-        <h2>Team</h2>
-        <ErrorNotice error={owners.error} retry={owners.reload} />
-        <dl className="project-facts">
-          {Object.entries(projectAssignments).map(([key, label]) => <div key={key}>
-            <dt>{label}</dt>
-            <dd><ProjectMember actorId={project[key]} options={owners.data?.items} /></dd>
-          </div>)}
-        </dl>
-      </section>
-    </aside>
-  </div>
-}
-
 const activityLabels = {
-  name: 'Project name', brief: 'Project brief', clientId: 'Client', contactId: 'Contact',
-  requestedInHandsDate: 'In-hands date', ...projectAssignments,
+  name: 'Project name', brief: 'Description', clientId: 'Client', contactId: 'Contact person',
+  requestedInHandsDate: 'Delivery date', ...projectAssignments,
 }
 
 function ProjectActivity({ reference }) {

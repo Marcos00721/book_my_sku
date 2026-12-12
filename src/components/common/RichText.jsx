@@ -7,6 +7,9 @@ const ALLOWED_TAGS = new Set([
   'h4', 'h5', 'h6', 'div', 'span', 'hr',
   'table', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
 ])
+const DESCRIPTION_TAGS = new Set([
+  'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'li', 'blockquote', 'a',
+])
 const HIDDEN_TAGS = new Set([
   'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
   'template', 'noscript', 'input', 'button', 'select', 'textarea',
@@ -56,22 +59,22 @@ function renderImage(node, key) {
   })
 }
 
-function renderTaskItem(node, key) {
+function renderTaskItem(node, key, options) {
   const checked = node.dataset.checked === 'true'
   const body = Array.from(node.children).find((child) => child.localName === 'div') || node
   return createElement('li', { key, className: 'rich-text-task', 'data-checked': String(checked) },
     createElement('input', { type: 'checkbox', checked, disabled: true, readOnly: true, 'aria-label': checked ? 'Done' : 'Not done' }),
-    createElement('div', null, Array.from(body.childNodes, (child, index) => renderNode(child, index, 'div'))))
+    createElement('div', null, Array.from(body.childNodes, (child, index) => renderNode(child, index, 'div', options))))
 }
 
-function renderNode(node, key, parentTag = '') {
+function renderNode(node, key, parentTag = '', options = { allowed: ALLOWED_TAGS, allowStyle: true }) {
   if (node.nodeType === 3) return TABLE_STRUCTURE.has(parentTag) && !node.textContent.trim() ? null : node.textContent
   if (node.nodeType !== 1) return null
   const tag = node.localName
   if (HIDDEN_TAGS.has(tag)) return null
-  if (tag === 'img') return renderImage(node, key)
-  if (tag === 'li' && node.dataset.type === 'taskItem') return renderTaskItem(node, key)
-  const children = Array.from(node.childNodes, (child, index) => renderNode(child, index, tag))
+  if (tag === 'img') return options.allowed.has('img') ? renderImage(node, key) : null
+  if (tag === 'li' && node.dataset.type === 'taskItem') return renderTaskItem(node, key, options)
+  const children = Array.from(node.childNodes, (child, index) => renderNode(child, index, tag, options))
   if (tag === 'a') {
     const href = node.getAttribute('href') || ''
     if (isSafeLinkUrl(href)) {
@@ -79,8 +82,8 @@ function renderNode(node, key, parentTag = '') {
     }
     return children
   }
-  if (!ALLOWED_TAGS.has(tag)) return children
-  const props = { key, style: safeStyle(node) }
+  if (!options.allowed.has(tag)) return children
+  const props = { key, style: options.allowStyle ? safeStyle(node) : undefined }
   if (tag === 'ol' && /^\d+$/.test(node.getAttribute('start') || '')) {
     props.start = Number(node.getAttribute('start'))
   }
@@ -98,11 +101,14 @@ function renderNode(node, key, parentTag = '') {
 }
 
 /** Render only supported formatting, without injecting stored HTML into the page. */
-export function RichText({ value = '', className = '' }) {
+export function RichText({ value = '', className = '', profile }) {
+  const options = profile === 'description'
+    ? { allowed: DESCRIPTION_TAGS, allowStyle: false }
+    : { allowed: ALLOWED_TAGS, allowStyle: true }
   const content = useMemo(() => {
     const document = new DOMParser().parseFromString(value || '', 'text/html')
-    return Array.from(document.body.childNodes, (node, index) => renderNode(node, index, 'body'))
-  }, [value])
+    return Array.from(document.body.childNodes, (node, index) => renderNode(node, index, 'body', options))
+  }, [value, profile])
 
   return <div className={`rich-text ${className}`.trim()}>{content}</div>
 }

@@ -5,6 +5,7 @@ import {
   Search, Send, X,
 } from 'lucide-react'
 import { useMutation } from '../../hooks/useMutation'
+import { useDraftGuard } from '../../hooks/useDraftGuard'
 import { useResource } from '../../hooks/useResource'
 import { queryPath, readData } from '../../services/workspace'
 import { TextEditor } from '../../components/common/TextEditor'
@@ -30,6 +31,22 @@ import '../../styles/master-data-templates.css'
 
 const valueText = (value) =>
   value == null || value === '' ? 'Not set' : String(value)
+
+function historyValue(field, value) {
+  const name = String(field || '').split(' / ').at(-1)
+  if (name === 'description' && typeof value === 'string' && value) {
+    return <RichText value={value} profile="description" />
+  }
+  return typeof value === 'object' && value !== null ? JSON.stringify(value) : valueText(value)
+}
+
+function revisionText(event) {
+  if (event.beforeRevision != null || event.afterRevision != null) {
+    return `Revision ${valueText(event.beforeRevision)} → ${valueText(event.afterRevision)}`
+  }
+  if (event.revision != null) return `Revision ${event.revision}`
+  return 'Revision Not set'
+}
 
 const categories = {
   industry: 'Industries',
@@ -536,9 +553,11 @@ export function MasterDataTemplates() {
       )}
       {editor && (
         <TemplateEntryForm
+          key={`${editor.category || 'industry'}:${editor.key || 'new'}`}
           draft={draft}
           entry={editor}
           close={() => setEditor(null)}
+          onOpenExisting={setEditor}
           saved={(updated, label, selectedCategory) => {
             setSavedDraft(updated)
             selectCategory(selectedCategory)
@@ -617,21 +636,37 @@ function TemplateComparison({ preview }) {
   )
 }
 
-function TemplateEntryForm({ draft, entry, close, saved }) {
+function TemplateEntryForm({ draft, entry, close, saved, onOpenExisting }) {
   const [baseline, setBaseline] = useState(draft)
   const editing = Boolean(entry.key)
-  const [category, setCategory] = useState(entry.category)
-  const [label, setLabel] = useState(entry.label || '')
-  const [description, setDescription] = useState(toEditorHtml(entry.description || ''))
-  const [sortOrder, setSortOrder] = useState(entry.sortOrder ?? 0)
-  const [status, setStatus] = useState(entry.status || 'active')
+  const initial = {
+    category: entry.category,
+    label: entry.label || '',
+    description: toEditorHtml(entry.description || ''),
+    sortOrder: entry.sortOrder ?? 0,
+    status: entry.status || 'active',
+  }
+  const [category, setCategory] = useState(initial.category)
+  const [label, setLabel] = useState(initial.label)
+  const [description, setDescription] = useState(initial.description)
+  const [sortOrder, setSortOrder] = useState(initial.sortOrder)
+  const [status, setStatus] = useState(initial.status)
   const [error, setError] = useState(null)
+  const [duplicateEntry, setDuplicateEntry] = useState(null)
   const mutation = useMutation()
   const locked = mutation.pending || mutation.uncertain
+  useDraftGuard(
+    category !== initial.category
+    || label !== initial.label
+    || description !== initial.description
+    || Number(sortOrder) !== initial.sortOrder
+    || status !== initial.status,
+  )
 
   async function submit(event) {
     event.preventDefault()
     setError(null)
+    setDuplicateEntry(null)
     const name = label.normalize('NFC').trim()
     const parsedDescription = masterDescriptionSchema.safeParse(description)
     if (!parsedDescription.success) {
@@ -642,14 +677,15 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
       setError(new Error('Enter a name for this entry.'))
       return
     }
-    const duplicate = baseline.entries.some(
+    const duplicate = baseline.entries.find(
       (item) =>
         item.category === category &&
         item.key !== entry.key &&
         item.status === 'active' &&
-        item.label.normalize('NFC').toLowerCase() === name.toLowerCase(),
+        item.label.normalize('NFC').trim().toLowerCase() === name.toLowerCase(),
     )
     if (status === 'active' && duplicate) {
+      setDuplicateEntry(duplicate)
       setError(
         new Error(
           'An active entry with this name already exists in this category.',
@@ -657,6 +693,7 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
       )
       return
     }
+    setDuplicateEntry(null)
     const next = {
       category,
       key: entry.key || createEntryKey(name, category, baseline.entries),
@@ -729,7 +766,9 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
           />
           <TextEditor
             label="Description (optional)"
+            profile="description"
             disabled={locked}
+            hint="Up to 500 characters, including formatting. Bold, italic, lists, quotes and links are saved."
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
@@ -756,6 +795,11 @@ function TemplateEntryForm({ draft, entry, close, saved }) {
           </div>
         </fieldset>
         <ErrorNotice error={error} />
+        {duplicateEntry && (
+          <Action type="button" variant="secondary" onClick={() => onOpenExisting?.(duplicateEntry)}>
+            Open existing
+          </Action>
+        )}
         <ConflictReview
           error={mutation.error}
           path="/admin/master-data/draft"
@@ -937,8 +981,6 @@ function TemplateActivity() {
     after: pages.at(-1),
   }))
   const actionLabels = { 'master.draft': 'Draft updated', 'master.publish': 'Template published' }
-  const changeText = (value) => typeof value === 'object' && value !== null
-    ? JSON.stringify(value) : valueText(value)
 
   function reload() {
     if (resource.error?.code === 'INVALID_CURSOR') setPages([])
@@ -996,13 +1038,13 @@ function TemplateActivity() {
                           {event.changes.flatMap((change) => change.differences
                             ? change.differences.map((diff) => ({ ...diff, field: `${categories[change.category] || change.category} / ${change.key || change.entryId} / ${diff.field}` }))
                             : [change]).map((change, index) => (
-                              <tr key={index}><th scope="row">{change.field}</th><td>{changeText(change.before)}</td><td>{changeText(change.after)}</td></tr>
+                              <tr key={index}><th scope="row">{change.field}</th><td>{historyValue(change.field, change.before)}</td><td>{historyValue(change.field, change.after)}</td></tr>
                             ))}
                         </tbody>
                       </table>
                     </div>
                   )}
-                  <p className="master-template-event-reference">Revision {valueText(event.beforeRevision)} → {valueText(event.afterRevision)} · Event: {event.id}{event.operationId ? ` · Related operation: ${event.operationId}` : ''}</p>
+                  <p className="master-template-event-reference">{revisionText(event)} · Event: {event.id}{event.operationId ? ` · Related operation: ${event.operationId}` : ''}</p>
                 </div>
               </details>
             )) : !resource.error && (

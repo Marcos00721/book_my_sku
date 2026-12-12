@@ -184,10 +184,7 @@
 .glass-sidebar.is-collapsed .glass-sidebar-header { justify-content: center; }
 .glass-sidebar.is-collapsed .glass-sidebar-full-brand { display: none; }
 .glass-sidebar.is-collapsed .glass-sidebar-compact-brand { display: grid; place-items: center; min-height: var(--size-touch); }
-.glass-sidebar.is-collapsed .glass-sidebar-label,
-.glass-sidebar.is-collapsed .glass-sidebar-search kbd { display: none; }
-.glass-sidebar.is-collapsed .glass-sidebar-search { padding-inline: var(--space-sm); cursor: text; }
-.glass-sidebar.is-collapsed .glass-sidebar-search input { position: absolute; inset: 0; opacity: 0; }
+.glass-sidebar.is-collapsed .glass-sidebar-label { display: none; }
 .glass-sidebar.is-collapsed .glass-sidebar-group-label {
   height: 1px;
   padding: 0;

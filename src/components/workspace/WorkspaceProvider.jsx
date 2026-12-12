@@ -18,6 +18,7 @@ import { BrandMark } from '../auth/BrandMark'
 import { getAuthClient } from '../../services/auth'
 import { createWorkspacePermissions } from '../../services/permissions'
 import { createWorkspaceStore } from '../../store'
+import { rememberedStripeOrganizationId } from '../../services/stripe'
 
 const WorkspaceLoginPage = lazy(() => import('../../pages/LoginPage').then(page => ({ default: page.LoginPage })))
 
@@ -45,7 +46,7 @@ export function WorkspaceProvider({ children, keepLoginDestination = false }) {
 function WorkspaceSession({ session, children }) {
   const { organizationId: linkedOrganizationId } = useParams()
   const navigate = useNavigate()
-  const [selectedId, setSelectedId] = useState(linkedOrganizationId || null)
+  const [selectedId, setSelectedId] = useState(linkedOrganizationId || rememberedStripeOrganizationId())
   const [lastLinkedId, setLastLinkedId] = useState(linkedOrganizationId)
   // Remember a linked workspace when navigation returns to ordinary app routes.
   if (linkedOrganizationId !== lastLinkedId) {

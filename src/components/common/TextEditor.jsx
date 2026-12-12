@@ -77,14 +77,18 @@ function ToolbarButton({ label, keys, active, disabled, onClick, children }) {
 
 function readState(editor) {
   const text = editor.getText().trim()
-  const style = editor.getAttributes('textStyle')
-  const image = editor.isActive('image') ? editor.getAttributes('image') : null
-  const inTable = editor.isActive('table')
+  const known = (name) => Boolean(editor.schema.marks[name] || editor.schema.nodes[name])
+  const active = (name) => known(name) && editor.isActive(name)
+  const style = known('textStyle') ? editor.getAttributes('textStyle') : {}
+  const image = active('image') ? editor.getAttributes('image') : null
+  const inTable = active('table')
   const can = () => editor.can()
-  const blockAttrs = editor.isActive('heading') ? editor.getAttributes('heading') : editor.getAttributes('paragraph')
+  const canIndent = (name, lift = false) => Boolean(editor.schema.nodes[name])
+    && (lift ? can().liftListItem(name) : can().sinkListItem(name))
+  const blockAttrs = active('heading') ? editor.getAttributes('heading') : (known('paragraph') ? editor.getAttributes('paragraph') : {})
   return {
-    active: Object.fromEntries([...formats, ...lists, ...blocks, { mark: 'link' }].map(({ mark }) => [mark, editor.isActive(mark)])),
-    block: editor.isActive('heading') ? String(editor.getAttributes('heading').level) : editor.isActive('paragraph') ? 'paragraph' : '',
+    active: Object.fromEntries([...formats, ...lists, ...blocks, { mark: 'link' }].map(({ mark }) => [mark, active(mark)])),
+    block: active('heading') ? String(editor.getAttributes('heading').level) : active('paragraph') ? 'paragraph' : '',
     align: (image ? image.align : blockAttrs.textAlign) || 'left',
     fontSize: style.fontSize || '',
     color: style.color || '',
@@ -93,8 +97,8 @@ function readState(editor) {
     table: inTable ? Object.fromEntries(tableTools.map(({ command }) => [command, can()[command]()])) : null,
     undo: can().undo(),
     redo: can().redo(),
-    indent: can().sinkListItem('listItem') || can().sinkListItem('taskItem'),
-    outdent: can().liftListItem('listItem') || can().liftListItem('taskItem'),
+    indent: canIndent('listItem') || canIndent('taskItem'),
+    outdent: canIndent('listItem', true) || canIndent('taskItem', true),
     words: text ? text.split(/\s+/u).length : 0,
     // Count code points so an emoji is one character, not two.
     characters: Array.from(editor.state.doc.textContent).length,
@@ -108,6 +112,7 @@ function readState(editor) {
 export function TextEditor({
   label, hint, error, required = false, id, name, className = '', disabled = false,
   rows = 5, placeholder = 'Start typing…', value = '', onChange, onBlur, compactToolbar = false,
+  profile,
 }) {
   const autoId = useId()
   const fieldId = id || autoId
@@ -117,16 +122,19 @@ export function TextEditor({
   const [pendingImages, setPendingImages] = useState(0)
   const [expandedToolbar, setExpandedToolbar] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
-  const showAllTools = !compactToolbar || expandedToolbar || fullscreen
+  const descriptionProfile = profile === 'description'
+  const showAllTools = !descriptionProfile && (!compactToolbar || expandedToolbar || fullscreen)
   const minHeight = Math.max(4, Number(rows) || 5) * 1.5
   const describedBy = [
     hint && !error && `${fieldId}-hint`, error && `${fieldId}-error`, `${fieldId}-status`,
   ].filter(Boolean).join(' ')
   // Paste and drop handlers are fixed when the editor is created; they call the latest version.
   const addImagesRef = useRef(null)
+  const profileRef = useRef(profile)
+  profileRef.current = profile
 
   const editor = useEditor({
-    extensions: editorExtensions({ placeholder }),
+    extensions: editorExtensions({ placeholder, profile }),
     content: toEditorHtml(value),
     editable: !disabled,
     editorProps: {
@@ -150,6 +158,11 @@ export function TextEditor({
       },
       handlePaste: (view, event) => {
         const files = imageFilesFrom(event.clipboardData)
+        if (profileRef.current === 'description' && files.length) {
+          event.preventDefault()
+          setNotice('Pictures are not included in these descriptions.')
+          return true
+        }
         if (!files.length) return false
         // Spreadsheets and documents also copy a picture of the selection; keep their text instead.
         const html = event.clipboardData.getData('text/html')
@@ -160,6 +173,11 @@ export function TextEditor({
       },
       handleDrop: (view, event, slice, moved) => {
         if (moved || !event.dataTransfer?.files?.length) return false
+        if (profileRef.current === 'description') {
+          event.preventDefault()
+          setNotice('Pictures are not included in these descriptions.')
+          return true
+        }
         event.preventDefault()
         const files = imageFilesFrom(event.dataTransfer)
         if (!files.length) {
@@ -331,7 +349,9 @@ export function TextEditor({
               </select>
             </div>}
             <div className="text-editor-tool-group" role="group" aria-label="Text formatting">
-              {formats.filter((format) => showAllTools || format.compact).map(({ label: actionLabel, mark, command, icon: Icon, keys }) => (
+              {formats.filter((format) => descriptionProfile
+                ? ['bold', 'italic', 'underline', 'strike'].includes(format.mark)
+                : showAllTools || format.compact).map(({ label: actionLabel, mark, command, icon: Icon, keys }) => (
                 <ToolbarButton key={mark} label={actionLabel} keys={keys} active={Boolean(state?.active[mark])} disabled={locked}
                   onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
               ))}
@@ -351,7 +371,7 @@ export function TextEditor({
               ))}
             </div>}
             <div className="text-editor-tool-group" role="group" aria-label="Lists">
-              {lists.filter((list) => showAllTools || list.compact).map(({ label: actionLabel, mark, command, icon: Icon }) => (
+              {lists.filter((list) => !descriptionProfile && (showAllTools || list.compact) || (descriptionProfile && list.mark !== 'taskList' && list.compact)).map(({ label: actionLabel, mark, command, icon: Icon }) => (
                 <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked}
                   onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
               ))}
@@ -367,7 +387,11 @@ export function TextEditor({
                 onClick={openLink}><Link2 size={16} /></ToolbarButton>
               {showAllTools && <ToolbarButton label="Remove link" disabled={locked || !state?.active.link}
                 onClick={() => run('unsetLink')}><Unlink size={16} /></ToolbarButton>}
-              <ToolbarButton label="Insert image" active={panel?.type === 'image'} disabled={locked} onClick={() => togglePanel('image')}><ImagePlus size={16} /></ToolbarButton>
+              {descriptionProfile && blocks.filter((block) => block.mark === 'blockquote').map(({ label: actionLabel, mark, command, icon: Icon }) => (
+                <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked}
+                  onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
+              ))}
+              {!descriptionProfile && <ToolbarButton label="Insert image" active={panel?.type === 'image'} disabled={locked} onClick={() => togglePanel('image')}><ImagePlus size={16} /></ToolbarButton>}
               {showAllTools && <>
                 <ToolbarButton label="Insert table" disabled={locked || Boolean(state?.table)}
                   onClick={() => run('insertTable', { rows: 3, cols: 3, withHeaderRow: true })}><Table size={16} /></ToolbarButton>

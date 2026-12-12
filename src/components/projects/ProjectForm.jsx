@@ -1,6 +1,6 @@
 import { memberLabel } from '../../utils/format'
 import { useEffect, useRef, useState } from 'react'
-import { Building2, CalendarDays, ChevronDown, FolderKanban, Users } from 'lucide-react'
+import { ChevronDown, Users } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
@@ -17,7 +17,8 @@ import { ProjectClient } from './ProjectReferences'
 import '../../styles/projects.css'
 
 /**
- * Add a new project, or edit one when `project` is passed.
+ * Start a new project, or edit one when `project` is passed.
+ * Only the client and the name are needed; everything else is optional and clearly marked.
  * `saved(receipt)` runs after a successful save.
  */
 export function ProjectForm({ project, close, saved }) {
@@ -87,13 +88,13 @@ export function ProjectForm({ project, close, saved }) {
   const contactChanged = contactId !== (project?.contactId || '')
 
   return <Dialog
-    title={isEdit ? 'Edit project' : 'Add project'}
-    description={isEdit ? `${project.reference} · Update the details and save.` : 'Start with a client and a name. You can add details later.'}
-    size="xl" className="project-create-dialog" close={close} locked={locked}
+    title={isEdit ? 'Edit project' : 'Let’s start with your project'}
+    description={isEdit ? `${project.reference} · Update the details and save.` : 'Pick the client and give the project a name. Everything else is optional, and you can change it later.'}
+    size="lg" className="project-create-dialog" close={close} locked={locked}
     hasUnsavedChanges={form.formState.isDirty || contactChanged || assignmentsChanged || mutation.uncertain}>
     <AppFormProvider form={form} animated={false} onSubmit={submit} className="project-create-form"
       onInvalid={errors => {
-        // The client picker is in the side panel; bring it into view when it is missing.
+        // Bring the client picker into view when it is the field that is missing.
         if (errors.clientId && !errors.name) {
           const input = clientPanel.current?.querySelector('button[aria-haspopup="listbox"]')
           input?.scrollIntoView({ block: 'center' })
@@ -101,34 +102,8 @@ export function ProjectForm({ project, close, saved }) {
         }
       }}>
       <div className="project-create-body">
-        <section className="project-create-main" aria-label="Project details">
-          <div className="project-section-heading"><FolderKanban size={18} aria-hidden="true" /><h3>Project details</h3></div>
-          <FormTextField name="name" label="Project name" required maxLength={160} disabled={locked} placeholder="e.g. Annual conference merchandise" />
-          <FormTextEditor name="brief" label="Project brief" rows={6} compactToolbar disabled={locked}
-            placeholder="What are you planning for this client?" hint="Optional." />
-
-          {canAssign && <details className="project-assignments" open={isEdit || undefined}
-            onToggle={event => setShowAssignments(event.currentTarget.open)}>
-            <summary><Users size={17} aria-hidden="true" /><span>Team assignments <small>Optional</small></span><ChevronDown size={16} aria-hidden="true" /></summary>
-            <div className="project-assignment-body">
-              {!isEdit && <p className="muted">You own this project by default. Assign people whenever you’re ready.</p>}
-              <ErrorNotice error={options.error} retry={options.reload} />
-              <div className="project-assignment-grid">
-                {Object.entries(projectAssignments).map(([key, label]) => <Field key={key} label={label}
-                  value={assignments[key] || ''} disabled={locked || options.loading || Boolean(options.error)}
-                  onChange={event => changeAssignment(key, event.target.value)}>
-                  {assignmentChoices(key, isEdit, project?.[key], options.data?.items)}
-                </Field>)}
-              </div>
-              {options.data?.clientRepSuggestion && <p className="muted">
-                Suggested client representative: {options.data.clientRepSuggestion.label || 'Client account manager'}.
-              </p>}
-            </div>
-          </details>}
-        </section>
-
-        <aside ref={clientPanel} className="project-create-sidebar" aria-label="Client and delivery">
-          <div className="project-section-heading"><Building2 size={18} aria-hidden="true" /><h3>Client & contact</h3></div>
+        <section ref={clientPanel} className="project-create-section" aria-labelledby="project-form-who">
+          <h3 id="project-form-who"><span className="project-form-number" aria-hidden="true">1</span>Who is it for?</h3>
           {isEdit
             ? <div className="project-locked-client"><span className="muted">Client</span><ProjectClient clientId={project.clientId} /></div>
             : <ReferenceSelect path={`${workspace.base}/clients`} label="Client" required compact value={clientId}
@@ -138,18 +113,48 @@ export function ProjectForm({ project, close, saved }) {
                   form.setValue('clientId', value, { shouldDirty: true, shouldValidate: true })
                   setContactId('')
                 }} />}
-          <p className="project-help">{isEdit ? 'The client can’t be changed after a project is created.' : 'The client stays linked to this project.'}</p>
+          {isEdit && <p className="project-help">The client can’t be changed after a project is created.</p>}
           {clientId && workspace.can('contacts.view') && <ReferenceSelect key={clientId} path={`${workspace.base}/clients/${clientId}/contacts`}
-            label="Client contact" value={contactId} onChange={setContactId} query={{ state: 'active' }} disabled={locked} compact
-            emptyLabel="No contact" />}
+            label="Contact person" value={contactId} onChange={setContactId} query={{ state: 'active' }} disabled={locked} compact
+            emptyLabel="No contact person" />}
+          {clientId && workspace.can('contacts.view') && <p className="project-help">Optional · The person at the client you deal with.</p>}
+          {!clientId && !isEdit && workspace.can('contacts.view') && <p className="project-help">Choose a client first. You can then pick a contact person (optional).</p>}
+        </section>
 
-          <div className="project-section-heading project-delivery-heading"><CalendarDays size={18} aria-hidden="true" /><h3>Delivery</h3></div>
-          <FormTextField name="requestedInHandsDate" label="Requested in-hands date" type="date" disabled={locked}
-            hint="Optional · When the client wants the goods." />
-        </aside>
+        <section className="project-create-section" aria-labelledby="project-form-what">
+          <h3 id="project-form-what"><span className="project-form-number" aria-hidden="true">2</span>What is the project?</h3>
+          <FormTextField name="name" label="Project name" required maxLength={160} disabled={locked} placeholder="e.g. Annual conference merchandise" />
+          <FormTextEditor name="brief" label="Short description" rows={4} compactToolbar disabled={locked}
+            placeholder="What is your client planning? e.g. Welcome kits for 200 new staff." hint="Optional." />
+        </section>
+
+        <section className="project-create-section" aria-labelledby="project-form-when">
+          <h3 id="project-form-when"><span className="project-form-number" aria-hidden="true">3</span>When is it needed?</h3>
+          <FormTextField name="requestedInHandsDate" label="Delivery date" type="date" disabled={locked}
+            hint="Optional · The date your client needs everything in hand." />
+        </section>
+
+        {canAssign && <details className="project-assignments" open={isEdit || undefined}
+          onToggle={event => setShowAssignments(event.currentTarget.open)}>
+          <summary><Users size={17} aria-hidden="true" /><span>Assign team members <small>Optional</small></span><ChevronDown size={16} aria-hidden="true" /></summary>
+          <div className="project-assignment-body">
+            {!isEdit && <p className="muted">You own this project unless you choose someone else. Add other people whenever you’re ready.</p>}
+            <ErrorNotice error={options.error} retry={options.reload} />
+            <div className="project-assignment-grid">
+              {Object.entries(projectAssignments).map(([key, label]) => <Field key={key} label={label}
+                value={assignments[key] || ''} disabled={locked || options.loading || Boolean(options.error)}
+                onChange={event => changeAssignment(key, event.target.value)}>
+                {assignmentChoices(key, isEdit, project?.[key], options.data?.items)}
+              </Field>)}
+            </div>
+            {options.data?.clientRepSuggestion && <p className="muted">
+              Suggested client representative: {options.data.clientRepSuggestion.label || 'Client account manager'}.
+            </p>}
+          </div>
+        </details>}
       </div>
       <footer className="project-create-footer">
-        <SaveFooter mutation={mutation} close={close} label={isEdit ? 'Save changes' : 'Add project'} disabled={!allowed}
+        <SaveFooter mutation={mutation} close={close} label={isEdit ? 'Save changes' : 'Create project'} disabled={!allowed}
           onClear={() => { setContactId(project?.contactId || ''); setAssignments(initialAssignments) }} />
       </footer>
     </AppFormProvider>

@@ -7,5 +7,7 @@ export const notesHtmlSchema = z.string()
   .default('')
 
 export const masterDescriptionSchema = z.string().trim().normalize('NFC')
+  .max(500, 'Use 500 characters or fewer, including formatting.')
+  .refine((value) => new TextEncoder().encode(value).length <= 2000, 'This description is too large to save.')
   .refine((value) => value.isWellFormed() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value.replace(/\r\n|\n/g, '')),
     'Remove invalid characters from the description.')

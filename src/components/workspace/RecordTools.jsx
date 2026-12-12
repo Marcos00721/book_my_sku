@@ -13,6 +13,22 @@ const valueText = (value) =>
       ? JSON.stringify(value)
       : String(value)
 
+function HistoryValue({ field, value }) {
+  const name = String(field || '').split(' / ').at(-1)
+  if (name === 'description' && typeof value === 'string' && value) {
+    return <RichText value={value} profile="description" />
+  }
+  return valueText(value)
+}
+
+function revisionText(event) {
+  if (event.beforeRevision != null || event.afterRevision != null) {
+    return `Revision ${valueText(event.beforeRevision)} → ${valueText(event.afterRevision)}`
+  }
+  if (event.revision != null) return `Revision ${event.revision}`
+  return 'Revision Not set'
+}
+
 export function Pager({ resource, pages, setPages, label = 'records' }) {
   return (
     <Pagination
@@ -249,15 +265,18 @@ export function ActivityHistory({
   title = 'Activity history',
   filters = {},
   actions = [],
+  categoryOptions = [],
   allowActorFilter = false,
 }) {
   const [pages, setPages] = useState([])
   const [action, setAction] = useState('')
+  const [category, setCategory] = useState('')
   const [actorId, setActorId] = useState('')
   const resource = useResource(
     queryPath(path, {
       ...filters,
       action,
+      category: filters.category || category,
       ...(allowActorFilter ? { actorId } : {}),
       limit: 25,
       after: pages.at(-1),
@@ -294,6 +313,23 @@ export function ActivityHistory({
               </option>
             ))}
           </Field>
+          {categoryOptions.length > 0 && !filters.category && (
+            <Field
+              label="Category"
+              value={category}
+              onChange={(event) => {
+                setCategory(event.target.value)
+                setPages([])
+              }}
+            >
+              <option value="">All categories</option>
+              {categoryOptions.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Field>
+          )}
           {allowActorFilter && (
             <Field
               label="Actor ID filter"
@@ -372,17 +408,15 @@ export function ActivityHistory({
                             .map((change, index) => (
                               <tr key={index}>
                                 <th>{change.field}</th>
-                                <td>{valueText(change.before)}</td>
-                                <td>{valueText(change.after)}</td>
+                                <td><HistoryValue field={change.field} value={change.before} /></td>
+                                <td><HistoryValue field={change.field} value={change.after} /></td>
                               </tr>
                             ))}
                         </tbody>
                       </table>
                     </div>
                     <p>
-                      Event: {event.id} · Revision{' '}
-                      {valueText(event.beforeRevision)} →{' '}
-                      {valueText(event.afterRevision)}
+                      Event: {event.id} · {revisionText(event)}
                     </p>
                   </details>
                 </article>

@@ -83,6 +83,11 @@ export async function mockProcurementApi(page, { owner = true } = {}) {
     if (path === `${base}/clients/${clientId}`) return reply({ _id: clientId, name: 'Acme Studio', __v: 7, defaultShippingAddressId: clientAddress })
     if (path === `${base}/clients/${clientId}/addresses`) return reply({ items: [{ id: clientAddress, revision: 3, label: 'Warehouse', usage: 'shipping', address: { line1: '1 Main St', city: 'Austin' }, readiness: { complete: true } }], next: null })
     if (path === `${projectUrl}/quote`) return reply({ selectionContext: { issuer: null }, quote: { quoteNumber: 'QTE-ABCD1234', status: 'active', quoteRevision: 2 }, issued: { issuedRevisionId: 'i1' } })
+    // One product line and saved pricing, so the project steps up to the quote are done.
+    if (path === `${projectUrl}/lines`) return reply({ setRevision: 4, items: [{ _id: 'l1', revision: 2, productId: 'pr1', state: 'active', blockers: [], selections: [{ id: redSel, demandEach: 100 }] }], next: null })
+    if (path === `${projectUrl}/goods-pricing-revisions/current`) return reply({ pricingRevision: 1, latestRevisionId: 'g1', draftComparison: 'same', revision: { _id: 'g1', items: [] } })
+    if (path === `${projectUrl}/decoration-pricing-revisions/current`) return reply({ decorationRevision: 1, latestRevisionId: 'd1', draftComparison: 'same', revision: { _id: 'd1', components: [], evidence: [] } })
+    if (path === `${projectUrl}/quote-draft-revisions/current`) return reply({ draftRevision: 1, latestRevisionId: 'q1', revision: { _id: 'q1', treatments: [], goodsEvidence: { _id: 'g1' }, decorationEvidence: { _id: 'd1' } } })
     if (path === `${projectUrl}/sales-orders`) return reply({ items: [{ _id: orderId, orderNumber: 'SO-ZX81QW55', status: 'confirmed', issuedRevisionId: 'i1', createdAt: '2026-12-04T12:00:00.000Z' }], next: null })
     if (path === orderUrl) return reply({
       orderId, orderNumber: 'SO-ZX81QW55', orderRevisionId: '507f1f77bcf86cd7994392a2', documentHash: '6'.repeat(64), clientId, status: 'confirmed', document,

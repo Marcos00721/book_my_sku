@@ -121,7 +121,7 @@ export function InvoiceDialog({ reference, orders, invoices, draftId: initialDra
     if (response) done(response.data)
   }
 
-  const title = review?.status === 'issued' ? 'Invoice' : draft ? 'Draft invoice' : 'New invoice'
+  const title = review?.status === 'issued' ? 'Invoice' : draft ? 'Draft invoice' : 'Create invoice'
 
   if (loadError) {
     return <Dialog title={title} size="md" close={close}>

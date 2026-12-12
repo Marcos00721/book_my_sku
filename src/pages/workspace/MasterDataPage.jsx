@@ -160,6 +160,10 @@ function ReferenceLists({ workspace }) {
                 'master.archive',
                 'master.restore',
               ]}
+              categoryOptions={Object.entries(categoryDetails).map(([value, details]) => ({
+                value,
+                label: details.label,
+              }))}
             />
           ) : (
             <>
@@ -221,10 +225,21 @@ function ReferenceLists({ workspace }) {
                   entries.
                 </p>
               )}
-              <ErrorNotice
-                error={entries.error}
-                retry={entries.reload}
-              />
+              {workspace.owner && !workspace.writesAllowed && (
+                <p className="notice">
+                  You can review these lists and their history. Saving stays off until billing allows workspace changes.
+                </p>
+              )}
+              {entries.error?.code === 'MASTER_DATA_NOT_INITIALIZED' ? (
+                <Empty title="These lists are not set up for this workspace">
+                  Contact support{entries.error.requestId ? ` and include request ${entries.error.requestId}` : ''}. This workspace does not need another payment.
+                </Empty>
+              ) : (
+                <ErrorNotice
+                  error={entries.error}
+                  retry={entries.reload}
+                />
+              )}
               {canEdit && (
                 <div className="reference-order-toolbar">
                   <p id="reference-order-instructions" className="muted">
@@ -298,7 +313,7 @@ function ReferenceLists({ workspace }) {
                           <td data-label="Source">
                             <Badge tone={entry.source ? 'info' : 'default'}>
                               {entry.source
-                                ? `Template v${entry.source.version}`
+                                ? `Template v${entry.source.version}${entry.source.key ? ` · ${entry.source.key}` : ''}`
                                 : 'Workspace entry'}
                             </Badge>
                           </td>
@@ -405,6 +420,7 @@ function ReferenceLists({ workspace }) {
           entry={editing}
           category={details}
           close={() => setEditing(null)}
+          onOpenExisting={(match) => setEditing(match)}
           saved={() => {
             if (!editing.id) clearFilters()
             setEditing(null)

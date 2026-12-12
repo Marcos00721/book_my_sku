@@ -1,26 +1,10 @@
 /* Quote tab on the project page. Uses the shared theme tokens only. */
 
-/* ---------- Step bar ---------- */
-.quote-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-xs); margin: 0 0 var(--space-lg); padding: 0; list-style: none; counter-reset: none; }
-.quote-steps li { position: relative; min-width: 0; }
-.quote-steps button { display: flex; align-items: center; gap: var(--space-sm); width: 100%; padding: var(--space-sm) var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md);
-  background: rgb(var(--color-surface-muted) / .25); color: rgb(var(--color-text-muted)); font: inherit; font-size: .875rem; text-align: left; cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
-.quote-steps button:hover { border-color: rgb(var(--color-primary) / .45); color: rgb(var(--color-text-base)); }
-.quote-steps button:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
-.quote-step-number { flex-shrink: 0; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: var(--radius-pill); background: rgb(var(--color-surface-muted)); font-weight: 600; font-size: .8125rem; }
-.quote-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.quote-steps .is-active button { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary-soft) / .55); color: rgb(var(--color-text-base)); }
-.quote-steps .is-active .quote-step-number { background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
-.quote-steps .is-done .quote-step-number { background: rgb(var(--color-success)); color: rgb(var(--color-surface)); }
-
 /* ---------- Step panels ---------- */
 .quote-step { display: grid; gap: var(--space-md); animation: project-fade-in var(--duration-normal) var(--ease-decelerate); }
 .quote-step-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
 .quote-step-head h2 { margin: 0 0 var(--space-tiny); font-size: 1.125rem; }
 .quote-step-head p { margin: 0; max-width: 42rem; }
-/* Step 1 lists the products first, then their prices below this divider. */
-.quote-step-divider { margin-top: var(--space-sm); padding-top: var(--space-lg); border-top: 1px solid rgb(var(--color-border-subtle)); }
 .quote-step .project-products.is-embedded { animation: none; }
 .quote-step .project-products.is-embedded .project-results-heading h2 { font-size: 1.125rem; }
 .quote-step-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
@@ -57,6 +41,14 @@
 .quote-toggle button:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: -2px; }
 
 /* ---------- Forms inside steps ---------- */
+.quote-field { position: relative; min-width: 0; }
+.quote-field .crm-label { display: flex; align-items: center; min-height: 1.625rem; padding-right: 2rem; }
+.quote-field.has-add .crm-label { padding-right: 3.85rem; }
+.quote-field-tools { position: absolute; z-index: 1; top: 0; right: 0; display: flex; align-items: center; gap: 0.125rem; }
+.quote-field-tools .quote-field-tool {
+  width: 1.625rem; height: 1.625rem; min-width: 1.625rem; min-height: 1.625rem; padding: 0;
+}
+.quote-field-note { grid-column: 1 / -1; margin: 0; font-size: .8125rem; }
 .quote-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
 .quote-form-grid .is-wide { grid-column: 1 / -1; }
 .quote-check { display: flex; gap: var(--space-sm); align-items: flex-start; font-size: .9rem; cursor: pointer; }
@@ -88,11 +80,9 @@
 }
 
 @media (max-width: 760px) {
-  .quote-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .quote-form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 420px) {
-  .quote-steps button { padding: var(--space-xs) var(--space-sm); }
   .quote-step-actions { width: 100%; }
   .quote-step-actions > button { flex: 1; }
 }
@@ -183,4 +173,109 @@
 @media (max-width: 760px) {
   .invoice-charge-inputs { grid-template-columns: minmax(0, 1fr); width: 100%; }
   .invoice-row-amount small { display: none; }
+}
+
+/* ---------- Guided steps: shared bits ---------- */
+.quote-step-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm) var(--space-md); }
+.quote-how { display: flex; align-items: flex-start; gap: var(--space-xs); max-width: 44rem; margin: 0; color: rgb(var(--color-text-muted)); font-size: .875rem; }
+.quote-how > svg { flex-shrink: 0; margin-top: .15rem; color: rgb(var(--color-primary-ink)); }
+.quote-how strong { color: rgb(var(--color-text-base)); font-weight: 600; }
+.quote-busy { margin: 0; font-size: .875rem; }
+.quote-table-wrap[aria-busy="true"] { opacity: .6; transition: opacity var(--duration-fast) var(--ease-standard); }
+.quote-table td.is-number small { font-size: .75rem; font-weight: 400; }
+
+/* Step 4: empty state, added items and confirmation */
+.quote-empty-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); padding: var(--space-lg);
+  border: 1px dashed rgb(var(--color-border-control)); border-radius: var(--radius-lg); background: rgb(var(--color-surface-muted) / .25); }
+.quote-empty-choice > div { flex: 1 1 16rem; min-width: 0; }
+.quote-empty-choice p { margin: var(--space-tiny) 0 0; font-size: .875rem; }
+.quote-empty-icon, .quote-placement-icon { display: grid; flex-shrink: 0; place-items: center; border-radius: var(--radius-pill);
+  background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); }
+.quote-empty-icon { width: 2.75rem; height: 2.75rem; }
+.quote-placement-icon { width: 2rem; height: 2rem; }
+.quote-placement-list li { flex-wrap: nowrap; justify-content: flex-start; }
+.quote-placement-list li > div { flex: 1; }
+.quote-added { display: flex; align-items: center; gap: var(--space-xs); margin: 0; padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md); background: rgb(var(--color-success-muted) / .55); font-size: .875rem;
+  animation: project-fade-in var(--duration-normal) var(--ease-decelerate); }
+
+/* Step 5: the two charging choices */
+.charge-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); min-width: 0; margin: 0; padding: 0; border: 0; }
+.charge-choice { position: relative; display: flex; align-items: flex-start; gap: var(--space-md); min-width: 0; padding: var(--space-md) var(--space-lg);
+  border: 1.5px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-lg); background: rgb(var(--color-surface) / .7); cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
+.charge-choice:hover { border-color: rgb(var(--color-primary) / .55); }
+.charge-choice:has(input:focus-visible) { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
+.charge-choice.is-checked { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary-soft) / .45); box-shadow: 0 6px 20px rgb(var(--color-primary) / .12); }
+.charge-choices:disabled .charge-choice { cursor: default; }
+/* The real radio covers the whole card, so a click anywhere on it chooses it. */
+.charge-choice input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.charge-choice-icon { display: grid; flex-shrink: 0; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md);
+  background: rgb(var(--color-surface-muted)); color: rgb(var(--color-text-muted)); }
+.charge-choice.is-checked .charge-choice-icon { background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
+.charge-choice-text { display: grid; flex: 1; gap: var(--space-tiny); min-width: 0; font-size: .875rem; color: rgb(var(--color-text-muted)); }
+.charge-choice-text strong { color: rgb(var(--color-text-base)); font-size: 1rem; }
+.charge-choice-text small { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px dashed rgb(var(--color-border-subtle));
+  color: rgb(var(--color-text-base)); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.charge-choice-check { flex-shrink: 0; color: rgb(var(--color-primary)); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.charge-choice.is-checked .charge-choice-check { opacity: 1; }
+.quote-mixed-note { display: flex; align-items: center; gap: var(--space-xs); margin: 0; font-size: .875rem; }
+.charge-each > .quote-table-wrap { margin: 0 var(--space-md) var(--space-md); }
+
+/* Step 6: quote form beside a running summary */
+.quote-prepare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem); gap: var(--space-lg); align-items: start; }
+.quote-prepare-main { display: grid; gap: var(--space-md); min-width: 0; }
+.quote-section { display: grid; gap: var(--space-md); min-width: 0; margin: 0; padding: var(--space-md) var(--space-lg) var(--space-lg);
+  border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-lg); }
+.quote-section > legend { display: flex; align-items: center; gap: var(--space-sm); padding: 0 var(--space-xs); font-size: .9375rem; font-weight: 600; }
+.quote-section-number { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-pill);
+  background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); font-size: .75rem; font-weight: 700; }
+.quote-charge-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-md); align-items: start; }
+.quote-confirm { padding: var(--space-sm) var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
+.quote-confirm > span { display: grid; gap: var(--space-tiny); }
+.quote-confirm.has-error { border-color: rgb(var(--color-danger) / .6); }
+.quote-form-summary { margin: 0; font-size: .875rem; }
+.quote-prepare-actions { justify-content: flex-end; padding-top: var(--space-sm); border-top: 1px solid rgb(var(--color-border-subtle)); }
+.quote-textarea small.field-error { font-weight: 400; }
+/* Sits below the pinned project header while the form scrolls. */
+.quote-summary-card { position: sticky; top: calc(var(--workspace-sticky-top, 52px) + var(--sticky-chrome-height, 0px) + var(--space-md)); display: grid; gap: var(--space-sm); padding: var(--space-md) var(--space-lg);
+  border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-lg); background: rgb(var(--color-surface-muted) / .3); }
+.quote-summary-card h3 { margin: 0; font-size: .9375rem; }
+.quote-summary-card dl { display: grid; margin: 0; }
+.quote-summary-card dl > div { display: flex; justify-content: space-between; gap: var(--space-sm); padding: var(--space-xs) 0; border-top: 1px solid rgb(var(--color-border-subtle)); font-size: .875rem; }
+.quote-summary-card dl > div:first-child { border-top: 0; }
+.quote-summary-card dt { color: rgb(var(--color-text-muted)); }
+.quote-summary-card dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.quote-summary-card .is-total { margin-top: var(--space-xs); padding-top: var(--space-sm); border-top: 2px solid rgb(var(--color-border-control)); font-size: 1rem; }
+.quote-summary-card .is-total dt { color: rgb(var(--color-text-base)); font-weight: 600; }
+.quote-summary-card > p { margin: 0; font-size: .8125rem; }
+.quote-issued-hint { margin: 0; font-size: .875rem; }
+
+/* Step 7: waiting for the client, and how they approved */
+.approval-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
+.approval-waiting > div { flex: 1 1 18rem; min-width: 0; }
+.approval-waiting h2 { margin: 0 0 var(--space-tiny); font-size: 1.125rem; }
+.approval-waiting p { margin: 0; }
+.approval-waiting-icon { display: grid; flex-shrink: 0; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--radius-pill);
+  background: rgb(var(--color-warning-muted) / .8); color: rgb(var(--color-text-base)); }
+.choice-chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.choice-chip { position: relative; display: inline-flex; align-items: center; gap: var(--space-xs); padding: .45rem .9rem;
+  border: 1px solid rgb(var(--color-border-control)); border-radius: var(--radius-pill); color: rgb(var(--color-text-muted)); font-size: .875rem; cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.choice-chip:hover { border-color: rgb(var(--color-primary) / .55); color: rgb(var(--color-text-base)); }
+.choice-chip:has(input:focus-visible) { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
+.choice-chip.is-checked { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
+.choice-chip input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+@media (prefers-reduced-motion: reduce) {
+  .quote-added, .charge-choice, .charge-choice-check { animation: none; transition: none; }
+}
+@media (max-width: 1100px) {
+  .quote-prepare { grid-template-columns: minmax(0, 1fr); }
+  .quote-summary-card { position: static; order: -1; }
+}
+@media (max-width: 760px) {
+  .charge-choices, .quote-charge-row { grid-template-columns: minmax(0, 1fr); }
+  .charge-choice { padding: var(--space-md); }
+  .quote-section { padding: var(--space-sm) var(--space-md) var(--space-md); }
 }

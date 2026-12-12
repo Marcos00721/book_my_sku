@@ -1,54 +1,101 @@
-import { useState } from 'react'
-import { AlertTriangle, Calculator, Info, Paintbrush, Plus, Save, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, Info, Paintbrush, Pencil, Plus, Save, Trash2 } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useMutation } from '../../../hooks/useMutation'
 import { useResource } from '../../../hooks/useResource'
+import { readData } from '../../../services/workspace'
 import { decorationLocationsPath, decorationPricingPaths, loadDecorationOptions, reviewDecorationPricing, saveDecorationPricingRequest } from '../../../api/projects'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
+import { useUnsavedChanges } from '../journey/journeyGuard'
 import { AddDecorationDialog } from './AddDecorationDialog'
 import { optionLabel } from './quoteHelpers'
 import { DecorationChargesTable } from './DecorationChargesTable'
 import { DecorationMockups } from './DecorationMockups'
 import { HistoryPanel } from './HistoryPanel'
 
-/** Step 2: decoration (printing, embroidery, setup) prices. A quote needs at least one. */
+/**
+ * Step 4: printing, embroidery and other customization (decoration pricing in the API).
+ * A quote needs at least one. With nothing saved yet the step opens ready to add one,
+ * and the cost is worked out every time something is added or removed.
+ */
 export function DecorationStep({ reference, project, lines, decoration, canEdit, saved }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
-  const [editing, setEditing] = useState(false)
+  const savedRevision = decoration.revision
+  const activeLines = lines.items.filter(line => line.selections.some(selection => selection.demandEach > 0))
+  const autoStart = canEdit && !savedRevision && activeLines.length > 0
+  const [editing, setEditing] = useState(autoStart)
   const [options, setOptions] = useState([])
   const [placements, setPlacements] = useState([]) // what the user picked (no server versions)
   const [adding, setAdding] = useState(false)
   const [review, setReview] = useState(null) // { body, result }
-  const [busy, setBusy] = useState('')
+  const [busy, setBusy] = useState(autoStart ? 'loading' : '')
   const [error, setError] = useState(null)
   const [problem, setProblem] = useState('')
+  const [notice, setNotice] = useState('')
+  const [refreshingOptions, setRefreshingOptions] = useState(false)
   const locations = useResource(editing ? decorationLocationsPath(workspace.base) : null)
-  const savedRevision = decoration.revision
 
-  async function startEditing() {
+  const savedIds = (savedRevision?.placements || []).map(placement => placement.placementId).join()
+  useUnsavedChanges(editing && placements.map(placement => placement.placementId).join() !== savedIds)
+
+  function startEditing() {
     setEditing(true)
     setReview(null)
     setError(null)
+    setNotice('')
     setBusy('loading')
+    loadOptions({ cancelled: false })
+  }
+
+  async function loadOptions(control) {
     try {
-      setOptions(await loadDecorationOptions(workspace.base, reference))
+      const list = await loadDecorationOptions(workspace.base, reference)
+      if (control.cancelled) return
+      setOptions(list)
       setPlacements((savedRevision?.placements || []).map(intentFromSaved))
     } catch (problem) {
-      setError(problem)
+      if (!control.cancelled) setError(problem)
     } finally {
-      setBusy('')
+      if (!control.cancelled) setBusy('')
     }
   }
 
+  useEffect(() => {
+    if (!autoStart) return undefined
+    const control = { cancelled: false }
+    loadOptions(control)
+    return () => { control.cancelled = true }
+    // Runs once, when the step opens with nothing saved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function reloadOptions() {
+    setRefreshingOptions(true)
+    setError(null)
+    try {
+      setOptions(await loadDecorationOptions(workspace.base, reference))
+    } catch (problem) {
+      setError(problem)
+    } finally {
+      setRefreshingOptions(false)
+    }
+  }
+
+  async function reloadLocations() {
+    locations.accept(await readData(decorationLocationsPath(workspace.base)))
+  }
+
+  // Every change prices the full list again, so the cost on screen is always current.
   function changePlacements(next) {
     setPlacements(next)
     setReview(null)
     setProblem('')
+    if (next.length) calculate(next)
   }
 
-  async function calculate() {
-    const built = buildBody({ placements, lines, options, locations: locations.data?.items || [], project, decoration })
+  async function calculate(list = placements) {
+    const built = buildBody({ placements: list, lines, options, locations: locations.data?.items || [], project, decoration })
     if (typeof built === 'string') return setProblem(built)
     setProblem('')
     setBusy('calculating')
@@ -68,8 +115,15 @@ export function DecorationStep({ reference, project, lines, decoration, canEdit,
     if (response) {
       setEditing(false)
       setReview(null)
-      saved('Decoration prices saved.')
+      saved('Printing & embroidery saved.')
     }
+  }
+
+  function cancel() {
+    setEditing(false)
+    setReview(null)
+    setNotice('')
+    mutation.reset()
   }
 
   // Text like "Crew tee · Front" for a placement, from saved or freshly calculated data.
@@ -82,89 +136,102 @@ export function DecorationStep({ reference, project, lines, decoration, canEdit,
     return placement ? `${placement.currentSource?.productName || 'Product'} · ${placement.location?.label || 'Location'}` : ''
   }
 
-  const activeLines = lines.items.filter(line => line.selections.some(selection => selection.demandEach > 0))
-
   // Mockups follow the saved decoration, one per placement.
   const mockupPlacements = (savedRevision?.placements || []).map(placement => ({
     placementId: placement.placementId,
     designKey: placement.designKey,
     lineId: placement.lineId,
-    title: describeSaved(placement.placementId) || 'Decoration',
+    title: describeSaved(placement.placementId) || 'Customization',
     location: savedRevision.evidence?.find(item => item.placementId === placement.placementId)?.location?.label || '',
   }))
+  const canAddMore = options.length > 0 && (locations.data?.items || []).length > 0
+  const addButton = (label, variant) => <Action variant={variant} onClick={() => setAdding(true)} disabled={!canAddMore || mutation.pending}>
+    <Plus size={16} aria-hidden="true" />{label}
+  </Action>
 
-  return <section className="quote-step" aria-label="Decoration prices">
-    <div className="quote-step-head">
-      <div>
-        <h2>Decoration</h2>
-        <p className="muted">Add the printing or embroidery for each product. A quote needs at least one decoration.</p>
-      </div>
-      {canEdit && !editing && <Action onClick={startEditing} disabled={!activeLines.length}>
-        <Paintbrush size={16} aria-hidden="true" />{savedRevision ? 'Edit decoration' : 'Add decoration'}
-      </Action>}
-    </div>
-
-    {!activeLines.length && <Empty title="Add products with quantities first">Decoration is priced per product and quantity.</Empty>}
+  return <section className="quote-step" aria-label="Printing and embroidery">
+    {!activeLines.length && <Empty title="Add products with quantities first">Printing and embroidery are priced for each product and quantity.</Empty>}
     {!editing && decoration.draftComparison === 'changed' && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
-      <p>The project or its products changed after decoration was saved. Edit the decoration and calculate again.</p></div>}
-    <ErrorNotice error={error} retry={editing ? calculate : undefined} />
+      <p>Your products or project changed after this was saved. Click “Edit” below, check it, and save again.</p></div>}
+    <ErrorNotice error={error} retry={editing && placements.length ? () => calculate() : undefined} />
     <ErrorNotice error={locations.error} retry={locations.reload} />
 
     {!editing && (savedRevision
-      ? <DecorationChargesTable components={savedRevision.components} total={savedRevision.decorationSale} describePlacement={describeSaved} />
-      : activeLines.length > 0 && <div className="quote-callout"><Info size={16} aria-hidden="true" /><p>No decoration saved yet.</p></div>)}
+      ? <>
+          <DecorationChargesTable components={savedRevision.components} total={savedRevision.decorationSale} describePlacement={describeSaved} />
+          {canEdit && <div className="quote-step-actions">
+            <Action variant="secondary" onClick={startEditing}><Pencil size={16} aria-hidden="true" />Edit printing & embroidery</Action>
+          </div>}
+        </>
+      : activeLines.length > 0 && <div className="quote-callout"><Info size={16} aria-hidden="true" />
+          <p>No printing or embroidery saved yet.</p>
+          {canEdit && <Action variant="text-button" onClick={startEditing}>Add printing or embroidery</Action>}
+        </div>)}
 
-    {editing && (busy === 'loading' || locations.loading) && <ListSkeleton variant="list" label="Loading decoration choices…" />}
+    {editing && (busy === 'loading' || locations.loading) && <ListSkeleton variant="list" label="Loading printing and embroidery choices…" />}
     {editing && busy !== 'loading' && !locations.loading && <>
       {!options.length && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
-        <p>No published decoration price lists were found. Publish one under Decoration first.</p></div>}
+        <p>No printing or embroidery price lists are published yet. {workspace.owner
+          ? 'Add one with the + button in the next window, or under Decoration matrices.'
+          : 'Ask your workspace owner to publish one under Decoration matrices.'}</p></div>}
 
       {placements.length > 0
-        ? <ul className="quote-placement-list">
+        ? <ul className="quote-placement-list" aria-label="Printing and embroidery on this quote">
             {placements.map(placement => <li key={placement.placementId}>
+              <span className="quote-placement-icon" aria-hidden="true"><Paintbrush size={16} /></span>
               <div>
                 <strong>{placementTitle(placement, lines.items, locations.data?.items)}</strong>
                 <span className="muted">{placementDetails(placement, options)}</span>
               </div>
-              <Action variant="icon-button" aria-label="Remove this decoration" title="Remove"
-                onClick={() => changePlacements(placements.filter(item => item.placementId !== placement.placementId))}>
+              <Action variant="icon-button" aria-label={`Remove ${placementTitle(placement, lines.items, locations.data?.items)}`} title="Remove"
+                disabled={mutation.pending}
+                onClick={() => { setNotice(''); changePlacements(placements.filter(item => item.placementId !== placement.placementId)) }}>
                 <Trash2 size={16} aria-hidden="true" />
               </Action>
             </li>)}
           </ul>
-        : <p className="muted">No decoration added yet.</p>}
+        : <div className="quote-empty-choice">
+            <span className="quote-empty-icon" aria-hidden="true"><Paintbrush size={22} /></span>
+            <div>
+              <strong>Nothing added yet</strong>
+              <p className="muted">For example: a 2-color print on the front of a T-shirt, or an embroidered logo on the left chest.</p>
+            </div>
+            {addButton('Add printing or embroidery')}
+          </div>}
 
-      <div>
-        <Action variant="secondary" onClick={() => setAdding(true)} disabled={!options.length || !(locations.data?.items || []).length}>
-          <Plus size={16} aria-hidden="true" />Add decoration
-        </Action>
-      </div>
+      {placements.length > 0 && <div>{addButton('Add another', 'secondary')}</div>}
+      {notice && <p className="quote-added" role="status">{notice}</p>}
 
       {problem && <p className="field-error project-line-error" role="alert">{problem}</p>}
+      {busy === 'calculating' && <p className="muted quote-busy" role="status">Working out the cost…</p>}
       {review && <DecorationChargesTable components={review.result.components} total={review.result.decorationSale} describePlacement={describeReviewed} />}
       {review && !review.result.reviewDigest && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
-        <p>Some decoration can’t be priced. Fix the problems shown in red, then calculate again.</p></div>}
+        <p>Some customization can’t be priced. Fix the problems shown in red, then try again.</p>
+        <Action variant="text-button" onClick={() => calculate()}>Try again</Action></div>}
       <ErrorNotice error={mutation.error} />
 
       <div className="quote-step-actions">
-        <Action variant="secondary" onClick={() => { setEditing(false); setReview(null); mutation.reset() }} disabled={mutation.pending}>Cancel</Action>
-        <Action variant="secondary" onClick={calculate} disabled={!placements.length || busy === 'calculating' || mutation.pending}>
-          <Calculator size={16} aria-hidden="true" />{busy === 'calculating' ? 'Calculating…' : 'Calculate'}
-        </Action>
-        <Action onClick={save} disabled={!review?.result.reviewDigest || mutation.pending}>
-          <Save size={16} aria-hidden="true" />{mutation.pending ? 'Saving…' : mutation.uncertain ? 'Retry save' : 'Save decoration'}
+        {savedRevision && <Action variant="secondary" onClick={cancel} disabled={mutation.pending}>Cancel</Action>}
+        <Action onClick={save} disabled={!review?.result.reviewDigest || busy === 'calculating' || mutation.pending}>
+          <Save size={16} aria-hidden="true" />{mutation.pending ? 'Saving…' : mutation.uncertain ? 'Retry save' : 'Save printing & embroidery'}
         </Action>
       </div>
     </>}
 
     {adding && <AddDecorationDialog lines={activeLines} options={options} locations={locations.data?.items || []}
+      optionsBusy={refreshingOptions}
+      reloadOptions={reloadOptions} reloadLocations={reloadLocations}
       close={() => setAdding(false)}
-      add={placement => { setAdding(false); changePlacements([...placements, placement]) }} />}
+      add={(placement, label) => {
+        setAdding(false)
+        setNotice(`Added: ${label}. The cost is updated below.`)
+        changePlacements([...placements, placement])
+      }} />}
 
     {!editing && mockupPlacements.length > 0 && <DecorationMockups reference={reference} placements={mockupPlacements}
       lines={lines.items} canEdit={canEdit} />}
 
-    {savedRevision && <HistoryPanel path={decorationPricingPaths(workspace.base, reference).history} title="Decoration history"
+    {savedRevision && <HistoryPanel path={decorationPricingPaths(workspace.base, reference).history} title="Printing & embroidery history"
       describe={item => `Version ${item.decorationRevision}`} />}
   </section>
 }
@@ -196,11 +263,11 @@ function buildBody({ placements, lines, options, locations, project, decoration 
     const line = lines.items.find(item => item._id === intent.lineId)
     const option = options.find(item => item.matrixId === intent.matrixId)
     const location = locations.find(item => item.id === intent.locationId)
-    if (!line) return 'A decorated product was removed from the project. Remove its decoration and try again.'
-    if (!option) return 'A decoration price list is no longer published. Remove that decoration and add it again.'
-    if (!location) return 'A decoration location is no longer active. Remove that decoration and add it again.'
+    if (!line) return 'A customized product was removed from the project. Remove its printing or embroidery and try again.'
+    if (!option) return 'A printing or embroidery price list is no longer published. Remove that item and add it again.'
+    if (!location) return 'A position on the product is no longer available. Remove that item and add it again.'
     const selectionIds = intent.selectionIds.filter(id => line.selections.some(selection => selection.id === id))
-    if (!selectionIds.length) return `The options chosen for ${line.catalog.productName} changed. Remove that decoration and add it again.`
+    if (!selectionIds.length) return `The sizes or colors chosen for ${line.catalog.productName} changed. Remove that item and add it again.`
     const placement = {
       placementId: intent.placementId,
       lineId: line._id,
@@ -236,7 +303,7 @@ function buildBody({ placements, lines, options, locations, project, decoration 
 function placementTitle(placement, lines, locations = []) {
   const line = lines.find(item => item._id === placement.lineId)
   const location = locations.find(item => item.id === placement.locationId)
-  return `${line?.catalog.productName || 'Removed product'} · ${location?.label || 'Unknown location'}`
+  return `${line?.catalog.productName || 'Removed product'} · ${location?.label || 'Unknown position'}`
 }
 
 function placementDetails(placement, options) {
@@ -245,6 +312,6 @@ function placementDetails(placement, options) {
   const count = rule?.type === 'stitch'
     ? `${Number(placement.parameter).toLocaleString()} stitches`
     : `${placement.parameter} color${placement.parameter === 1 ? '' : 's'}`
-  const extras = [placement.setupRuleId && 'with setup', placement.extraRuleId && 'with extra charge'].filter(Boolean)
-  return [option ? optionLabel(option) : 'Unavailable decoration', count, ...extras].join(' · ')
+  const extras = [placement.setupRuleId && 'with setup fee', placement.extraRuleId && 'with extra charge'].filter(Boolean)
+  return [option ? optionLabel(option) : 'Unavailable price list', count, ...extras].join(' · ')
 }

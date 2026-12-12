@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, LogOut, Search, X } from "lucide-react";
@@ -141,7 +142,8 @@ export function GlassSidebar({
         if (!drawerRef.current.open) drawerRef.current.showModal();
         mobileSearch.current?.focus();
       } else {
-        setCollapsed(false);
+        // The search is not rendered while collapsed: expand first, then focus it.
+        flushSync(() => setCollapsed(false));
         desktopSearch.current?.focus();
       }
     }
@@ -200,28 +202,27 @@ export function GlassSidebar({
             )}
           </Button>
         </div>
-        <div className="glass-sidebar-search">
-          <Search size={18} aria-hidden="true" />
-          <input
-            ref={mobile ? mobileSearch : desktopSearch}
-            type="search"
-            aria-label="Find a page"
-            placeholder="Find a page…"
-            value={query}
-            onFocus={() => {
-              if (!mobile) setCollapsed(false);
-            }}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && query) {
-                event.preventDefault();
-                event.stopPropagation();
-                setQuery("");
-              }
-            }}
-          />
-          <kbd aria-hidden="true">Ctrl K</kbd>
-        </div>
+        {(mobile || !collapsed) && (
+          <div className="glass-sidebar-search">
+            <Search size={18} aria-hidden="true" />
+            <input
+              ref={mobile ? mobileSearch : desktopSearch}
+              type="search"
+              aria-label="Find a page"
+              placeholder="Find a page…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setQuery("");
+                }
+              }}
+            />
+            <kbd aria-hidden="true">Ctrl K</kbd>
+          </div>
+        )}
         {children && <div className="glass-sidebar-extra">{children}</div>}
         <SidebarNavigation
           groups={groups}

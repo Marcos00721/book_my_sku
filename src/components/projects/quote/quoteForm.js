@@ -80,27 +80,36 @@ export function normalizeAmount(value) {
   return `${Number(whole)}.${cents.padEnd(2, '0')}`
 }
 
-// Simple checks before saving, so the user sees problems next to the form.
-export function checkForm(form) {
-  const problems = []
-  for (const [label, kind, amount, note] of [
-    ['Tax', form.taxKind, form.taxAmount, form.taxNote],
-    ['Freight', form.freightKind, form.freightAmount, form.freightNote],
-  ]) {
-    if (kind === 'supplied_amount' && !/^\d+(\.\d{1,2})?$/.test(String(amount).trim())) {
-      problems.push(`${label}: enter an amount like 25 or 25.50.`)
+// Checks before saving, keyed by form field so each message shows next to its field.
+// `forIssue` adds the fields a quote needs before it can be previewed and finalized.
+export function checkFormFields(form, { forIssue = false } = {}) {
+  const problems = {}
+  for (const [prefix, label] of [['tax', 'Tax'], ['freight', 'Freight']]) {
+    const kind = form[`${prefix}Kind`]
+    const amount = String(form[`${prefix}Amount`]).trim()
+    const note = form[`${prefix}Note`].trim()
+    if (kind === 'supplied_amount' && !/^\d+(\.\d{1,2})?$/.test(amount)) {
+      problems[`${prefix}Amount`] = `Enter an amount like 25 or 25.50.`
+    } else if (kind === 'supplied_amount' && Number(amount) === 0 && !note) {
+      problems[`${prefix}Note`] = 'Add a short note when the amount is 0.'
     }
-    if (kind === 'supplied_amount' && Number(amount) === 0 && !note.trim()) {
-      problems.push(`${label}: add a short note when the amount is 0.`)
+    if (kind === 'explicitly_excluded' && !note) {
+      problems[`${prefix}Note`] = `Add a short note for your client, e.g. "${label} billed separately".`
     }
-    if (kind === 'explicitly_excluded' && !note.trim()) {
-      problems.push(`${label}: add a short note, e.g. "${label} billed separately".`)
-    }
+    if (/[<>]/.test(form[`${prefix}Note`])) problems[`${prefix}Note`] = 'Please don’t use < or >.'
   }
-  if (/[<>]/.test(form.customerTerms) || /[<>]/.test(form.taxNote) || /[<>]/.test(form.freightNote)) {
-    problems.push('Please don’t use < or > in notes or terms.')
+  if (/[<>]/.test(form.customerTerms)) problems.customerTerms = 'Please don’t use < or >.'
+  if (forIssue) {
+    if (!form.billingAddressId) problems.billingAddressId = 'Choose a billing address.'
+    if (!form.validUntil) problems.validUntil = 'Choose until when the quote is valid.'
+    if (!form.productionChargesComplete) problems.productionChargesComplete = 'Please confirm before you preview the quote.'
   }
   return problems
+}
+
+// The same checks as a list of sentences.
+export function checkForm(form) {
+  return Object.values(checkFormFields(form))
 }
 
 // The quote is valid until the end of the chosen day, in the user's own time zone.
@@ -127,8 +136,8 @@ export function validityLabel(validity) {
 
 // Friendly text for the blockers GET /quote and issue-review return.
 const fieldNames = {
-  combinedDraftRevisionId: 'a saved quote draft (step 3)',
-  expectedDraftRevision: 'a saved quote draft (step 3)',
+  combinedDraftRevisionId: 'your charging choice (step 5)',
+  expectedDraftRevision: 'your charging choice (step 5)',
   expectedProjectRevision: 'the project details',
   expectedSetRevision: 'the project products',
   clientId: 'the client',
@@ -139,7 +148,7 @@ const fieldNames = {
   customerTerms: 'customer terms',
   validity: 'a valid-until date',
   tax: 'a tax choice',
-  freight: 'a freight choice',
+  freight: 'a freight (delivery) choice',
   productionChargesComplete: 'confirmation that all production charges are included',
 }
 

@@ -118,7 +118,7 @@ export function LineDialog({ reference, setRevision, line, close, saved }) {
       description={
         isEdit
           ? line.catalog.productName
-          : "Choose a product, then enter how many of each option you need."
+          : "Search for a product, then enter how many of each size or color your client needs."
       }
       close={close}
       locked={locked}
@@ -162,7 +162,7 @@ export function LineDialog({ reference, setRevision, line, close, saved }) {
             <p className="project-help">
               {isEdit
                 ? "Change a quantity, or clear it to remove that option."
-                : "Leave an option blank to skip it."}
+                : "Enter a quantity for each option you need, such as a size or color. Leave the rest blank."}
             </p>
             <ErrorNotice error={product.error} retry={product.reload} />
             <ErrorNotice error={variants.error} retry={variants.reload} />

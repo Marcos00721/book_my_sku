@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ClipboardCheck, Download, FileText, RotateCcw, XCircle } from 'lucide-react'
+import { ClipboardCheck, Download, FileText, Mail, RotateCcw, XCircle } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { downloadQuotePdf, readQuotePdf, reopenQuoteRequest, requestQuotePdf, withdrawQuoteRequest } from '../../../api/projects'
 import { Badge } from '../../common/Badge'
@@ -9,8 +9,8 @@ import { QuoteDocument } from './QuoteDocument'
 import { ReasonDialog } from './ReasonDialog'
 import { statusLabel, statusTone, validityLabel } from './quoteForm'
 
-/** The issued quote: number, status, document, PDF download, withdraw and reopen. */
-export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed, goToOrders }) {
+/** The finalized ("issued") quote: number, status, document, PDF, email, withdraw and reopen. */
+export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed, goToOrders, goToEmail }) {
   const [dialog, setDialog] = useState(null) // 'withdraw' | 'reopen' | null
   const [showDocument, setShowDocument] = useState(false)
   const status = quote.status
@@ -19,7 +19,7 @@ export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed, go
   return <section className="quote-issued" aria-label="Issued quote">
     <div className="quote-issued-head">
       <div>
-        <span className="muted">Issued quote · version {issued.document.issuedRevision}</span>
+        <span className="muted">Final quote · version {issued.document.issuedRevision}</span>
         <h3>{quote.quoteNumber}</h3>
       </div>
       <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>
@@ -34,6 +34,9 @@ export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed, go
 
     <div className="quote-step-actions">
       {status === 'active' && <PdfButton reference={reference} issued={issued} />}
+      {status === 'active' && goToEmail && workspace.can('mail.view') && <Action variant="secondary" onClick={goToEmail}>
+        <Mail size={16} aria-hidden="true" />Email to client
+      </Action>}
       {status === 'active' && goToOrders && <Action variant="secondary" onClick={goToOrders}>
         <ClipboardCheck size={16} aria-hidden="true" />Client approved? Record it
       </Action>}
@@ -47,8 +50,9 @@ export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed, go
         <XCircle size={16} aria-hidden="true" />Withdraw
       </Action>}
     </div>
-    {status === 'withdrawn' && <p className="muted">This quote was withdrawn. Update the details below and issue a new version if needed.</p>}
-    {status === 'expired' && <p className="muted">This quote has expired. Reopen it with a new date, or issue a new version.</p>}
+    {status === 'active' && <p className="muted quote-issued-hint">Send it to your client: download the PDF{goToEmail && workspace.can('mail.view') ? ' or email it straight from here' : ''}. When they say yes, record their approval.</p>}
+    {status === 'withdrawn' && <p className="muted">This quote was withdrawn. Make a new version if your client still needs one.</p>}
+    {status === 'expired' && <p className="muted">This quote has expired. Reopen it with a new date, or make a new version.</p>}
 
     {showDocument && <QuoteDocument document={issued.document} />}
 

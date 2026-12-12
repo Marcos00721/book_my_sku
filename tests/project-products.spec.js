@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mockSignedIn } from './helpers/auth'
 
-// Covers Project edit and the Products tab (project line items) against a mocked API.
+// Covers Project edit and product lines on the Quote tab against a mocked API.
 const orgId = '507f1f77bcf86cd799439011'
 const clientId = '507f1f77bcf86cd799439031'
 const actorId = '507f1f77bcf86cd799439099'
@@ -62,6 +62,11 @@ async function mockWorkspace(page, { lines = [] } = {}) {
     }
     if (path === projectUrl) return reply(state.project)
     if (path === `${projectUrl}/activity`) return reply({ items: [] })
+    // Nothing priced or quoted yet; the project steps read these to show progress.
+    if (path === `${projectUrl}/goods-pricing-revisions/current`) return reply({ pricingRevision: 0, latestRevisionId: null, revision: null, draftComparison: 'not_checked' })
+    if (path === `${projectUrl}/decoration-pricing-revisions/current`) return reply({ decorationRevision: 0, latestRevisionId: null, revision: null, draftComparison: 'not_checked' })
+    if (path === `${projectUrl}/quote-draft-revisions/current`) return reply({ draftRevision: 0, latestRevisionId: null, revision: null })
+    if (path === `${projectUrl}/quote`) return reply({ selectionContext: { issuer: null }, quote: null, issued: null })
     if (path === `${projectUrl}/lines` && method === 'GET') return reply({ projectId: project._id, setRevision: state.setRevision, items: state.lines, next: null })
     if (path === `${projectUrl}/lines` && method === 'POST') {
       state.setRevision += 1
@@ -88,9 +93,10 @@ function trackConsoleErrors(page) {
   return errors
 }
 
+// Step 2 of the project steps; the step can be opened straight from its link.
 async function openProducts(page) {
-  await page.goto(`/app/projects/${reference}`)
-  await page.getByRole('tab', { name: 'Products', exact: true }).click()
+  await page.goto(`/app/projects/${reference}?step=products`)
+  await expect(page.getByRole('heading', { name: 'What products does your client need?' })).toBeVisible()
 }
 
 test('edit project sends only changed fields with the expected revision', async ({ page }) => {
@@ -100,7 +106,7 @@ test('edit project sends only changed fields with the expected revision', async 
   await page.getByRole('button', { name: 'Edit project', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit project', exact: true })
   await dialog.getByRole('textbox', { name: 'Project name' }).fill('Summit merchandise')
-  await dialog.getByLabel('Requested in-hands date', { exact: true }).fill('')
+  await dialog.getByLabel('Delivery date', { exact: true }).fill('')
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Project updated.' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Summit merchandise', exact: true })).toBeVisible()
@@ -122,7 +128,7 @@ test('edit from the project list loads the full project first', async ({ page })
   expect(requests.find(item => item.method === 'PATCH').body).toEqual({ expectedRevision: 3, name: 'Renamed project' })
 })
 
-test('add a product with quantities from the empty Products tab', async ({ page }) => {
+test('add a product with quantities from the empty products step', async ({ page }) => {
   const errors = trackConsoleErrors(page)
   const { requests } = await mockWorkspace(page)
   await openProducts(page)
@@ -202,7 +208,7 @@ test('remove asks for confirmation and reorder sends the new order', async ({ pa
 })
 
 for (const width of [375, 1440]) {
-  test(`Products tab fits ${width}px without horizontal scrolling or console errors`, async ({ page }) => {
+  test(`Products step fits ${width}px without horizontal scrolling or console errors`, async ({ page }) => {
     const errors = trackConsoleErrors(page)
     await page.setViewportSize({ width, height: 900 })
     await mockWorkspace(page, { lines: [savedLine('507f1f77bcf86cd799439071', 'Crew tee', [{ id: '507f1f77bcf86cd799439081', variantId: redId, demandEach: 10, label: 'Red' }])] })
