@@ -276,7 +276,7 @@ async function setupProject(page) {
     if (media) return media
     return reply({ items: [], next: null })
   })
-  await openProjectStep(page, reference, 'Customize')
+  await openProjectStep(page, reference, 'Products')
 }
 
 test('each saved decoration gets a mockup that starts at its location', async ({ page }, testInfo) => {

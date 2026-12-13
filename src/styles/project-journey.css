@@ -10,8 +10,8 @@
   background: rgb(var(--color-surface) / .86); box-shadow: var(--shadow-card); }
 
 /* ---------- Step bar ---------- */
-.journey-stepper { padding: var(--space-md) var(--space-md) var(--space-sm); }
-.journey-stepper ol { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.journey-stepper { padding: var(--space-sm) var(--space-md) var(--space-xs); }
+.journey-stepper ol { display: grid; grid-template-columns: repeat(var(--journey-steps, 4), minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
 .journey-step { position: relative; min-width: 0; }
 /* The line from each dot to the next one. */
 .journey-step:not(:last-child)::after { content: ''; position: absolute; top: calc(var(--space-xs) + 1.0625rem - 1px); left: calc(50% + 1.375rem); right: calc(-50% + 1.375rem);
@@ -43,21 +43,14 @@
 .journey-step.is-next .journey-step-short { color: rgb(var(--color-primary-ink)); font-weight: 600; }
 
 /* ---------- Guide: what this step is for ---------- */
-.journey-guide { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg) var(--space-lg); border-top: 1px solid rgb(var(--color-border-subtle));
-  background: linear-gradient(180deg, rgb(var(--color-primary-soft) / .4), rgb(var(--color-primary-soft) / 0)); }
+.journey-guide { display: grid; gap: .15rem; padding: var(--space-sm) var(--space-lg) var(--space-md); border-top: 1px solid rgb(var(--color-border-subtle)); }
 .journey-guide.is-finished { background: linear-gradient(180deg, rgb(var(--color-success-muted) / .55), rgb(var(--color-success-muted) / 0)); }
-.journey-guide-text { display: grid; gap: var(--space-tiny); min-width: 0; }
-.journey-eyebrow { margin: 0; color: rgb(var(--color-primary-ink)); font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-.journey-guide h2 { display: flex; align-items: center; gap: var(--space-sm); margin: 0; font-size: 1.375rem; line-height: 1.3; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.journey-guide h2 { display: flex; align-items: center; gap: var(--space-sm); margin: 0; font-size: 1.25rem; line-height: 1.35; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .journey-guide h2 > svg { flex-shrink: 0; color: rgb(var(--color-success)); }
-.journey-hint { max-width: 48rem; margin: 0; color: rgb(var(--color-text-muted)); font-size: .9375rem; line-height: 1.55; }
-.journey-detail { display: inline-flex; align-items: center; justify-self: start; gap: var(--space-xs); margin: var(--space-xs) 0 0;
-  font-size: .875rem; font-weight: 500; }
-.journey-detail > svg { flex-shrink: 0; color: rgb(var(--color-success)); }
+.journey-hint { max-width: 48rem; margin: 0; color: rgb(var(--color-text-muted)); font-size: .9375rem; line-height: 1.5; }
+.journey-detail { justify-self: start; margin: var(--space-xs) 0 0; font-size: .875rem; font-weight: 500; }
 .journey-detail.is-attention { padding: var(--space-xs) var(--space-sm); border: 1px solid rgb(var(--color-warning) / .35); border-radius: var(--radius-md);
   background: rgb(var(--color-warning-muted) / .6); }
-.journey-state { flex-shrink: 0; white-space: nowrap; }
 
 /* ---------- Step content ---------- */
 .journey-body { display: grid; gap: var(--space-md); min-width: 0; animation: project-fade-in var(--duration-normal) var(--ease-decelerate); }
@@ -73,7 +66,7 @@
 /* ---------- Back / Continue ---------- */
 .journey-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding-top: var(--space-xs); }
 
-/* ---------- Step 1: project details ---------- */
+/* ---------- Project details ---------- */
 .journey-summary { display: grid; gap: var(--space-lg); }
 .journey-summary-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(15rem, 1fr); gap: var(--space-lg); }
 .journey-summary-block { min-width: 0; }
@@ -86,22 +79,17 @@
   .journey-dot, .journey-step:not(:last-child)::after { transition: none; }
 }
 
-@media (max-width: 1180px) {
-  .journey-step-short { display: none; }
-}
 @media (max-width: 760px) {
   .journey-stepper { padding: var(--space-sm) var(--space-xs); }
-  .journey-step-text { display: none; }
+  .journey-step-short { display: none; }
+  .journey-step-label { font-size: .75rem; }
   .journey-step button { padding-inline: 0; }
   .journey-dot { width: 1.875rem; height: 1.875rem; font-size: .8125rem; }
   .journey-step:not(:last-child)::after { top: calc(var(--space-xs) + .9375rem - 1px); left: calc(50% + 1.125rem); right: calc(-50% + 1.125rem); }
-  .journey-guide { flex-direction: column; gap: var(--space-sm); padding: var(--space-md); }
+  .journey-guide { padding: var(--space-sm) var(--space-md) var(--space-md); }
   .journey-guide h2 { font-size: 1.1875rem; }
   .journey-hint { font-size: .875rem; }
   .journey-summary-grid { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 520px) {
-  .journey-footer-name { display: none; }
 }
 @media (max-width: 400px) {
   .journey-step:not(:last-child)::after { display: none; }

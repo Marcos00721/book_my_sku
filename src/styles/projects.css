@@ -73,7 +73,12 @@
 .project-facts .project-member { max-width: none; }
 .project-facts .muted { font-weight: 400; }
 .project-origin { display: grid; gap: var(--space-xs); border-top: 1px solid rgb(var(--color-border-subtle)); padding-top: var(--space-md); margin-top: var(--space-lg); }
-.project-detail-page .sticky-page-chrome h1 { overflow-wrap: anywhere; }
+/* One slim header: the steps and products below are what people come for. */
+.project-detail-page .sticky-page-chrome { display: grid; gap: var(--space-sm); padding-block: 0; }
+.project-detail-page .sticky-page-chrome .page-heading, .project-detail-page .sticky-page-before .back-link { margin-bottom: 0; }
+.project-detail-page .sticky-page-chrome h1 { font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
+.project-detail-page .sticky-page-chrome .tabs { justify-self: start; max-width: 100%; padding: var(--space-tiny); }
+.project-detail-page .sticky-page-body { padding-top: var(--space-md); }
 .project-history-list { margin: 0; padding: 0; list-style: none; }
 .project-history-list li { padding: var(--space-md) 0; border-top: 1px solid rgb(var(--color-border-subtle)); overflow-wrap: anywhere; }
 .project-history-list li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); }

@@ -79,7 +79,26 @@ export function reorderLines(base, reference, lineIds, setRevision) {
   })
 }
 
+// The product changed in the catalog after it was added: bring the line up to date.
+// Quantities and prices stay as they are. Returns the new `setRevision`.
+export async function updateLineFromCatalog(base, reference, line, setRevision, product) {
+  const path = `${linesPath(base, reference)}/${line._id}`
+  const source = { expectedProductRevision: product.revision, expectedSupplierRevision: product.supplier?.revision ?? 0 }
+  const preview = (await api.post(`${path}/refresh-preview`, source)).data
+  return mutate('post', `${path}/refresh`, {
+    expectedSetRevision: setRevision,
+    expectedLineRevision: preview.lineRevision,
+    ...source,
+    expectedSourceDigest: preview.catalog.sourceDigest,
+  })
+}
+
 // ---------- Catalog reads used by the product picker ----------
+
+// Products that can be added to a project, a page at a time.
+export function pickableProductsPath(base, { search, after } = {}) {
+  return queryPath(`${base}/products`, { status: 'active', search, limit: 24, after })
+}
 
 export function productPath(base, productId) {
   return `${base}/products/${productId}`
@@ -201,7 +220,9 @@ export function saveGoodsPricingRequest(base, reference, body, reviewDigest) {
 
 /**
  * Price schedules a product can be priced with right now. Each choice is
- * { key, label, pricing } where `pricing` is the selector the API expects.
+ * { key, label, pricing, rates } where `pricing` is the selector the API expects and
+ * `rates` holds the selling prices per option, so totals can follow the user's typing:
+ * { [variantId]: [{ from, until, price }] }, or null when the API doesn't give them.
  */
 export async function loadPricingChoices(base, productId, now = new Date()) {
   const root = `${productPath(base, productId)}/pricing`
@@ -210,7 +231,12 @@ export async function loadPricingChoices(base, productId, now = new Date()) {
   const tables = await readData(`${root}/tables`).catch(() => null)
   const tableVersionId = tables?.source?.current?.versionId
   if (tableVersionId) {
-    choices.push({ key: `tables:${tableVersionId}`, label: 'Price tables', pricing: { kind: 'price-tables', versionId: tableVersionId } })
+    choices.push({
+      key: `tables:${tableVersionId}`, label: 'Price tables',
+      pricing: { kind: 'price-tables', versionId: tableVersionId }, rates: tables.current ? tableRates(tables.current) : null,
+    })
+    // Without this blocker the product has no older kind of price list to look for.
+    if (tables.blocker === null) return choices
   }
 
   // Published schedules include old versions too, so keep only the one active now.
@@ -222,19 +248,42 @@ export async function loadPricingChoices(base, productId, now = new Date()) {
       const notEnded = !item.end || now < new Date(item.end)
       if (!started || !notEnded) continue
       if (item.pricingMode === 'basic') {
-        choices.push({ key: `basic:${item.id}`, label: 'Basic pricing', pricing: { kind: 'basic', versionId: item.id } })
+        choices.push({ key: `basic:${item.id}`, label: 'Basic pricing', pricing: { kind: 'basic', versionId: item.id }, rates: scheduleRates(item) })
       } else {
         const { agreementId, accountId, warehouseId } = item
         choices.push({
           key: `manual:${item.id}`,
           label: `Price list · ${[agreementId, accountId, warehouseId].join(' / ')}`,
           pricing: { versionId: item.id, agreementId, accountId, warehouseId },
+          rates: scheduleRates(item),
         })
       }
     }
     after = page.next || undefined
   } while (after)
   return choices
+}
+
+function tableRates(tables) {
+  const rates = {}
+  for (const table of tables) {
+    const bands = table.breaks.map(row => ({ from: row.from, until: row.maxExclusive ?? null, price: row.price ?? null }))
+    for (const id of table.variantIds) rates[id] = bands
+  }
+  return rates
+}
+
+// Owners get the full rules, everyone else only the selling prices.
+function scheduleRates(item) {
+  const rows = item.sales || item.rules?.variants
+  if (!rows) return null
+  const rates = {}
+  for (const row of rows) {
+    rates[row.id] = row.saleBands
+      ? row.saleBands.map(band => ({ from: band.min, until: band.maxExclusive ?? null, price: band.sale ?? null }))
+      : [{ from: 1, until: null, price: row.sale ?? null }]
+  }
+  return rates
 }
 
 // ---------- Step 2: decoration prices ----------

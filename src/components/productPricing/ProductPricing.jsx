@@ -13,7 +13,8 @@ import { GoodsPreview } from './GoodsPreview'
 import { PricingAdoptionDialog } from './PricingAdoptionDialog'
 import { PriceTableEditor } from './PriceTableEditor'
 
-export function ProductPricing({ path, product }) {
+/** `onSaved(result)` is optional: it runs after every save of the simple price table. */
+export function ProductPricing({ path, product, onSaved }) {
   const workspace = useWorkspace()
   const edit = workspace.can('products.edit')
   const preview = workspace.can('products.view')
@@ -33,6 +34,7 @@ export function ProductPricing({ path, product }) {
       edit={edit}
       preview={preview}
       cost={cost}
+      onSaved={onSaved}
       legacy={
         <PricingWorkspace
           path={path}

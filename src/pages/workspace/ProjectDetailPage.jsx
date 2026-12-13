@@ -10,6 +10,7 @@ import { assignmentOptionsPath, projectActivityPath, projectPath } from '../../a
 import { ProjectClient } from '../../components/projects/ProjectReferences'
 import { ProjectForm } from '../../components/projects/ProjectForm'
 import { ProjectJourney } from '../../components/projects/journey/ProjectJourney'
+import { ProjectSummary } from '../../components/projects/journey/ProjectSummary'
 import { ProjectEmail } from '../../components/mail/ProjectEmail'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { TextLink } from '../../components/common/TextLink'
@@ -32,7 +33,7 @@ function ProjectDetail({ reference }) {
   // "Steps" walks the project from products to invoice; it is where a new project opens too.
   const [tab, setTab] = useState('steps')
   const [editing, setEditing] = useState(false)
-  const [flash, setFlash] = useState(location.state?.createdProject ? 'Project created. Next, add the products your client needs.' : '')
+  const [flash, setFlash] = useState(location.state?.createdProject ? 'Project created. Now add the products your client wants.' : '')
   const clearFlash = useCallback(() => {
     setFlash('')
     if (location.state?.createdProject) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
@@ -50,14 +51,15 @@ function ProjectDetail({ reference }) {
   if (!project) return <>{back}<ErrorNotice error={resource.error} retry={resource.reload} /></>
 
   const actions = <div className="project-header-actions">
-    <Action variant="text-button" onClick={resource.reload} aria-label="Refresh project"><RefreshCw size={16} aria-hidden="true" />Refresh</Action>
-    {canEdit && <Action onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" />Edit project</Action>}
+    <Action variant="icon-button" onClick={resource.reload} aria-label="Refresh project" title="Refresh"><RefreshCw size={16} aria-hidden="true" /></Action>
+    {canEdit && <Action variant="secondary" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" />Edit project</Action>}
   </div>
 
   const tabs = {
     label: 'Project sections', value: tab, onChange: setTab,
     items: [
       { value: 'steps', label: 'Steps' },
+      { value: 'details', label: 'Details' },
       ...(workspace.can('mail.view') ? [{ value: 'email', label: 'Email' }] : []),
       { value: 'activity', label: 'Activity' },
     ],
@@ -65,18 +67,18 @@ function ProjectDetail({ reference }) {
 
   const inHands = project.requestedInHandsDate ? dateLabel(`${project.requestedInHandsDate}T12:00:00`) : null
   const description = <span className="project-meta">
+    <span>{project.reference}</span>
     <span><Building2 size={14} aria-hidden="true" /><ProjectClient clientId={project.clientId} /></span>
     {inHands && <span><CalendarDays size={14} aria-hidden="true" />Delivery {inHands}</span>}
     <span>Created {dateLabel(project.createdAt)}</span>
   </span>
 
-  return <StickyPageChrome className="project-detail-page" before={back} title={project.name} eyebrow={project.reference}
-    description={description} actions={actions} tabs={tabs}>
+  return <StickyPageChrome sticky={false} className="project-detail-page" before={back} title={project.name} description={description} actions={actions} tabs={tabs}>
     <SuccessNotice message={flash} onClose={clearFlash} />
 
-    {/* Keyed by revision: editing the project refreshes every step built on it. */}
-    {tab === 'steps' && <ProjectJourney key={project.revision} project={project} owners={owners}
-      onEditProject={canEdit ? () => setEditing(true) : null} goToEmail={() => setTab('email')} />}
+    {/* Kept open behind the other tabs, so typed quantities are still there on return. */}
+    <div hidden={tab !== 'steps'}><ProjectJourney project={project} goToEmail={() => setTab('email')} /></div>
+    {tab === 'details' && <ProjectSummary project={project} owners={owners} canEdit={canEdit} onEdit={() => setEditing(true)} />}
     {tab === 'email' && workspace.can('mail.view') && <ProjectEmail project={project} />}
     {tab === 'activity' && <ProjectActivity key={project.revision} reference={project.reference} />}
 

@@ -13,26 +13,11 @@ const SEPARATE = 'charge_separately'
 const INCLUDED = 'included_in_goods'
 
 /**
- * Step 5: how customization shows on the quote (the "quote draft" in the API).
+ * How logos show on the quote (the "quote draft" in the API). Opens from the total on the
+ * Products step, once product and logo prices are saved.
  * Two simple choices apply to every charge; each charge can still be set on its own.
  */
-export function CombineStep({ reference, project, lines, goods, decoration, draft, canEdit, saved, goToStep }) {
-  const ready = Boolean(goods.latestRevisionId && decoration.latestRevisionId)
-  if (!ready) {
-    return <section className="quote-step">
-      <div className="quote-callout"><Info size={16} aria-hidden="true" />
-        <p>Save the product prices (step 3) and printing & embroidery (step 4) first. Then choose here how to charge for it.</p></div>
-      <div className="quote-step-actions">
-        {!goods.latestRevisionId && <Action variant="secondary" onClick={() => goToStep('prices')}>Go to step 3</Action>}
-        {!decoration.latestRevisionId && <Action variant="secondary" onClick={() => goToStep('customize')}>Go to step 4</Action>}
-      </div>
-    </section>
-  }
-  return <CombineEditor reference={reference} project={project} lines={lines} goods={goods} decoration={decoration}
-    draft={draft} canEdit={canEdit} saved={saved} />
-}
-
-function CombineEditor({ reference, project, lines, goods, decoration, draft, canEdit, saved }) {
+export function CombineStep({ reference, project, lines, goods, decoration, draft, canEdit, saved }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const draftMatches = draftUsesCurrentPrices(draft, goods, decoration)
@@ -91,22 +76,22 @@ function CombineEditor({ reference, project, lines, goods, decoration, draft, ca
     }
   }
 
-  return <section className="quote-step" aria-label="How to charge for customization">
+  return <section className="quote-step" aria-label="How to charge for logos">
     <ErrorNotice error={preview?.error} />
     {result?.coverage?.uncoveredActiveLineIds?.length > 0 && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
-      <p>Some products have no saved price: {result.coverage.uncoveredActiveLineIds.map(productName).join(', ')}. Update prices in step 3.</p></div>}
+      <p>Some products have no saved price: {result.coverage.uncoveredActiveLineIds.map(productName).join(', ')}. Close this and click “See the quote” to update them.</p></div>}
 
-    {!result ? <ListSkeleton variant="list" label="Loading customization costs…" /> : <>
+    {!result ? <ListSkeleton variant="list" label="Loading logo costs…" /> : <>
       <fieldset className="charge-choices" disabled={!canEdit}>
-        <legend className="sr-only">How to charge for customization</legend>
+        <legend className="sr-only">How to charge for logos</legend>
         <ChargeChoice value={SEPARATE} mode={mode} onSelect={chooseAll} icon={<ReceiptText size={20} aria-hidden="true" />}
-          title="Charge separately"
-          body="Printing and embroidery appear as their own lines on the quote, so your client sees exactly what customization costs."
-          example={<>Quote shows products {formatMoney(result.goodsSale)} <strong>+</strong> customization {formatMoney(customizationTotal)}</>} />
+          title="Show separately"
+          body="Each logo has its own line on the quote, so your client sees what it costs."
+          example={<>Products {formatMoney(result.goodsSale)} <strong>+</strong> logos {formatMoney(customizationTotal)}</>} />
         <ChargeChoice value={INCLUDED} mode={mode} onSelect={chooseAll} icon={<Layers size={20} aria-hidden="true" />}
           title="Include in product price"
-          body="No separate customization lines. Your product prices are treated as already covering it, so the quote total doesn’t go up."
-          example={<>Quote shows products {formatMoney(result.goodsSale)}, customization inside</>} />
+          body="No logo lines on the quote. Your product prices already cover the logos, so the total doesn’t go up."
+          example={<>Products {formatMoney(result.goodsSale)}, logos included</>} />
       </fieldset>
       {mode === 'mixed' && <p className="muted quote-mixed-note"><Info size={15} aria-hidden="true" />You’ve mixed both choices. Each charge is set on its own below.</p>}
 
@@ -114,7 +99,7 @@ function CombineEditor({ reference, project, lines, goods, decoration, draft, ca
         <summary><span>Mix and match: choose for each charge ({charges.length})</span><ChevronDown size={16} aria-hidden="true" /></summary>
         <div className="quote-table-wrap">
           <table className="quote-table">
-            <thead><tr><th scope="col">Customization cost</th><th scope="col" className="is-number">Amount</th><th scope="col">How to charge</th></tr></thead>
+            <thead><tr><th scope="col">Logo cost</th><th scope="col" className="is-number">Amount</th><th scope="col">How to charge</th></tr></thead>
             <tbody>
               {charges.map(charge => <tr key={charge.id}>
                 <td>
@@ -138,21 +123,19 @@ function CombineEditor({ reference, project, lines, goods, decoration, draft, ca
 
       <dl className="quote-summary-grid" aria-busy={updating}>
         <div><dt>Products</dt><dd>{formatMoney(result.goodsSale)}</dd></div>
-        <div><dt>Customization charged separately</dt><dd>{formatMoney(result.separatelyChargedDecorationSale)}</dd></div>
-        <div><dt>Customization included in product price</dt><dd>{formatMoney(result.includedDecorationReferenceSale)}</dd></div>
+        <div><dt>Logos shown separately</dt><dd>{formatMoney(result.separatelyChargedDecorationSale)}</dd></div>
+        <div><dt>Logos included in product price</dt><dd>{formatMoney(result.includedDecorationReferenceSale)}</dd></div>
       </dl>
       <div className="quote-total" aria-live="polite">
-        <span>{allChosen ? 'Subtotal (products + customization charged)' : 'Choose an option above to see the subtotal'}</span>
+        <span>{allChosen ? 'Total before tax and delivery' : 'Choose an option above to see the total'}</span>
         <strong>{allChosen && result.selectedChargesSubtotal ? formatMoney(result.selectedChargesSubtotal) : '—'}</strong>
       </div>
-      <p className="muted">Tax and delivery charges are added in the next step.</p>
-
       <ErrorNotice error={mutation.error} />
       {canEdit && <div className="quote-step-actions">
         {alreadySaved
           ? <span className="quote-saved-badge"><CheckCircle2 size={16} aria-hidden="true" />Saved</span>
           : <Action onClick={save} disabled={!allChosen || updating || reviewing || mutation.pending}>
-              <Save size={16} aria-hidden="true" />{reviewing || mutation.pending ? 'Saving…' : mutation.uncertain ? 'Retry save' : 'Save and continue'}
+              <Save size={16} aria-hidden="true" />{reviewing || mutation.pending ? 'Saving…' : mutation.uncertain ? 'Retry save' : 'Save'}
             </Action>}
       </div>}
     </>}

@@ -136,8 +136,8 @@ export function validityLabel(validity) {
 
 // Friendly text for the blockers GET /quote and issue-review return.
 const fieldNames = {
-  combinedDraftRevisionId: 'your charging choice (step 5)',
-  expectedDraftRevision: 'your charging choice (step 5)',
+  combinedDraftRevisionId: 'the latest total (go to Products and click “See the quote”)',
+  expectedDraftRevision: 'the latest total (go to Products and click “See the quote”)',
   expectedProjectRevision: 'the project details',
   expectedSetRevision: 'the project products',
   clientId: 'the client',

@@ -2,13 +2,13 @@ import { AlertTriangle, Check } from 'lucide-react'
 import { stateLabel } from './journeySteps'
 
 /**
- * The 1 → 8 step bar at the top of a project.
+ * The step bar at the top of a project: Products → Quote → Approval → Invoice.
  * Done steps show a check, the step on screen is highlighted, and the step we
  * suggest next gets a soft "next" ring. Every step can be opened at any time.
  */
 export function JourneyStepper({ steps, current, recommended, onSelect }) {
   return <nav className="journey-stepper" aria-label="Project progress">
-    <ol>
+    <ol style={{ '--journey-steps': steps.length }}>
       {steps.map(step => {
         const isCurrent = step.key === current
         const isNext = step.key === recommended && !isCurrent && step.state !== 'done'
@@ -23,7 +23,7 @@ export function JourneyStepper({ steps, current, recommended, onSelect }) {
             </span>
             <span className="journey-step-text" aria-hidden="true">
               <span className="journey-step-label">{step.label}</span>
-              <span className="journey-step-short">{step.state === 'loading' ? 'Checking…' : isNext ? 'Next up' : step.short}</span>
+              <span className="journey-step-short">{step.state === 'loading' ? 'Checking…' : step.short}</span>
             </span>
           </button>
         </li>

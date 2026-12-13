@@ -9,6 +9,7 @@ import {
 import { TextLink } from '../../common/TextLink'
 import { Action, Dialog, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
 import { useUnsavedChanges } from '../journey/journeyGuard'
+import { quoteIsOutdated } from '../journey/journeySteps'
 import { HistoryPanel } from './HistoryPanel'
 import { IssuedQuoteCard } from './IssuedQuoteCard'
 import { QuoteDocument } from './QuoteDocument'
@@ -18,26 +19,31 @@ import { buildPreparation, chargeChoices, checkFormFields, formFromPreparation, 
 const DEFAULT_VALID_DAYS = 30
 
 /**
- * Step 6: client details, tax, delivery and terms; then preview and finalize ("issue") the quote.
+ * Client details, tax, delivery and terms; then preview and finalize ("issue") the quote.
  * After that the quote can be downloaded as a PDF or emailed to the client.
+ * `ordered`: the client approved it, so the quote is only shown.
  */
-export function CustomerQuoteStep({ reference, project, lines, goods, decoration, draft, draftReady, quoteData, canEdit, saved, goToStep, goToOrders, goToEmail }) {
+export function CustomerQuoteStep({ reference, project, lines, goods, decoration, draft, draftReady, quoteData, canEdit, ordered, saved, goToProducts, goToOrders, goToEmail }) {
   const workspace = useWorkspace()
   const quote = quoteData.quote
   const issued = quoteData.issued
   // After finalizing, the form is hidden until the user chooses to make a new version.
-  const [showForm, setShowForm] = useState(!issued)
+  // It opens by itself when the products changed after the quote was made.
+  const outdated = !ordered && quoteIsOutdated(quoteData, draft)
+  const [showForm, setShowForm] = useState(!issued || outdated)
 
   return <section className="quote-step" aria-label="Customer quote">
     {issued && <IssuedQuoteCard reference={reference} quote={quote} issued={issued} canEdit={canEdit} changed={saved}
       goToOrders={goToOrders} goToEmail={goToEmail} />}
+    {issued && outdated && draftReady && showForm && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
+      <p>You changed the products after this quote was made. Check the details below, then finalize the new version and send it to your client.</p></div>}
     {issued && !showForm && canEdit && <div className="quote-step-actions">
       <Action variant="secondary" onClick={() => setShowForm(true)}>Make a new version</Action>
     </div>}
 
-    {!draftReady && (showForm || !issued) && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
-      <p>First confirm how to charge for customization (step 5). The quote is built from that choice.</p>
-      <Action variant="text-button" onClick={() => goToStep('charging')}>Go to step 5</Action></div>}
+    {!draftReady && !ordered && (showForm || !issued) && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
+      <p>Your products or prices changed. Go to Products and click “See the quote” to update the total.</p>
+      <Action variant="text-button" onClick={goToProducts}>Go to products</Action></div>}
 
     {showForm && draftReady && <QuoteFormLoader reference={reference} project={project} lines={lines} goods={goods} decoration={decoration} draft={draft}
       quoteData={quoteData} canEdit={canEdit} saved={saved}
@@ -231,7 +237,7 @@ function QuoteForm({ reference, project, lines, goods, decoration, draft, quoteD
 }
 
 /**
- * Running total beside the form: the products + customization subtotal from step 5
+ * Running total beside the form: the products + logos subtotal from the Products step
  * (worked out by the server), plus the tax and delivery typed here.
  * The preview shows the exact document.
  */
@@ -239,7 +245,7 @@ function QuoteSummary({ reference, project, lines, goods, decoration, draft, for
   const workspace = useWorkspace()
   const [result, setResult] = useState(null)
   const treatments = draft?.revision?.treatments
-  // The same request step 5 makes for its totals, with the saved choices.
+  // The same request the charging choice makes for its totals, with the saved choices.
   const bodyKey = treatments && goods?.latestRevisionId && decoration?.latestRevisionId ? JSON.stringify({
     expectedProjectRevision: project.revision,
     expectedSetRevision: lines.setRevision,
@@ -267,7 +273,7 @@ function QuoteSummary({ reference, project, lines, goods, decoration, draft, for
   return <aside className="quote-summary-card" aria-label="Quote summary">
     <h3>Quote summary</h3>
     <dl>
-      <div><dt>Products + customization</dt><dd>{result || !bodyKey ? formatMoney(subtotal) : 'Loading…'}</dd></div>
+      <div><dt>Products + logos</dt><dd>{result || !bodyKey ? formatMoney(subtotal) : 'Loading…'}</dd></div>
       <div><dt>Tax</dt><dd>{tax.text}</dd></div>
       <div><dt>Freight</dt><dd>{freight.text}</dd></div>
       <div className="is-total"><dt>{partial ? 'Total so far' : 'Estimated total'}</dt><dd>{total ? formatMoney(total) : '—'}</dd></div>

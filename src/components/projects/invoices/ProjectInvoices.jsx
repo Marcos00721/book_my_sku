@@ -76,8 +76,8 @@ function InvoicesWorkspace({ project, goToOrders, onChanged }) {
 
       {loading ? <ListSkeleton variant="list" label="Loading invoices…" /> : <>
         {orderItems.length === 0 && !orders.error && <div className="quote-callout"><Info size={16} aria-hidden="true" />
-          <p>You can create an invoice once your client approves the quote. Record their approval in step 7 to create the confirmed order.</p>
-          <Action variant="text-button" onClick={goToOrders}>Go to step 7</Action>
+          <p>You can create an invoice once your client approves the quote. Record their approval first; that creates the order.</p>
+          <Action variant="text-button" onClick={goToOrders}>Go to approval</Action>
         </div>}
 
         {items.length > 0

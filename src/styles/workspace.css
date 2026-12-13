@@ -285,6 +285,10 @@
   padding: var(--space-md);
   margin-bottom: 0;
 }
+.sticky-page.is-scrolling-header > .sticky-page-chrome {
+  position: static;
+  background: none;
+}
 .sticky-page-before {
   min-width: 0;
 }

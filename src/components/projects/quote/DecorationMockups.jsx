@@ -49,7 +49,7 @@ export function DecorationMockups({ reference, placements, lines, canEdit }) {
   async function remove(record) {
     const ok = await askConfirm({
       title: 'Delete mockup?',
-      message: `Delete the mockup “${record.name}”? The decoration and its price are not changed.`,
+      message: `Delete the mockup “${record.name}”? The logo and its price are not changed.`,
       confirmLabel: 'Delete',
       cancelLabel: 'Cancel',
       tone: 'danger',
@@ -68,7 +68,7 @@ export function DecorationMockups({ reference, placements, lines, canEdit }) {
       <div>
         <h3 id="decoration-mockups-title">Mockups</h3>
         <p className="muted">
-          Show the customer how each decoration will look. Mockups are saved in this browser for now; download one to send it.
+          Show your client how the logo will look. Mockups are saved in this browser for now; download one to send it.
         </p>
       </div>
       <ErrorNotice error={mockups.error || error} />

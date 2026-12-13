@@ -1,0 +1,66 @@
+// "New product" inside a project: one short form that saves the product, its colors and
+// sizes, and its price, and makes it ready to sell. SAGE products use the same form,
+// filled in from the SAGE catalog.
+
+import { customProductPaths } from '../../../services/customProductApi'
+import { sageError, sagePath } from '../../../services/sage'
+import { mutate, readData } from '../../../services/workspace'
+import { buildPriceTables } from '../../../utils/priceTable'
+import { buildCatalog } from './newProductForm'
+import { QuoteProblem } from './quoteSaving'
+
+/**
+ * Save everything on the form, one step after another:
+ *   the product → its colors and sizes → its price → ready to sell.
+ * `work` remembers the steps that are done, so "Try again" continues where it stopped
+ * instead of creating the product twice.
+ *   sage  the SAGE preview this product comes from, or null
+ */
+export async function saveNewProduct({ base, values, sage, work, onProgress }) {
+  const catalog = buildCatalog(values)
+  if (!work.productId) {
+    onProgress('Saving the product…')
+    work.productId = sage ? await importFromSage(base, sage, values.supplierId)
+      : (await mutate('post', customProductPaths.collection(base), {
+        name: values.name.trim(), supplierId: values.supplierId, supplierItemCode: values.itemCode.trim() || null, catalog,
+      })).id
+  }
+
+  const path = customProductPaths.detail(base, work.productId)
+  let product = await readData(path)
+  if (product.configuration?.mode === 'unresolved') {
+    onProgress('Saving colors and sizes…')
+    await mutate('patch', path, { expectedRevision: product.revision, catalog })
+    product = await readData(path)
+  }
+
+  if (!work.priced) {
+    onProgress('Saving the price…')
+    const pricing = await readData(`${path}/pricing/tables`)
+    const result = await mutate('post', `${path}/pricing/tables`, {
+      productRevision: pricing.productRevision,
+      source: pricing.source,
+      tables: buildPriceTables([{ name: 'Standard', mode: 'all', breaks: values.prices }], pricing.eligibleVariantIds),
+    })
+    if (result.blockers?.length) throw new QuoteProblem('The price isn’t complete yet. Check what you pay and what you charge, then try again.')
+    work.priced = true
+  }
+
+  if (product.status !== 'active') {
+    onProgress('Almost done…')
+    await mutate('post', `${path}/activate`, { expectedRevision: (await readData(path)).revision })
+  }
+  return { id: work.productId, name: product.name }
+}
+
+// With its first picture, so the product has a photo.
+async function importFromSage(base, sage, supplierId) {
+  try {
+    const result = await mutate('post', sagePath(base, '/import'), {
+      token: sage.token, supplierId, categoryId: null, images: (sage.candidate.pictures || []).slice(0, 1).map(picture => picture.index),
+    })
+    return result.productId
+  } catch (error) {
+    throw sageError(error)
+  }
+}

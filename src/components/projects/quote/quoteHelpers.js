@@ -1,11 +1,6 @@
 // Small shared helpers for the Quote steps (plain functions, no React).
 
-// "Screen print · Front print · Print partner"
-export function optionLabel(option) {
-  return [option.name, option.method?.label, option.decorator?.name].filter(Boolean).join(' · ')
-}
-
-// Plain name of a customization charge: printing (colors), embroidery (stitches), extra or setup.
+// Plain name of a logo charge: printing (colors), embroidery (stitches), extra or setup.
 export function chargeName(component) {
   if (component.type === 'run') {
     const count = Number(component.parameter).toLocaleString()

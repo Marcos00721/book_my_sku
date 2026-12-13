@@ -6,9 +6,11 @@ import { projectAssignments } from '../../../services/projects'
 import { TextLink } from '../../common/TextLink'
 import { RichText } from '../../common/RichText'
 import { Action, ErrorNotice } from '../../workspace/Elements'
+import '../../../styles/project-quote.css'
+import '../../../styles/project-journey.css'
 import { ProjectClient, ProjectMember } from '../ProjectReferences'
 
-/** Step 1: the project's basics — client, contact, delivery date, team and description. */
+/** The project's basics: client, contact, delivery date, team and description. */
 export function ProjectSummary({ project, owners, canEdit, onEdit }) {
   const workspace = useWorkspace()
   const contact = useResource(project.contactId && workspace.can('contacts.view')

@@ -1,5 +1,5 @@
 // The API sends money as exact decimal strings like "18.70" (never floats).
-// We only format them for display and never do math on them in the browser.
+// Sums and quantity × price use whole numbers (BigInt), so nothing is lost to rounding.
 
 export function formatMoney(value) {
   if (value === null || value === undefined || value === '') return '—'
@@ -19,6 +19,17 @@ export function sumMoney(values) {
     const [whole, fraction = ''] = String(value).split('.')
     cents += BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2))
   }
+  const text = cents.toString().padStart(3, '0')
+  return `${text.slice(0, -2)}.${text.slice(-2)}`
+}
+
+// 150 × "2.125" = "318.75". Same rounding as the server: half a cent rounds up.
+// Unit prices can have up to 6 decimals.
+export function multiplyMoney(rate, quantity) {
+  if (rate === null || rate === undefined) return null
+  const [whole, fraction = ''] = String(rate).split('.')
+  const micros = BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0').slice(0, 6))
+  const cents = (micros * BigInt(quantity) + 5_000n) / 10_000n
   const text = cents.toString().padStart(3, '0')
   return `${text.slice(0, -2)}.${text.slice(-2)}`
 }

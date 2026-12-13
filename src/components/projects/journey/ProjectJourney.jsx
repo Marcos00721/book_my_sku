@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, CheckCircle2, Lock, PartyPopper, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Lock, PartyPopper, ShieldAlert } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
 import { readData } from '../../../services/workspace'
@@ -8,51 +8,40 @@ import {
   customerQuotePath, decorationPricingPaths, goodsPricingPaths, invoiceListPath, loadAllLines, projectLinesPath, quoteDraftPaths, salesOrdersPath,
 } from '../../../api/projects'
 import { askConfirm } from '../../common/confirm'
-import { Badge } from '../../common/Badge'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
 import { SuccessNotice } from '../SuccessNotice'
-import { ProjectProducts } from '../ProjectProducts'
-import { GoodsPricingStep } from '../quote/GoodsPricingStep'
-import { DecorationStep } from '../quote/DecorationStep'
-import { CombineStep } from '../quote/CombineStep'
+import { ProductsStep } from '../products/ProductsStep'
 import { CustomerQuoteStep } from '../quote/CustomerQuoteStep'
 import { ProjectOrders } from '../orders/ProjectOrders'
 import { ProjectInvoices } from '../invoices/ProjectInvoices'
 import { JourneyStepper } from './JourneyStepper'
 import { JourneyGuardContext } from './journeyGuard'
-import { ProjectSummary } from './ProjectSummary'
-import { STEP_KEYS, journeyStatus, stateLabel, stateTone } from './journeySteps'
+import { STEP_KEYS, journeyStatus, stepFromAddress } from './journeySteps'
 import '../../../styles/project-quote.css'
 import '../../../styles/project-journey.css'
 
-// Read access the quote steps need, with friendly names for the "access needed" message.
+// Read access prices and quotes need, with friendly names for the "access needed" message.
 const quoteGrants = { 'products.view': 'Products', 'master_data.view': 'Master data', 'clients.view': 'Clients' }
-
-// After saving one of these steps, the user moves on to the next one.
-const advancesAfterSave = new Set(['prices', 'customize', 'charging'])
 
 // Why a step has to wait, in one short sentence.
 const lockedReasons = {
-  prices: 'Prices are worked out from your products and their quantities.',
-  customize: 'Printing and embroidery are priced for each product and quantity.',
-  charging: 'You can choose how to charge once product prices and customization are saved.',
-  quote: 'The quote is built from your saved prices, customization and charging choice.',
-  approval: 'Your client approves a finalized quote.',
-  invoice: 'You invoice a confirmed order. It is created when you record your client’s approval.',
+  quote: 'The quote is made from your products, quantities and logos.',
+  approval: 'Your client can only approve a finalized quote.',
+  invoice: 'You invoice an approved order. It is created when you record your client’s approval.',
 }
 
 /**
- * The guided project workflow: one step bar from "Project" to "Invoice", a short
- * explanation of the step on screen, the step itself, and Back / Continue.
- * The step on screen is kept in the address (?step=prices) so the browser's
- * Back button and page refreshes keep the user's place.
+ * The guided project: one step bar from "Products" to "Invoice", one line saying what to
+ * do, and the step itself. The step on screen is kept in the address (?step=quote) so the
+ * browser's Back button and page refreshes keep the user's place.
  */
-export function ProjectJourney({ project, owners, onEditProject, goToEmail }) {
+export function ProjectJourney({ project, goToEmail }) {
   const workspace = useWorkspace()
   const reference = project.reference
   const [params, setParams] = useSearchParams()
   const [flash, setFlash] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const [changingQuote, setChangingQuote] = useState(false)
   const clearFlash = useCallback(() => setFlash(''), [])
   const dirty = useRef(false)
   const markDirty = useCallback(value => { dirty.current = value }, [])
@@ -84,7 +73,7 @@ export function ProjectJourney({ project, owners, onEditProject, goToEmail }) {
     quote: quote.data, orders: orders.data, invoices: invoices.data,
   }, access)
 
-  const requested = STEP_KEYS.includes(params.get('step')) ? params.get('step') : null
+  const requested = stepFromAddress(params.get('step'))
   const current = requested || status.recommended
   const currentStep = status.steps.find(step => step.key === current)
   const index = STEP_KEYS.indexOf(current)
@@ -92,82 +81,87 @@ export function ProjectJourney({ project, owners, onEditProject, goToEmail }) {
   const setStepParam = useCallback((key, replace) => {
     setParams(previous => {
       const next = new URLSearchParams(previous)
-      if (key) next.set('step', key)
-      else next.delete('step')
+      next.set('step', key)
       return next
     }, { replace })
   }, [setParams])
 
-  async function go(key, { force = false } = {}) {
+  async function go(key) {
     if (key === current) return
-    if (!force && dirty.current) {
+    if (dirty.current) {
       const leave = await askConfirm({
         title: 'Leave without saving?',
-        message: 'You have changes on this step that aren’t saved yet. If you leave now, they will be lost.',
-        confirmLabel: 'Leave without saving', cancelLabel: 'Stay on this step', tone: 'danger',
+        message: 'You have changes here that aren’t saved yet. If you leave now, they will be lost.',
+        confirmLabel: 'Leave without saving', cancelLabel: 'Stay here', tone: 'danger',
       })
       if (!leave) return
     }
+    openStep(key)
+  }
+
+  function openStep(key) {
     dirty.current = false
+    setChangingQuote(false)
     setStepParam(key, false)
+    window.scrollTo({ top: 0 })
   }
 
   // Keep the user on this step when something changes inside it, even if the
-  // suggested step moves on (for example after adding the first product).
+  // suggested step moves on (for example after the last quantity is saved).
   function pin() {
     if (!requested) setStepParam(current, true)
   }
 
-  // Reload everything the quote steps use, then show the result.
-  // Later steps are built on earlier ones, so they always refresh together.
-  async function refreshQuote() {
-    setRefreshing(true)
+  // Reload everything the steps share. Later steps are built on earlier ones,
+  // so they always refresh together.
+  async function refreshAll() {
     try {
-      const [lineData, goodsData, decorationData, draftData, quoteData] = await Promise.all([
-        loadAllLines(paths.lines), readData(paths.goods), readData(paths.decoration), readData(paths.draft), readData(paths.quote),
-      ])
-      lines.accept(lineData)
-      goods.accept(goodsData)
-      decoration.accept(decorationData)
-      draft.accept(draftData)
-      quote.accept(quoteData)
+      const reads = [loadAllLines(paths.lines)]
+      if (access.quote) reads.push(readData(paths.goods), readData(paths.decoration), readData(paths.draft), readData(paths.quote))
+      const results = await Promise.all(reads)
+      core.forEach((resource, position) => resource.accept(results[position]))
     } catch {
       for (const resource of core) resource.reload()
     } finally {
       orders.reload()
       invoices.reload()
-      setRefreshing(false)
     }
   }
 
-  // A quote step was saved: say so, refresh, and move on where that makes sense.
-  function saved(message) {
+  // Editing the project (name, dates, client contact) affects saved prices and quotes.
+  const latestRefresh = useRef(null)
+  useEffect(() => { latestRefresh.current = refreshAll })
+  const revision = useRef(project.revision)
+  useEffect(() => {
+    if (revision.current === project.revision) return
+    revision.current = project.revision
+    latestRefresh.current()
+  }, [project.revision])
+
+  // The quote changed: say so and show the fresh version.
+  async function saved(message) {
     setFlash(message)
     dirty.current = false
-    if (advancesAfterSave.has(current)) setStepParam(STEP_KEYS[index + 1], false)
-    else pin()
-    refreshQuote()
-  }
-
-  function productsChanged() {
     pin()
-    for (const resource of [goods, decoration, draft, quote]) resource.reload()
+    setRefreshing(true)
+    await refreshAll()
+    setRefreshing(false)
   }
 
   const firstLoad = core.some(resource => resource.loading && !resource.data)
   const coreError = core.find(resource => resource.error)?.error
-  if (firstLoad) return <div className="journey"><ListSkeleton variant="list" label="Loading your project steps…" /></div>
+  if (firstLoad) return <div className="journey"><ListSkeleton variant="list" label="Loading your project…" /></div>
   if (coreError && core.some(resource => !resource.data)) {
     return <div className="journey"><ErrorNotice error={coreError} retry={() => core.forEach(resource => resource.reload())} /></div>
   }
 
   // Wait for the step's own data (orders, invoices) before showing it.
   const contentReady = !refreshing && (requested ? currentStep.state !== 'loading' : !status.loading)
-  const shared = { reference, project, lines: lines.data, canEdit, saved, goToStep: key => go(key) }
   const nextKey = STEP_KEYS[index + 1]
   const prevKey = STEP_KEYS[index - 1]
   const stepByKey = key => status.steps.find(step => step.key === key)
   const finished = status.allDone && current === 'invoice'
+  const order = orders.data?.items?.[0]
 
   let content
   if (!contentReady) content = <section className="panel"><ListSkeleton variant="list" label="Loading this step…" /></section>
@@ -181,25 +175,22 @@ export function ProjectJourney({ project, owners, onEditProject, goToEmail }) {
     content = <LockedStep step={currentStep} blocker={stepByKey(currentStep.blockedBy)} go={go} />
   } else {
     content = {
-      project: <ProjectSummary project={project} owners={owners} canEdit={canEdit} onEdit={onEditProject} />,
-      products: <section className="panel journey-body">
-        <ProjectProducts embedded reference={reference} lines={lines} onChanged={productsChanged} />
+      products: () => <ProductsStep reference={reference} project={project} lines={lines} goods={goods} decoration={decoration} draft={draft}
+        canEdit={canEdit} showPrices={access.quote} missingAccess={missingGrants}
+        lock={productsLock({ quote: quote.data, orders: orders.data, order, changing: changingQuote, unlock: () => { pin(); setChangingQuote(true) } })}
+        refresh={refreshAll} keepStep={pin} notify={setFlash}
+        openQuote={message => { setFlash(message); openStep('quote') }} />,
+      quote: () => <section className="panel journey-body">
+        {/* After approval the quote is only shown: a new version would create a second order. */}
+        <CustomerQuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
+          quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit && !order} ordered={Boolean(order)}
+          saved={saved} goToProducts={() => go('products')} goToOrders={order ? null : () => go('approval')} goToEmail={goToEmail} />
       </section>,
-      prices: <section className="panel journey-body"><GoodsPricingStep {...shared} goods={goods.data} /></section>,
-      customize: <section className="panel journey-body"><DecorationStep {...shared} decoration={decoration.data} /></section>,
-      charging: <section className="panel journey-body">
-        <CombineStep {...shared} goods={goods.data} decoration={decoration.data} draft={draft.data} />
-      </section>,
-      quote: <section className="panel journey-body">
-        <CustomerQuoteStep {...shared} goods={goods.data} decoration={decoration.data} draft={draft.data} quoteData={quote.data}
-          draftReady={stepByKey('charging').state === 'done'}
-          goToOrders={() => go('approval')} goToEmail={goToEmail} />
-      </section>,
-      approval: <ProjectOrders project={project} goToQuote={() => go('quote')} goToInvoices={() => go('invoice')}
+      approval: () => <ProjectOrders project={project} goToQuote={() => go('quote')} goToInvoices={() => go('invoice')}
         onChanged={() => { pin(); quote.reload(); orders.reload() }} />,
-      invoice: <ProjectInvoices project={project} goToOrders={() => go('approval')}
+      invoice: () => <ProjectInvoices project={project} goToOrders={() => go('approval')}
         onChanged={() => { pin(); invoices.reload() }} />,
-    }[current]
+    }[current]()
   }
 
   return <JourneyGuardContext.Provider value={markDirty}>
@@ -207,50 +198,59 @@ export function ProjectJourney({ project, owners, onEditProject, goToEmail }) {
       <section className="journey-card" aria-labelledby="journey-step-title">
         <JourneyStepper steps={status.steps} current={current} recommended={status.recommended} onSelect={key => go(key)} />
         <div className={finished ? 'journey-guide is-finished' : 'journey-guide'}>
-          <div className="journey-guide-text">
-            <p className="journey-eyebrow">
-              {finished ? 'All 8 steps done' : `Step ${currentStep.number} of ${STEP_KEYS.length} · ${currentStep.label}`}
-            </p>
-            <h2 id="journey-step-title">
-              {finished && <PartyPopper size={22} aria-hidden="true" />}
-              {finished ? 'All set! This project is quoted, approved and invoiced.' : currentStep.title}
-            </h2>
-            <p className="journey-hint">
-              {finished ? 'You can still create more invoices, download PDFs or plan purchasing from the confirmed order.' : currentStep.hint}
-            </p>
-            {currentStep.state === 'done' && currentStep.detail && !finished && <p className="journey-detail">
-              <CheckCircle2 size={16} aria-hidden="true" />{currentStep.detail}
-            </p>}
-            {currentStep.state === 'attention' && currentStep.detail && <p className="journey-detail is-attention">{currentStep.detail}</p>}
-          </div>
-          <Badge tone={stateTone(currentStep)} className="journey-state">{stateLabel(currentStep)}</Badge>
+          <h2 id="journey-step-title">
+            {finished && <PartyPopper size={22} aria-hidden="true" />}
+            {finished ? 'All done! This project is quoted, approved and invoiced.' : currentStep.title}
+          </h2>
+          <p className="journey-hint">
+            {finished ? 'You can still create more invoices, download PDFs or order from suppliers.' : currentStep.hint}
+          </p>
+          {currentStep.state === 'attention' && currentStep.detail && <p className="journey-detail is-attention">{currentStep.detail}</p>}
         </div>
       </section>
 
       <SuccessNotice message={flash} onClose={clearFlash} />
       {content}
 
-      <nav className="journey-footer" aria-label="Step navigation">
-        {prevKey
-          ? <Action variant="secondary" onClick={() => go(prevKey)}>
-              <ArrowLeft size={16} aria-hidden="true" /><span>Back<span className="journey-footer-name"> to {stepByKey(prevKey).label}</span></span>
-            </Action>
-          : <span />}
-        {nextKey && <Action variant={currentStep.state === 'done' ? '' : 'secondary'} onClick={() => go(nextKey)}>
-          <span>Continue<span className="journey-footer-name"> to {stepByKey(nextKey).label}</span></span><ArrowRight size={16} aria-hidden="true" />
+      {prevKey && <nav className="journey-footer" aria-label="Step navigation">
+        <Action variant="text-button" onClick={() => go(prevKey)}>
+          <ArrowLeft size={16} aria-hidden="true" />Back to {stepByKey(prevKey).label.toLowerCase()}
+        </Action>
+        {nextKey && currentStep.state === 'done' && <Action onClick={() => go(nextKey)}>
+          Continue to {stepByKey(nextKey).label.toLowerCase()}<ArrowRight size={16} aria-hidden="true" />
         </Action>}
-      </nav>
+      </nav>}
     </div>
   </JourneyGuardContext.Provider>
+}
+
+/**
+ * Products can't change once there is an order. With a final quote they can, but only
+ * after the user says so, because the client has already seen those prices.
+ */
+function productsLock({ quote, orders, order, changing, unlock }) {
+  if (order) {
+    return {
+      title: `Order ${order.orderNumber} is approved`,
+      text: 'Products and prices are locked, so the quote, the order and the invoice always match. For something extra, start a new project.',
+    }
+  }
+  if (!quote?.issued || quote.quote.status !== 'active' || changing) return null
+  return {
+    title: `Quote ${quote.quote.quoteNumber} is final`,
+    text: 'Your client has these products and prices. If they want something different, change it and make a new version of the quote.',
+    // Wait until we know there is no order yet.
+    unlock: orders ? unlock : null,
+  }
 }
 
 function LockedStep({ step, blocker, go }) {
   return <section className="panel journey-locked">
     <span className="journey-locked-icon" aria-hidden="true"><Lock size={20} /></span>
     <div>
-      <h3>First, finish step {blocker.number}: {blocker.label}</h3>
+      <h3>First, finish “{blocker.label}”</h3>
       <p className="muted">{lockedReasons[step.key]}</p>
     </div>
-    <Action onClick={() => go(blocker.key)}>Go to step {blocker.number}</Action>
+    <Action onClick={() => go(blocker.key)}>Go to {blocker.label.toLowerCase()}</Action>
   </section>
 }

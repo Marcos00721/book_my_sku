@@ -50,7 +50,7 @@ export function IssuedQuoteCard({ reference, quote, issued, canEdit, changed, go
         <XCircle size={16} aria-hidden="true" />Withdraw
       </Action>}
     </div>
-    {status === 'active' && <p className="muted quote-issued-hint">Send it to your client: download the PDF{goToEmail && workspace.can('mail.view') ? ' or email it straight from here' : ''}. When they say yes, record their approval.</p>}
+    {status === 'active' && goToOrders && <p className="muted quote-issued-hint">Send it to your client: download the PDF{goToEmail && workspace.can('mail.view') ? ' or email it straight from here' : ''}. When they say yes, record their approval.</p>}
     {status === 'withdrawn' && <p className="muted">This quote was withdrawn. Make a new version if your client still needs one.</p>}
     {status === 'expired' && <p className="muted">This quote has expired. Reopen it with a new date, or make a new version.</p>}
 

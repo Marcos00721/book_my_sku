@@ -1,0 +1,298 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Plus } from 'lucide-react'
+import { useWorkspace } from '../../../hooks/WorkspaceContext'
+import { chargeName as ruleName, chargeTypes } from '../../../utils/decorationRules'
+import { MatrixEditor } from '../../decorationMatrices/MatrixEditor'
+import { ReferenceEntryEditor } from '../../masterData/ReferenceEntryEditor'
+import { Action, Dialog, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
+import { formatMoney, sumMoney } from '../quote/money'
+import { chargeName } from '../quote/quoteHelpers'
+import { InlineError } from './InlineError'
+import { logoCharges, orderedSelectionIds } from './logoHelpers'
+import { optionName, pieces } from './productHelpers'
+import { friendlyError, logoProblem, reviewLogos, saveReviewedLogos } from './quoteSaving'
+
+// Up to this many choices are shown as buttons; longer lists become a dropdown.
+const MAX_BUTTONS = 8
+
+// Positions are stored as "decoration locations" in master data.
+const positionCategory = { label: 'Logo positions', singular: 'position', article: 'a' }
+
+/**
+ * Put a logo on a product, or change one. The user picks where it goes and how many colors
+ * it has; anything with only one possible answer is filled in. The cost follows every choice.
+ *   logo     the logo being changed, or null for a new one
+ *   others   the project's other logos; the server prices and saves all logos together
+ *   choices  { options, locations } or null while loading
+ */
+export function LogoDialog({ reference, project, lines, line, decoration, logo, others, choices, choicesError, reloadChoices, updateProducts, close, saved }) {
+  const name = line.catalog.productName
+  return <Dialog title={logo ? 'Change logo' : 'Add a logo'} description={name} size="md" className="logo-dialog" close={close}>
+    <ErrorNotice error={choicesError} retry={reloadChoices} />
+    {choices
+      ? <LogoForm {...{ reference, project, lines, line, decoration, logo, others, choices, reloadChoices, updateProducts, close, saved }} />
+      : !choicesError && <ListSkeleton variant="list" label="Loading logo choices…" />}
+  </Dialog>
+}
+
+function LogoForm({ reference, project, lines, line, decoration, logo, others, choices, reloadChoices, updateProducts, close, saved }) {
+  const workspace = useWorkspace()
+  const { options, locations } = choices
+  const ordered = orderedSelectionIds(line)
+  const [ids] = useState(() => ({ placementId: crypto.randomUUID(), designKey: crypto.randomUUID(), occurrenceId: crypto.randomUUID() }))
+  const [locationId, setLocationId] = useState(logo?.locationId || onlyOne(locations)?.id || '')
+  const [matrixId, setMatrixId] = useState(logo?.matrixId || onlyOne(options)?.matrixId || '')
+  const [methodChoices, setMethodChoices] = useState(() => logo
+    ? { runRuleId: logo.runRuleId, setupRuleId: logo.setupRuleId || '', extraRuleId: logo.extraRuleId || '' }
+    : startingRules(onlyOne(options)))
+  const [count, setCount] = useState(logo ? String(logo.parameter) : '1')
+  const [selectionIds, setSelectionIds] = useState(() => logo?.selectionIds.length ? logo.selectionIds : ordered)
+  const [choosingSizes, setChoosingSizes] = useState(() => Boolean(logo) && ordered.some(id => !logo.selectionIds.includes(id)))
+  const [price, setPrice] = useState(null) // { key, review } or { key, error }
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+  const [showMissing, setShowMissing] = useState(false)
+  const updated = useRef(false)
+
+  const option = options.find(item => item.matrixId === matrixId)
+  const { runRuleId, setupRuleId, extraRuleId } = methodChoices
+  const runRules = rulesOf(option, ['color', 'stitch'])
+  const setupRules = rulesOf(option, ['setup'])
+  const extraRules = rulesOf(option, ['extra'])
+  const runRule = runRules.find(rule => rule.id === runRuleId)
+  const stitches = runRule?.type === 'stitch'
+
+  const missing = !locationId ? 'Choose where the logo goes.'
+    : !option ? 'Choose how the logo is applied.'
+      : !runRule ? 'Choose how it is priced.'
+        : !(Number(count) >= 1) ? (stitches ? 'Enter the number of stitches.' : 'Enter the number of colors.')
+          : !selectionIds.length ? 'Choose at least one size or color.' : ''
+  const choice = missing ? null : {
+    placementId: logo?.placementId || ids.placementId,
+    designKey: logo?.designKey || ids.designKey,
+    designRevision: logo?.designRevision || 1,
+    lineId: line._id, selectionIds, matrixId, locationId, runRuleId,
+    parameter: Number(count),
+    extraRuleId: extraRuleId || undefined,
+    setupRuleId: setupRuleId || undefined,
+    occurrenceId: setupRuleId ? logo?.occurrenceId || ids.occurrenceId : undefined,
+  }
+
+  // The cost follows every change. Older answers are ignored.
+  const request = choice && { base: workspace.base, reference, project, lines, decoration, logos: [...others, choice], choices }
+  const key = choice ? JSON.stringify([choice, others, lines.setRevision, decoration.decorationRevision, options, locations]) : ''
+  const latestRequest = useRef(null)
+  useEffect(() => { latestRequest.current = request })
+  useEffect(() => {
+    if (!key) return undefined
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const review = await reviewLogos(latestRequest.current)
+        if (!cancelled) setPrice({ key, review })
+      } catch (failure) {
+        if (cancelled) return
+        if (failure.code !== 'LINE_SOURCE_CHANGED' || updated.current) return setPrice({ key, error: friendlyError(failure) })
+        // A product changed in the catalog: bring it up to date, then this runs again.
+        updated.current = true
+        try {
+          const changed = await updateProducts()
+          if (!changed && !cancelled) setPrice({ key, error: friendlyError(failure) })
+        } catch (updateFailure) {
+          if (!cancelled) setPrice({ key, error: friendlyError(updateFailure) })
+        }
+      }
+      return undefined
+    }, 350)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [key, updateProducts])
+
+  const current = price?.key === key ? price : null
+  const review = current?.review
+  const charges = choice && review ? logoCharges(review.result.components, choice.placementId) : []
+  const blocked = review && !review.result.reviewDigest ? logoProblem(review, lines) : null
+  const total = charges.length ? sumMoney(charges.map(charge => charge.sale ?? null)) : null
+
+  function chooseMethod(value) {
+    setMatrixId(value)
+    setMethodChoices(startingRules(options.find(item => item.matrixId === value)))
+  }
+
+  function toggleSelection(id) {
+    setSelectionIds(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id])
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    if (missing) return setShowMissing(true)
+    if (!review?.result.reviewDigest) return undefined
+    setSaving(true)
+    setError(null)
+    try {
+      saved(await saveReviewedLogos({ base: workspace.base, reference, lines, review }), logo ? 'Logo updated.' : 'Logo added.')
+    } catch (failure) {
+      setError(friendlyError(failure))
+      setSaving(false)
+    }
+    return undefined
+  }
+
+  return <form className="logo-form" onSubmit={submit} noValidate>
+    <Choices label="Where does it go?" name="logo-position" value={locationId} onChange={setLocationId} disabled={saving}
+      items={locations.map(item => ({ id: item.id, label: item.label }))} placeholder="Choose a position" />
+    <Choices label="How is it applied?" name="logo-method" value={matrixId} onChange={chooseMethod} disabled={saving}
+      items={options.map(item => ({ id: item.matrixId, label: item.name, detail: [item.method?.label, item.decorator?.name].filter(Boolean).join(' · ') }))}
+      placeholder="Choose a method" />
+    <OwnerTools options={options} reloadChoices={reloadChoices} onPosition={setLocationId} />
+
+    {runRules.length > 1 && <Choices label="Priced by" name="logo-pricing" value={runRuleId} disabled={saving}
+      onChange={value => setMethodChoices(current => ({ ...current, runRuleId: value }))}
+      items={runRules.map(rule => ({ id: rule.id, label: ruleName(rule.id), detail: chargeTypes[rule.type].short }))} placeholder="Choose how it is priced" />}
+    {runRule && <Field className="logo-count" label={stitches ? 'Number of stitches' : 'How many colors in the logo?'} inputMode="numeric" maxLength={7}
+      value={count} disabled={saving} onChange={event => setCount(event.target.value.replace(/\D/g, ''))}
+      hint={stitches ? 'Your decorator can tell you this from the logo file.' : 'Count each ink color.'} />}
+
+    {(setupRules.length > 0 || extraRules.length > 0) && <div className="logo-extras">
+      {setupRules.length === 1
+        ? <label className="quote-check"><input type="checkbox" checked={Boolean(setupRuleId)} disabled={saving}
+            onChange={event => setMethodChoices(current => ({ ...current, setupRuleId: event.target.checked ? setupRules[0].id : '' }))} />
+            <span>Add the one-time setup fee</span></label>
+        : setupRules.length > 1 && <Field label="Setup fee" value={setupRuleId} disabled={saving}
+            onChange={event => setMethodChoices(current => ({ ...current, setupRuleId: event.target.value }))}>
+            <option value="">No setup fee</option>
+            {setupRules.map(rule => <option key={rule.id} value={rule.id}>{ruleName(rule.id)}</option>)}
+          </Field>}
+      {extraRules.length > 0 && <Field label="Extra charge" value={extraRuleId} disabled={saving} hint="Optional"
+        onChange={event => setMethodChoices(current => ({ ...current, extraRuleId: event.target.value }))}>
+        <option value="">No extra charge</option>
+        {extraRules.map(rule => <option key={rule.id} value={rule.id}>{ruleName(rule.id)}</option>)}
+      </Field>}
+    </div>}
+
+    {choosingSizes
+      ? <fieldset className="logo-sizes">
+          <legend>Which ones get the logo?</legend>
+          {line.selections.filter(selection => selection.demandEach > 0).map(selection => <label key={selection.id} className="quote-check">
+            <input type="checkbox" checked={selectionIds.includes(selection.id)} disabled={saving} onChange={() => toggleSelection(selection.id)} />
+            <span>{optionName(selection.display?.tuple || [])} <small className="muted">{pieces(selection.demandEach)}</small></span>
+          </label>)}
+        </fieldset>
+      : ordered.length > 1 && <p className="logo-all-sizes">
+          On every size and color.
+          <Action variant="text-button" disabled={saving} onClick={() => setChoosingSizes(true)}>Choose only some</Action>
+        </p>}
+
+    <div className="logo-cost" aria-live="polite" aria-busy={Boolean(choice && !current)}>
+      {missing ? <p className={showMissing ? 'field-error' : 'muted'} role={showMissing ? 'alert' : undefined}>{showMissing ? missing : 'The cost shows here as soon as the logo is filled in.'}</p>
+        : !current ? <p className="muted">Working out the cost…</p>
+          : current.error ? <p className="field-error" role="alert">{current.error.message}</p>
+            : blocked ? <p className="field-error" role="alert">{blocked.message}</p>
+              : <dl>
+                  {groupCharges(charges).map(charge => <div key={charge.name}>
+                    <dt>{charge.name}{charge.detail && <small>{charge.detail}</small>}</dt><dd>{formatMoney(charge.amount)}</dd>
+                  </div>)}
+                  <div className="is-total"><dt>Logo total</dt><dd>{formatMoney(total)}</dd></div>
+                </dl>}
+    </div>
+
+    <InlineError error={error} />
+    <div className="dialog-footer">
+      <Action variant="secondary" onClick={close} disabled={saving}>Cancel</Action>
+      <Action type="submit" disabled={saving || (!missing && !review?.result.reviewDigest)}>{saving ? 'Saving…' : logo ? 'Save logo' : 'Add logo'}</Action>
+    </div>
+  </form>
+}
+
+// A short list of choices as buttons; a long one as a dropdown.
+function Choices({ label, name, items, value, onChange, disabled, placeholder }) {
+  if (!items.length) return null
+  if (items.length > MAX_BUTTONS) {
+    return <Field label={label} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
+      <option value="">{placeholder}</option>
+      {items.map(item => <option key={item.id} value={item.id}>{[item.label, item.detail].filter(Boolean).join(' · ')}</option>)}
+    </Field>
+  }
+  return <fieldset className="choice-buttons" disabled={disabled}>
+    <legend>{label}</legend>
+    {items.map(item => <label key={item.id} className={item.id === value ? 'is-checked' : ''}>
+      <input type="radio" name={name} value={item.id} checked={item.id === value} onChange={() => onChange(item.id)} />
+      <span>{item.label}{item.detail && <small>{item.detail}</small>}</span>
+    </label>)}
+  </fieldset>
+}
+
+// Owners can add a missing position or method without leaving the project.
+function OwnerTools({ options, reloadChoices, onPosition }) {
+  const workspace = useWorkspace()
+  const [creating, setCreating] = useState('')
+  const [note, setNote] = useState('')
+  const canCreate = workspace.owner && workspace.writesAllowed
+  if (!canCreate) {
+    return options.length ? null : <p className="product-message is-warning">No logo prices are set up yet. Ask your workspace owner to publish one under Decoration matrices.</p>
+  }
+  return <>
+    {!options.length && <p className="product-message is-warning">No logo prices are set up yet. Add a method, with what it costs, and publish it under Decoration matrices.</p>}
+    <div className="logo-owner-tools">
+      <Action variant="text-button" onClick={() => setCreating('position')}><Plus size={14} aria-hidden="true" />New position</Action>
+      <Action variant="text-button" onClick={() => setCreating('method')}><Plus size={14} aria-hidden="true" />New method</Action>
+      {note && <Action variant="text-button" onClick={() => { setNote(''); reloadChoices() }}>Load the new method</Action>}
+    </div>
+    {note && <p className="muted logo-note" role="status">{note}</p>}
+    {creating === 'position' && createPortal(
+      <ReferenceEntryEditor base={`${workspace.base}/master-data/decoration_location`} entry={{}} category={positionCategory}
+        close={() => setCreating('')}
+        saved={async entry => {
+          setCreating('')
+          await reloadChoices()
+          if (entry?.id) onPosition(entry.id)
+        }} />, document.body)}
+    {creating === 'method' && createPortal(
+      <MatrixEditor base={`${workspace.base}/decoration-matrices`} matrix={null} close={() => setCreating('')}
+        saved={() => {
+          setCreating('')
+          setNote('Saved. Publish it under Decoration matrices, then load it here.')
+        }} />, document.body)}
+  </>
+}
+
+// ---------- plain helpers ----------
+
+function onlyOne(list) {
+  return list.length === 1 ? list[0] : null
+}
+
+function rulesOf(option, types) {
+  return (option?.rules || []).filter(rule => rule.supported && types.includes(rule.type))
+}
+
+// With one way to price a method it is chosen already, and so is its setup fee.
+function startingRules(option) {
+  return {
+    runRuleId: onlyOne(rulesOf(option, ['color', 'stitch']))?.id || '',
+    setupRuleId: onlyOne(rulesOf(option, ['setup']))?.id || '',
+    extraRuleId: '',
+  }
+}
+
+// One line per kind of charge: the server prices every size and color on its own.
+function groupCharges(charges) {
+  const groups = new Map()
+  for (const charge of charges) {
+    const name = chargeName(charge)
+    if (!groups.has(name)) groups.set(name, [])
+    groups.get(name).push(charge)
+  }
+  return [...groups].map(([name, list]) => {
+    const quantity = list.reduce((sum, charge) => sum + (charge.quantity || 0), 0)
+    const sameRate = list.every(charge => charge.saleRate === list[0].saleRate)
+    return {
+      name,
+      amount: sumMoney(list.map(charge => charge.sale ?? null)),
+      detail: list[0].type !== 'setup' && sameRate && list[0].saleRate ? `${pieces(quantity)} × ${formatMoney(list[0].saleRate)}` : '',
+    }
+  })
+}

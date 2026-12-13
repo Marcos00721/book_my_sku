@@ -85,9 +85,9 @@ test('Projects navigation loads real list columns and opens detail and activity 
   await page.getByRole('link', { name: /Conference merchandise PRJ-/ }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${project.reference}$`))
   await expect(page.getByRole('heading', { name: project.name, exact: true })).toBeVisible()
-  // A project without products opens on step 2; step 1 holds the project details.
-  await expect(page.getByRole('heading', { name: 'What products does your client need?' })).toBeVisible()
-  await page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /^Step 1: Project/ }).click()
+  // A project without products opens on Products; the Details tab holds the project details.
+  await expect(page.getByRole('heading', { name: 'What does your client need?' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Details', exact: true }).click()
   await expect(page.getByText('Branded shirts and welcome kits.')).toBeVisible()
   await page.getByRole('tab', { name: 'Activity', exact: true }).click()
   await expect(page.getByText('Project created', { exact: true })).toBeVisible()

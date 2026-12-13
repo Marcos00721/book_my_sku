@@ -6,6 +6,8 @@ import { theme } from '@/crm-theme'
  * Sticky page chrome: keeps the header (and optional tabs) pinned under the
  * workspace topbar while the page body scrolls. Its height is published as
  * --sticky-chrome-height so sticky content in the body can sit below it.
+ * Pages that need the space for their content pass sticky={false}: the header
+ * then scrolls away with the page.
  */
 export function StickyPageChrome({
   before,
@@ -17,6 +19,7 @@ export function StickyPageChrome({
   tabs,
   children,
   className = '',
+  sticky = true,
 }) {
   const showHeader = title != null && title !== ''
   const pageRef = useRef(null)
@@ -25,16 +28,16 @@ export function StickyPageChrome({
   useEffect(() => {
     const page = pageRef.current
     const chrome = chromeRef.current
-    if (!page || !chrome || typeof ResizeObserver === 'undefined') return undefined
+    if (!sticky || !page || !chrome || typeof ResizeObserver === 'undefined') return undefined
     const update = () => page.style.setProperty('--sticky-chrome-height', `${chrome.offsetHeight}px`)
     update()
     const observer = new ResizeObserver(update)
     observer.observe(chrome)
     return () => observer.disconnect()
-  }, [])
+  }, [sticky])
 
   return (
-    <div ref={pageRef} className={theme.cx('sticky-page', className)}>
+    <div ref={pageRef} className={theme.cx('sticky-page', !sticky && 'is-scrolling-header', className)}>
       <div ref={chromeRef} className="sticky-page-chrome">
         {before ? <div className="sticky-page-before">{before}</div> : null}
         {showHeader ? (

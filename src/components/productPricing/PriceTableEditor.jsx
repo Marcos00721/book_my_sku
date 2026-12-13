@@ -50,6 +50,7 @@ function PriceTableWorkspace({
   receipt,
   setReceipt,
   reload,
+  onSaved,
 }) {
   const workspace = useWorkspace()
   const resource = useResource(
@@ -123,6 +124,7 @@ function PriceTableWorkspace({
         saved={(result) => {
           setReceipt(result)
           reload()
+          onSaved?.(result)
         }}
       />
     </div>

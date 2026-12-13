@@ -16,7 +16,7 @@ const base = `/api/v1/organizations/${orgId}`
 const projectUrl = `${base}/projects/${reference}`
 const grants = ['projects.view', 'projects.edit', 'clients.view', 'contacts.view', 'products.view', 'master_data.view',
   'invoices.view', 'invoices.add', 'invoices.edit', 'invoices.delete']
-// One product line and saved pricing, so steps 2–5 are done.
+// One product line and saved pricing, so the Products step is done.
 const line = { _id: '507f1f77bcf86cd799439071', revision: 2, productId: '507f1f77bcf86cd799439051', state: 'active', blockers: [], selections: [{ id: '507f1f77bcf86cd799439081', demandEach: 60 }] }
 const project = { _id: '507f1f77bcf86cd799439021', reference, name: 'Conference merchandise', clientId, revision: 3, createdAt: '2026-11-28T10:00:00.000Z' }
 
@@ -175,10 +175,10 @@ test('once the order is confirmed the steps open on the invoice', async ({ page 
   await page.goto(`/app/projects/${reference}`)
   const steps = page.getByRole('navigation', { name: 'Project progress' })
   // The first page load on a fresh dev server can take a while.
-  await expect(page.getByRole('heading', { name: 'It’s time to create your invoice.' })).toBeVisible({ timeout: 20000 })
-  await expect(steps.getByRole('button', { name: 'Step 6: Quote (done)' })).toBeVisible()
-  await expect(steps.getByRole('button', { name: 'Step 7: Approval (done)' })).toBeVisible()
-  await expect(steps.getByRole('button', { name: /^Step 8: Invoice \(/ })).toHaveAttribute('aria-current', 'step')
+  await expect(page.getByRole('heading', { name: 'Send the invoice' })).toBeVisible({ timeout: 20000 })
+  await expect(steps.getByRole('button', { name: 'Step 2: Quote (done)' })).toBeVisible()
+  await expect(steps.getByRole('button', { name: 'Step 3: Approval (done)' })).toBeVisible()
+  await expect(steps.getByRole('button', { name: /^Step 4: Invoice \(/ })).toHaveAttribute('aria-current', 'step')
   await expect(page.getByRole('heading', { name: 'No invoices yet' })).toBeVisible()
   await page.getByRole('button', { name: 'Create invoice' }).click()
   await expect(page.getByRole('dialog', { name: 'Create invoice' })).toBeVisible()

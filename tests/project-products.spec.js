@@ -1,114 +1,420 @@
 import { expect, test } from '@playwright/test'
-import { mockSignedIn } from './helpers/auth'
+import {
+  allGrants, base, cap, lastRequest, lineFor, locationIds, mockProject, mug, projectUrl, reference, sageHoodie, screenPrint, supplierId, tee, trackConsoleErrors,
+} from './helpers/projectWorkspace'
 
-// Covers Project edit and product lines on the Quote tab against a mocked API.
-const orgId = '507f1f77bcf86cd799439011'
-const clientId = '507f1f77bcf86cd799439031'
-const actorId = '507f1f77bcf86cd799439099'
-const productId = '507f1f77bcf86cd799439051'
-const redId = '507f1f77bcf86cd799439052'
-const blueId = '507f1f77bcf86cd799439053'
-const base = `/api/v1/organizations/${orgId}`
-const reference = 'PRJ-7K9M2X4A'
-const projectUrl = `${base}/projects/${reference}`
-const grants = ['projects.view', 'projects.add', 'projects.edit', 'clients.view', 'products.view']
-const project = {
-  _id: '507f1f77bcf86cd799439021', reference, name: 'Conference merchandise', clientId, ownerId: actorId,
-  revision: 3, brief: '<p>Branded shirts.</p>', createdAt: '2026-11-28T10:00:00.000Z', requestedInHandsDate: '2026-12-20',
+// The Products screen: the first screen of a project.
+const ownerGrants = [...allGrants, 'products.add', 'products.edit', 'sage.view', 'sage.add']
+const openProject = page => page.goto(`/app/projects/${reference}`)
+const summary = page => page.getByRole('complementary', { name: 'Your quote so far' })
+const card = (page, name) => page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) })
+const notice = (page, text) => page.getByRole('status').filter({ hasText: text })
+const selectionOf = (line, product, name) => line.selections.find(row => row.variantId
+  === product.variants.find(item => item.selections.map(entry => entry.valueLabel).join(' / ') === name).id)
+
+async function addLogo(page, product, { position = 'Front', colors } = {}) {
+  await page.getByRole('button', { name: `Add a logo to ${product}` }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a logo' })
+  await dialog.getByRole('radio', { name: position }).check()
+  if (colors) await dialog.getByRole('textbox', { name: 'How many colors in the logo?' }).fill(colors)
+  await expect(dialog.getByText('Logo total')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Add logo', exact: true }).click()
+  await expect(notice(page, 'Logo added.')).toBeVisible()
 }
 
-function savedLine(id, name, selections, revision = 1) {
-  return {
-    _id: id, revision, productId, state: 'active', blockers: [],
-    catalog: { productName: name, supplierName: 'Shirt Co' },
-    quantityEach: selections.reduce((sum, row) => sum + row.demandEach, 0),
-    selections: selections.map(row => ({
-      id: row.id, variantId: row.variantId, demandEach: row.demandEach,
-      display: { partCode: null, tuple: [{ valueLabel: row.label }], units: { baseUnit: 'item' } },
-    })),
-  }
-}
+test('a whole quote starts on one screen: products, quantities, a logo, the total', async ({ page }) => {
+  const errors = trackConsoleErrors(page)
+  const products = [tee(), mug(), cap()]
+  const { requests, state } = await mockProject(page, { products })
+  await openProject(page)
+  await expect(page.getByRole('heading', { name: 'What does your client need?' })).toBeVisible()
 
-async function mockWorkspace(page, { lines = [] } = {}) {
-  const requests = []
-  const state = { project: { ...project }, setRevision: lines.length ? 4 : 0, lines }
-  await mockSignedIn(page)
-  await page.route('https://fonts.googleapis.com/**', route => route.abort())
-  await page.route('https://fonts.gstatic.com/**', route => route.abort())
-  await page.route('**/api/v1/**', async route => {
-    const req = route.request()
-    const url = new URL(req.url())
-    const method = req.method()
-    const reply = (data, status = 200) => route.fulfill({ status, json: { data } })
-    const record = { path: url.pathname, method, body: method === 'GET' ? null : req.postDataJSON(), key: req.headers()['idempotency-key'] }
-    requests.push(record)
-    const path = url.pathname
-    if (path === '/api/v1/organizations') return reply({ items: [{ id: orgId, name: 'Acme workspace', status: 'active' }], next: null })
-    if (path.endsWith('/permissions')) return reply({ owner: true, grants: grants.map(key => ({ key, scope: /\.(add|create)$/.test(key) ? 'none' : 'all' })) })
-    if (path.endsWith('/access')) return reply({ writesAllowed: true, state: 'normal' })
-    if (path.endsWith('/assignment-options')) return reply({ items: [{ actorId, label: 'Alex Smith' }], clientRepSuggestion: null })
-    if (path.endsWith(`/clients/${clientId}`)) return reply({ _id: clientId, name: 'Acme Studio', status: 'active' })
-    if (path.endsWith('/clients')) return reply({ items: [{ _id: clientId, name: 'Acme Studio', status: 'active' }], next: null })
-    if (path === `${base}/products`) return reply({ items: [{ id: productId, name: 'Crew tee', productCode: 'PRD-0001', status: 'active' }], next: null })
-    if (path === `${base}/products/${productId}`) return reply({ id: productId, name: 'Crew tee', revision: 7, supplier: { revision: 2 } })
-    if (path === `${base}/products/${productId}/variants`) return reply({ items: [
-      { id: redId, partCode: null, selections: [{ valueLabel: 'Red' }], status: 'selectable' },
-      { id: blueId, partCode: null, selections: [{ valueLabel: 'Blue' }], status: 'selectable' },
-    ], next: null })
-    if (path === `${base}/projects`) return reply({ items: [state.project], next: null })
-    if (path === projectUrl && method === 'PATCH') {
-      state.project = { ...state.project, ...record.body, revision: state.project.revision + 1 }
-      return reply({ type: 'project', reference, revision: state.project.revision })
-    }
-    if (path === projectUrl) return reply(state.project)
-    if (path === `${projectUrl}/activity`) return reply({ items: [] })
-    // Nothing priced or quoted yet; the project steps read these to show progress.
-    if (path === `${projectUrl}/goods-pricing-revisions/current`) return reply({ pricingRevision: 0, latestRevisionId: null, revision: null, draftComparison: 'not_checked' })
-    if (path === `${projectUrl}/decoration-pricing-revisions/current`) return reply({ decorationRevision: 0, latestRevisionId: null, revision: null, draftComparison: 'not_checked' })
-    if (path === `${projectUrl}/quote-draft-revisions/current`) return reply({ draftRevision: 0, latestRevisionId: null, revision: null })
-    if (path === `${projectUrl}/quote`) return reply({ selectionContext: { issuer: null }, quote: null, issued: null })
-    if (path === `${projectUrl}/lines` && method === 'GET') return reply({ projectId: project._id, setRevision: state.setRevision, items: state.lines, next: null })
-    if (path === `${projectUrl}/lines` && method === 'POST') {
-      state.setRevision += 1
-      state.lines = [...state.lines, savedLine('507f1f77bcf86cd799439071', 'Crew tee',
-        record.body.selections.map((row, index) => ({ ...row, id: `507f1f77bcf86cd79943908${index}`, label: row.variantId === redId ? 'Red' : 'Blue' })))]
-      return reply({ projectId: project._id, setRevision: state.setRevision, lineId: '507f1f77bcf86cd799439071', lineRevision: 1 }, 201)
-    }
-    if (path.startsWith(`${projectUrl}/lines/`) && ['PATCH', 'DELETE', 'PUT'].includes(method)) {
-      state.setRevision += 1
-      if (method === 'DELETE') state.lines = state.lines.filter(line => !path.endsWith(line._id))
-      if (method === 'PUT') state.lines = record.body.lineIds.map(id => state.lines.find(line => line._id === id))
-      return reply({ projectId: project._id, setRevision: state.setRevision })
-    }
-    return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Not found' } } })
+  // Pick two products in one go.
+  await page.getByRole('button', { name: 'Add products' }).click()
+  const picker = page.getByRole('dialog', { name: 'Add products' })
+  await picker.getByRole('button', { name: /Crew tee/ }).click()
+  await picker.getByRole('button', { name: /Coffee mug/ }).click()
+  await expect(picker.getByText('2 selected')).toBeVisible()
+  await picker.getByRole('button', { name: 'Add 2 products' }).click()
+  await expect(notice(page, '2 products added. Now enter how many of each.')).toBeVisible()
+  const added = requests.filter(item => item.method === 'POST' && item.path === `${projectUrl}/lines`)
+  expect(added.map(item => item.body)).toEqual([
+    { expectedSetRevision: 0, productId: products[0].id, expectedProductRevision: 7, expectedSupplierRevision: 2, selections: [] },
+    { expectedSetRevision: 1, productId: products[1].id, expectedProductRevision: 7, expectedSupplierRevision: 2, selections: [] },
+  ])
+  expect(added[0].key).toMatch(/^[0-9a-f-]{36}$/)
+
+  // Type quantities: every size and color has its own price break, and the total follows.
+  await page.getByLabel('Quantity for Red / S').fill('100')
+  await page.getByLabel('Quantity for Red / M').fill('50')
+  await expect(card(page, 'Crew tee').getByText('$675.00')).toBeVisible() // 100 × 4.25 + 50 × 5.00
+  await expect(summary(page).getByText('Enter how many Coffee mug you need.')).toBeVisible()
+  await page.getByLabel('Quantity for Coffee mug').fill('144')
+  await expect(card(page, 'Coffee mug').getByText('$385.20')).toBeVisible() // 144 × 2.675
+  await expect(summary(page).getByText('Add a logo to at least one product.')).toBeVisible()
+  expect(requests.some(item => item.method === 'PATCH')).toBe(false)
+
+  // One position to choose; the method, the setup fee and the sizes are filled in.
+  await addLogo(page, 'Crew tee', { colors: '2' })
+  const placement = lastRequest(requests, 'POST', `${projectUrl}/decoration-pricing-revisions`).body.placements[0]
+  const [line] = state.lines
+  expect(placement).toMatchObject({
+    lineId: line._id, expectedLineRevision: 2, selectionIds: line.selections.map(row => row.id), locationId: locationIds.front,
+    matrixId: screenPrint.matrixId, versionId: screenPrint.versionId, expectedMatrixRevision: 4, expectedVersionRevision: 2,
+    expectedDecoratorRevision: 1, expectedMethodRevision: 6, designRevision: 1, runRuleId: 'print', parameter: 2, setup: { ruleId: 'setup' },
   })
-  return { requests, state }
-}
+  await expect(card(page, 'Crew tee').getByText('2 colors · $350.00')).toBeVisible() // 150 × $2 + $50
+  await expect(summary(page).getByText('$1,410.20')).toBeVisible()
+  await expect(summary(page).getByText('Everything is filled in.')).toBeVisible()
 
-function trackConsoleErrors(page) {
-  const errors = []
-  // Google Fonts are blocked on purpose in these tests, so ignore those network failures.
-  page.on('console', message => { if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED')) errors.push(message.text()) })
-  page.on('pageerror', error => errors.push(error.message))
-  return errors
-}
+  // One button saves the prices and opens the quote.
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  await expect(page).toHaveURL(/step=quote/)
+  const goods = lastRequest(requests, 'POST', `${projectUrl}/goods-pricing-revisions`).body
+  expect(goods).toMatchObject({
+    expectedProjectRevision: 3, expectedPricingRevision: 0, expectedSetRevision: 4, expectedReviewDigest: 'd'.repeat(64),
+    lines: products.slice(0, 2).map(product => ({ pricing: { kind: 'price-tables', versionId: product.priceVersion } })),
+  })
+  // Logos get their own line on the quote unless the user says otherwise.
+  const treatments = lastRequest(requests, 'POST', `${projectUrl}/quote-draft-revisions`).body.treatments
+  expect(treatments.map(item => item.treatment)).toEqual(['charge_separately', 'charge_separately', 'charge_separately'])
+  await expect(page.getByRole('complementary', { name: 'Quote summary' }).getByText('$1,410.20').first()).toBeVisible()
+  expect(errors).toEqual([])
+})
 
-// Step 2 of the project steps; the step can be opened straight from its link.
-async function openProducts(page) {
-  await page.goto(`/app/projects/${reference}?step=products`)
-  await expect(page.getByRole('heading', { name: 'What products does your client need?' })).toBeVisible()
+test('a click on "See the quote" too early shows what is missing on the right product', async ({ page }) => {
+  const [product, other] = [tee(), mug()]
+  const { requests } = await mockProject(page, { products: [product, other], lines: [lineFor(product, { 'Red / S': 10 }), lineFor(other, {})] })
+  await openProject(page)
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(card(page, 'Coffee mug').getByRole('alert')).toHaveText('Enter how many Coffee mug you need.')
+  await expect(page.getByLabel('Quantity for Coffee mug')).toBeFocused()
+
+  // A quantity below the first price break says so.
+  await page.getByLabel('Quantity for Coffee mug').fill('5')
+  await expect(card(page, 'Coffee mug').getByRole('status')).toHaveText('The price starts at 24 pieces.')
+  await page.getByLabel('Quantity for Coffee mug').fill('24')
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(card(page, 'Crew tee').getByRole('alert')).toHaveText('Add a logo to at least one product.')
+  expect(requests.some(item => item.method !== 'GET')).toBe(false)
+})
+
+test('save and finish later sends only what changed', async ({ page }) => {
+  const product = tee()
+  const line = lineFor(product, { 'Red / S': 100, 'Red / M': 50 }, { revision: 2 })
+  const { requests, state } = await mockProject(page, { products: [product], lines: [line] })
+  await openProject(page)
+  await page.getByLabel('Quantity for Red / S').fill('60')
+  await page.getByLabel('Quantity for Red / M').fill('')
+  await page.getByRole('button', { name: 'Save and finish later' }).click()
+  await expect(notice(page, 'Saved.')).toBeVisible()
+  // Less, or nothing, needs no check against the product list.
+  expect(lastRequest(requests, 'PATCH', `${projectUrl}/lines/${line._id}`).body).toEqual({
+    expectedSetRevision: 4, expectedLineRevision: 2,
+    changes: { update: [{ selectionId: selectionOf(line, product, 'Red / S').id, demandEach: 60 }], remove: [selectionOf(line, product, 'Red / M').id] },
+  })
+  await expect(page.getByRole('button', { name: 'Save and finish later' })).toHaveCount(0)
+
+  await page.getByLabel('Quantity for Red / S').fill('150')
+  await page.getByLabel('Quantity for Navy / L').fill('25')
+  await page.getByRole('button', { name: 'Save and finish later' }).click()
+  await expect.poll(() => state.lines[0].selections.length).toBe(2)
+  expect(lastRequest(requests, 'PATCH', `${projectUrl}/lines/${line._id}`).body).toEqual({
+    expectedSetRevision: 5, expectedLineRevision: 3, expectedProductRevision: 7, expectedSupplierRevision: 2,
+    changes: {
+      add: [{ variantId: product.variants.at(-1).id, demandEach: 25 }],
+      update: [{ selectionId: selectionOf(line, product, 'Red / S').id, demandEach: 150 }],
+    },
+  })
+})
+
+test('the same quantity can be put in every box', async ({ page }) => {
+  const product = tee()
+  await mockProject(page, { products: [product], lines: [lineFor(product, {})] })
+  await openProject(page)
+  await page.getByLabel('Same quantity in every box for Crew tee').fill('12')
+  await page.getByLabel('Same quantity in every box for Crew tee').press('Enter')
+  for (const name of ['Red / S', 'Red / L', 'Navy / M']) await expect(page.getByLabel(`Quantity for ${name}`)).toHaveValue('12')
+  await expect(card(page, 'Crew tee').getByText('72 pieces × $5.00')).toBeVisible()
+})
+
+test('a product changed in the product list is brought up to date before the quote', async ({ page }) => {
+  const product = { ...tee(), revision: 9 }
+  const line = lineFor({ ...product, revision: 7 }, { 'Red / S': 10 })
+  const { requests } = await mockProject(page, { products: [product], lines: [line] })
+  await openProject(page)
+  await addLogo(page, 'Crew tee')
+  expect(lastRequest(requests, 'POST', `${projectUrl}/lines/${line._id}/refresh`).body).toMatchObject({
+    expectedSetRevision: 4, expectedLineRevision: 1, expectedSourceDigest: 'b'.repeat(64), expectedProductRevision: 9, expectedSupplierRevision: 2,
+  })
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+})
+
+test('a logo on every size also covers a size added later', async ({ page }) => {
+  const product = tee()
+  const { requests, state } = await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })] })
+  await openProject(page)
+  await addLogo(page, 'Crew tee')
+  await page.getByLabel('Quantity for Navy / L').fill('20')
+  await expect(summary(page).getByText('Updates when you save')).toBeVisible()
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  expect(lastRequest(requests, 'POST', `${projectUrl}/decoration-pricing-revisions`).body.placements[0].selectionIds).toEqual(state.lines[0].selections.map(row => row.id))
+
+  // Back on the products, nothing has to be saved again.
+  await page.getByRole('button', { name: 'Back to products' }).click()
+  await expect(summary(page).getByText('$230.00')).toBeVisible() // 30 × $5 + 30 × $1 + $50
+  const writes = requests.filter(item => item.method !== 'GET').length
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  expect(requests.filter(item => item.method !== 'GET')).toHaveLength(writes)
+})
+
+test('logos can be changed, and the last one stays', async ({ page }) => {
+  const product = tee()
+  const { requests } = await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10, 'Red / M': 10 })] })
+  await openProject(page)
+  await addLogo(page, 'Crew tee')
+  await page.getByRole('button', { name: 'Remove logo Front from Crew tee' }).click()
+  await expect(card(page, 'Crew tee').getByRole('alert')).toContainText('This is the only logo in the project')
+
+  await page.getByRole('button', { name: 'Change logo Front on Crew tee' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Change logo' })
+  await dialog.getByRole('button', { name: 'Choose only some' }).click()
+  await dialog.getByRole('checkbox', { name: /Red \/ M/ }).uncheck()
+  await dialog.getByRole('checkbox', { name: 'Add the one-time setup fee' }).uncheck()
+  await expect(dialog.getByText('10 pieces × $1.00')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Save logo' }).click()
+  await expect(notice(page, 'Logo updated.')).toBeVisible()
+  await expect(card(page, 'Crew tee').getByText('Only on: Red / S')).toBeVisible()
+  expect(lastRequest(requests, 'POST', `${projectUrl}/decoration-pricing-revisions`).body.placements[0]).not.toHaveProperty('setup')
+})
+
+test('how logos show on the quote can be changed', async ({ page }) => {
+  const product = tee()
+  const { requests } = await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })] })
+  await openProject(page)
+  await addLogo(page, 'Crew tee')
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  await page.getByRole('button', { name: 'Back to products' }).click()
+  await page.getByRole('button', { name: /Shown separately/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'How should logos show on the quote?' })
+  await dialog.getByRole('radio', { name: /Include in product price/ }).check()
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(lastRequest(requests, 'POST', `${projectUrl}/quote-draft-revisions`).body.treatments.every(item => item.treatment === 'included_in_goods')).toBe(true)
+  await expect(summary(page).getByRole('button', { name: /Included in product price/ })).toBeVisible()
+})
+
+test('moving and removing products', async ({ page }) => {
+  const products = [tee(), mug()]
+  const [first, second] = [lineFor(products[0], { 'Red / S': 10 }), lineFor(products[1], { 'Standard option': 30 })]
+  const { requests } = await mockProject(page, { products, lines: [first, second] })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Move Crew tee down' }).click()
+  await expect.poll(() => lastRequest(requests, 'PUT', `${projectUrl}/lines/order`)?.body).toEqual({ expectedSetRevision: 4, lineIds: [second._id, first._id] })
+
+  await expect(page.locator('.product-card h3')).toHaveText(['Coffee mug', 'Crew tee'])
+  await page.getByRole('button', { name: 'Remove Coffee mug' }).click()
+  await page.getByRole('dialog', { name: 'Remove product?' }).getByRole('button', { name: 'Cancel' }).click()
+  expect(requests.some(item => item.method === 'DELETE')).toBe(false)
+  await page.getByRole('button', { name: 'Remove Coffee mug' }).click()
+  await page.getByRole('dialog', { name: 'Remove product?' }).getByRole('button', { name: 'Remove' }).click()
+  await expect(notice(page, 'Product removed.')).toBeVisible()
+  expect(lastRequest(requests, 'DELETE', `${projectUrl}/lines/${second._id}`).body).toEqual({ expectedSetRevision: 5, expectedLineRevision: 1 })
+  await expect(page.locator('.product-card h3')).toHaveText(['Crew tee'])
+})
+
+test('when one product can’t be added, the others still are and the reason is clear', async ({ page }) => {
+  const products = [tee(), mug()]
+  const { state } = await mockProject(page, { products })
+  state.fail.add = products[1].id
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add products' }).click()
+  const picker = page.getByRole('dialog', { name: 'Add products' })
+  await picker.getByRole('button', { name: /Crew tee/ }).click()
+  await picker.getByRole('button', { name: /Coffee mug/ }).click()
+  await picker.getByRole('button', { name: 'Add 2 products' }).click()
+  await expect(picker.getByRole('alert')).toHaveText('Coffee mug wasn’t added. The supplier is not active.')
+  await picker.getByRole('button', { name: 'Done' }).click()
+  await expect(card(page, 'Crew tee')).toBeVisible()
+  await expect(card(page, 'Coffee mug')).toHaveCount(0)
+})
+
+test('a new product is made inside the project with one form', async ({ page }) => {
+  const errors = trackConsoleErrors(page)
+  const { requests, state } = await mockProject(page, { products: [tee()], grants: ownerGrants })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add products' }).click()
+  await page.getByLabel('Search your products').fill('Canvas tote')
+  await expect(page.getByText('No product called “Canvas tote”.')).toBeVisible()
+  await page.getByRole('button', { name: 'New product' }).click()
+  const form = page.getByRole('dialog', { name: 'New product' })
+  await expect(form.getByLabel('Name')).toHaveValue('Canvas tote')
+
+  // Everything that is missing is marked at once.
+  await form.getByRole('button', { name: 'Add to project' }).click()
+  await expect(form.getByText('Choose who you buy it from.')).toBeVisible()
+  await expect(form.getByText('Enter an amount, e.g. 4.50.')).toHaveCount(2)
+  await form.getByLabel('Who do you buy it from?').click()
+  await page.getByRole('option', { name: 'Shirt Co' }).click()
+  await form.getByLabel('Colors').fill('Natural, Black')
+  await form.getByLabel('Sizes').fill('S, L')
+  await expect(form.getByText('You can order 4 different ones.')).toBeVisible()
+  await form.getByLabel('You pay').fill('2')
+  await form.getByLabel('You charge').fill('4.50')
+  await expect(form.getByText('You earn $2.50 a piece')).toBeVisible()
+  await form.getByRole('button', { name: 'Add to project' }).click()
+
+  const picker = page.getByRole('dialog', { name: 'Add products' })
+  await expect(picker.getByText('Added: Canvas tote')).toBeVisible()
+  const created = lastRequest(requests, 'POST', `${base}/products`).body
+  expect(created).toMatchObject({ name: 'Canvas tote', supplierId, supplierItemCode: null })
+  expect(created.catalog.configuration.dimensions.map(item => item.values.map(value => value.label))).toEqual([['Natural', 'Black'], ['S', 'L']])
+  expect(created.catalog.specifications).toHaveLength(4)
+  const product = state.products.at(-1)
+  expect(lastRequest(requests, 'POST', `${base}/products/${product.id}/pricing/tables`).body.tables).toEqual([
+    { name: 'Standard', applicability: { mode: 'all' }, breaks: [{ from: 1, cost: '2', intent: { driver: 'price', value: '4.50' } }] },
+  ])
+  expect(product.status).toBe('active')
+
+  await picker.getByRole('button', { name: 'Done' }).click()
+  await page.getByLabel('Quantity for Black / L').fill('10')
+  await expect(card(page, 'Canvas tote').getByText('$45.00')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('a new product that was only half saved continues where it stopped', async ({ page }) => {
+  const { requests, state } = await mockProject(page, { products: [], grants: ownerGrants })
+  state.fail.product = '/activate'
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add products' }).click()
+  await page.getByRole('button', { name: 'New product' }).click()
+  const form = page.getByRole('dialog', { name: 'New product' })
+  await form.getByLabel('Name').fill('Pen')
+  await form.getByLabel('Who do you buy it from?').click()
+  await page.getByRole('option', { name: 'Shirt Co' }).click()
+  await form.getByLabel('You pay').fill('0.30')
+  await form.getByLabel('You charge').fill('0.75')
+  await form.getByRole('button', { name: 'Add to project' }).click()
+  await expect(form.getByText('“Pen” is already in your product list as a draft.')).toBeVisible()
+  state.fail.product = null
+  await form.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('Added: Pen')).toBeVisible()
+  expect(requests.filter(item => item.method === 'POST' && item.path === `${base}/products`)).toHaveLength(1)
+  expect(requests.filter(item => item.method === 'POST' && item.path.endsWith('/pricing/tables'))).toHaveLength(1)
+})
+
+test('a SAGE product is added without leaving the project, and its supplier is remembered', async ({ page }) => {
+  const { requests, state } = await mockProject(page, { products: [], grants: ownerGrants })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add products' }).click()
+  const openHoodie = async () => {
+    await page.getByRole('button', { name: 'Search SAGE' }).click()
+    const finder = page.getByRole('dialog', { name: 'Search SAGE' })
+    await finder.getByLabel('What are you looking for?').fill('hoodie')
+    await finder.getByRole('button', { name: 'Search', exact: true }).click()
+    await finder.getByRole('button', { name: /SAGE hoodie/ }).click()
+    return page.getByRole('dialog', { name: 'Add this product' })
+  }
+  const form = await openHoodie()
+  await expect(form.getByLabel('Colors')).toHaveValue('Black, Grey')
+  await expect(form.getByLabel('You charge').first()).toHaveValue('30.00')
+  await form.getByLabel('Who do you buy it from?').click()
+  await page.getByRole('option', { name: 'Shirt Co' }).click()
+  await form.getByRole('button', { name: 'Add to project' }).click()
+  await expect(page.getByText('Added: SAGE hoodie')).toBeVisible()
+
+  expect(lastRequest(requests, 'POST', `${base}/sage/search`).body).toEqual({ filters: { keywords: 'hoodie' }, limit: 25 })
+  expect(lastRequest(requests, 'POST', `${base}/sage/import`).body).toEqual({ token: 'sage-token', supplierId, categoryId: null, images: [0] })
+  expect(lastRequest(requests, 'POST', `${base}/products/${state.products[0].id}/pricing/tables`).body.tables[0].breaks).toEqual([
+    { from: 12, cost: '18.00', intent: { driver: 'price', value: '30.00' } }, { from: 48, cost: '16.50', intent: { driver: 'price', value: '27.50' } },
+  ])
+  expect(state.lines.map(line => line.catalog.productName)).toEqual([sageHoodie.profile.name])
+
+  // The next product from the same SAGE supplier already has it filled in.
+  await expect((await openHoodie()).getByLabel('Who do you buy it from?')).toContainText('Shirt Co')
+})
+
+test('members who are not the owner are told who can add a missing product', async ({ page }) => {
+  await mockProject(page, { products: [tee()], owner: false, grants: ownerGrants })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add products' }).click()
+  await expect(page.getByText('Ask your workspace owner to add it to your product list.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New product' })).toHaveCount(0)
+})
+
+test('a missing price is added from the product card', async ({ page }) => {
+  const product = { ...mug(), priced: false }
+  const { state } = await mockProject(page, { products: [product], lines: [lineFor(product, { 'Standard option': 10 })], grants: ownerGrants })
+  await openProject(page)
+  await expect(summary(page).getByText('Add a selling price to Coffee mug.')).toBeVisible()
+  await card(page, 'Coffee mug').getByRole('button', { name: 'Add a price' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Price of Coffee mug' })
+  await dialog.getByLabel('Cost, table 1, break 1').fill('1')
+  await dialog.getByLabel('Price, table 1, break 1').fill('3')
+  await dialog.getByRole('button', { name: 'Save pricing' }).click()
+  await expect(notice(page, 'Price saved.')).toBeVisible()
+  await expect(card(page, 'Coffee mug').getByText('$30.00')).toBeVisible()
+  expect(state.products[0].breaks).toEqual([[1, '3']])
+})
+
+test('typed quantities survive a look at another tab, and leaving asks first', async ({ page }) => {
+  const product = tee()
+  await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })] })
+  await openProject(page)
+  await page.getByLabel('Quantity for Red / S').fill('33')
+  await page.getByRole('tab', { name: 'Details' }).click()
+  await page.getByRole('tab', { name: 'Steps' }).click()
+  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('33')
+  await page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Quote/ }).click()
+  const confirm = page.getByRole('dialog', { name: 'Leave without saving?' })
+  await confirm.getByRole('button', { name: 'Stay here' }).click()
+  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('33')
+})
+
+test('people who can only look see the saved quantities and no buttons', async ({ page }) => {
+  const product = tee()
+  await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })], owner: false, grants: ['projects.view'] })
+  await openProject(page)
+  await expect(card(page, 'Crew tee').getByText('10 pieces')).toBeVisible()
+  await expect(page.getByText('Prices are hidden')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: /Quantity for/ })).toHaveCount(0)
+  for (const name of ['Add products', 'See the quote', 'Remove Crew tee']) await expect(page.getByRole('button', { name })).toHaveCount(0)
+})
+
+for (const theme of ['light', 'dark']) {
+  for (const width of [375, 768, 1440]) {
+    test(`Products screen fits ${width}px in ${theme} mode`, async ({ page }) => {
+      const errors = trackConsoleErrors(page)
+      await page.setViewportSize({ width, height: 900 })
+      await page.addInitScript(value => localStorage.setItem('theme', value), theme)
+      const products = [tee(), mug()]
+      await mockProject(page, {
+        products, photos: true, lines: [lineFor(products[0], { 'Red / S': 1000, 'Navy / L': 250 }), lineFor(products[1], { 'Standard option': 144 })],
+      })
+      await openProject(page)
+      await expect(card(page, 'Crew tee').getByText('$5,312.50')).toBeVisible()
+      await addLogo(page, 'Crew tee')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+      expect(errors).toEqual([])
+    })
+  }
 }
 
 test('edit project sends only changed fields with the expected revision', async ({ page }) => {
   const errors = trackConsoleErrors(page)
-  const { requests } = await mockWorkspace(page)
-  await page.goto(`/app/projects/${reference}`)
+  const { requests } = await mockProject(page, { project: { requestedInHandsDate: '2026-12-24' } })
+  await openProject(page)
   await page.getByRole('button', { name: 'Edit project', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit project', exact: true })
   await dialog.getByRole('textbox', { name: 'Project name' }).fill('Summit merchandise')
   await dialog.getByLabel('Delivery date', { exact: true }).fill('')
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Project updated.' })).toBeVisible()
+  await expect(notice(page, 'Project updated.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Summit merchandise', exact: true })).toBeVisible()
   const patch = requests.find(item => item.method === 'PATCH')
   expect(patch.body).toEqual({ expectedRevision: 3, name: 'Summit merchandise', requestedInHandsDate: null })
@@ -117,121 +423,13 @@ test('edit project sends only changed fields with the expected revision', async 
 })
 
 test('edit from the project list loads the full project first', async ({ page }) => {
-  const { requests } = await mockWorkspace(page)
+  const { requests } = await mockProject(page)
   await page.goto('/app/projects')
   await page.getByRole('button', { name: 'Edit Conference merchandise', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit project', exact: true })
   await expect(dialog.getByRole('textbox', { name: 'Project name' })).toHaveValue('Conference merchandise')
   await dialog.getByRole('textbox', { name: 'Project name' }).fill('Renamed project')
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Project updated.' })).toBeVisible()
+  await expect(notice(page, 'Project updated.')).toBeVisible()
   expect(requests.find(item => item.method === 'PATCH').body).toEqual({ expectedRevision: 3, name: 'Renamed project' })
-})
-
-test('add a product with quantities from the empty products step', async ({ page }) => {
-  const errors = trackConsoleErrors(page)
-  const { requests } = await mockWorkspace(page)
-  await openProducts(page)
-  await expect(page.getByRole('heading', { name: 'No products yet' })).toBeVisible()
-  await page.getByRole('button', { name: 'Add product', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Add product', exact: true })
-  await dialog.getByRole('button', { name: 'Product', exact: true }).click()
-  await page.getByRole('option', { name: 'Crew tee · PRD-0001', exact: true }).click()
-  await dialog.getByRole('textbox', { name: 'Quantity for Red' }).fill('120')
-  await dialog.getByRole('textbox', { name: 'Quantity for Blue' }).fill('80')
-  await dialog.getByRole('button', { name: 'Add product', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Product added to the project.' })).toBeVisible()
-  await expect(page.getByText('200', { exact: true })).toBeVisible()
-  const post = requests.find(item => item.method === 'POST')
-  expect(post.body).toEqual({
-    expectedSetRevision: 0, productId, expectedProductRevision: 7, expectedSupplierRevision: 2,
-    selections: [{ variantId: redId, demandEach: 120 }, { variantId: blueId, demandEach: 80 }],
-  })
-  expect(post.key).toMatch(/^[0-9a-f-]{36}$/)
-  expect(errors).toEqual([])
-})
-
-test('adding a product needs at least one quantity', async ({ page }) => {
-  const { requests } = await mockWorkspace(page)
-  await openProducts(page)
-  await page.getByRole('button', { name: 'Add product', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Add product', exact: true })
-  await dialog.getByRole('button', { name: 'Product', exact: true }).click()
-  await page.getByRole('option', { name: 'Crew tee · PRD-0001', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Add product', exact: true }).click()
-  await expect(dialog.getByText('Enter a quantity for at least one option.')).toBeVisible()
-  expect(requests.some(item => item.method === 'POST')).toBe(false)
-})
-
-test('lowering and clearing quantities sends updates and removals without a catalog check', async ({ page }) => {
-  const line = savedLine('507f1f77bcf86cd799439071', 'Crew tee', [
-    { id: '507f1f77bcf86cd799439081', variantId: redId, demandEach: 100, label: 'Red' },
-    { id: '507f1f77bcf86cd799439082', variantId: blueId, demandEach: 50, label: 'Blue' },
-  ], 2)
-  const { requests } = await mockWorkspace(page, { lines: [line] })
-  await openProducts(page)
-  await page.getByRole('button', { name: 'Edit', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Edit product', exact: true })
-  await dialog.getByRole('textbox', { name: 'Quantity for Red' }).fill('60')
-  await dialog.getByRole('textbox', { name: 'Quantity for Blue' }).fill('')
-  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Product updated.' })).toBeVisible()
-  // A decrease and a removal do not need the catalog check.
-  expect(requests.find(item => item.method === 'PATCH').body).toEqual({
-    expectedSetRevision: 4, expectedLineRevision: 2,
-    changes: { update: [{ selectionId: '507f1f77bcf86cd799439081', demandEach: 60 }], remove: ['507f1f77bcf86cd799439082'] },
-  })
-})
-
-test('remove asks for confirmation and reorder sends the new order', async ({ page }) => {
-  const first = savedLine('507f1f77bcf86cd799439071', 'Crew tee', [{ id: '507f1f77bcf86cd799439081', variantId: redId, demandEach: 10, label: 'Red' }])
-  const second = savedLine('507f1f77bcf86cd799439072', 'Tote bag', [{ id: '507f1f77bcf86cd799439083', variantId: blueId, demandEach: 5, label: 'Blue' }])
-  const { requests } = await mockWorkspace(page, { lines: [first, second] })
-  await openProducts(page)
-
-  await page.getByRole('button', { name: 'Move Crew tee down' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Order updated.' })).toBeVisible()
-  expect(requests.find(item => item.method === 'PUT').body).toEqual({ expectedSetRevision: 4, lineIds: [second._id, first._id] })
-
-  await page.getByRole('button', { name: 'Remove', exact: true }).first().click()
-  const confirm = page.getByRole('dialog', { name: 'Remove product?' })
-  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
-  expect(requests.some(item => item.method === 'DELETE')).toBe(false)
-
-  await page.getByRole('button', { name: 'Remove', exact: true }).first().click()
-  await page.getByRole('dialog', { name: 'Remove product?' }).getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Product removed.' })).toBeVisible()
-  const removal = requests.find(item => item.method === 'DELETE')
-  expect(removal.path).toBe(`${projectUrl}/lines/${second._id}`)
-  expect(removal.body).toEqual({ expectedSetRevision: 5, expectedLineRevision: 1 })
-  await expect(page.getByText('Tote bag')).toHaveCount(0)
-})
-
-for (const width of [375, 1440]) {
-  test(`Products step fits ${width}px without horizontal scrolling or console errors`, async ({ page }) => {
-    const errors = trackConsoleErrors(page)
-    await page.setViewportSize({ width, height: 900 })
-    await mockWorkspace(page, { lines: [savedLine('507f1f77bcf86cd799439071', 'Crew tee', [{ id: '507f1f77bcf86cd799439081', variantId: redId, demandEach: 10, label: 'Red' }])] })
-    await openProducts(page)
-    await expect(page.getByText('Crew tee')).toBeVisible()
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-    expect(overflow).toBeLessThanOrEqual(0)
-    expect(errors).toEqual([])
-  })
-}
-
-test('raising a quantity or adding a new option includes the current catalog revisions', async ({ page }) => {
-  const line = savedLine('507f1f77bcf86cd799439071', 'Crew tee', [{ id: '507f1f77bcf86cd799439081', variantId: redId, demandEach: 100, label: 'Red' }], 2)
-  const { requests } = await mockWorkspace(page, { lines: [line] })
-  await openProducts(page)
-  await page.getByRole('button', { name: 'Edit', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Edit product', exact: true })
-  await dialog.getByRole('textbox', { name: 'Quantity for Red' }).fill('150')
-  await dialog.getByRole('textbox', { name: 'Quantity for Blue' }).fill('25')
-  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Product updated.' })).toBeVisible()
-  expect(requests.find(item => item.method === 'PATCH').body).toEqual({
-    expectedSetRevision: 4, expectedLineRevision: 2, expectedProductRevision: 7, expectedSupplierRevision: 2,
-    changes: { add: [{ variantId: blueId, demandEach: 25 }], update: [{ selectionId: '507f1f77bcf86cd799439081', demandEach: 150 }] },
-  })
 })
