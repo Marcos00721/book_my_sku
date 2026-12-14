@@ -1,12 +1,13 @@
-import { useState } from 'react'
-import { Plus, Trash2, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Info, Plus, Trash2, X } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useMutation } from '../../hooks/useMutation'
-import { chargeIdFromName, chargeName, chargeTypes, occurrenceLabels, quantityBasisLabels } from '../../utils/decorationRules'
+import { basisLabels, chargeIdFromName, chargeName, chargeTypes, projectBasis } from '../../utils/decorationRules'
 import { Action, Dialog, Field, SaveFooter } from '../workspace/Elements'
 import { ConflictReview, ReferenceSelect } from '../workspace/RecordTools'
-import { MAX_CHARGES, MAX_ROWS, blankContent, checkForm, newCharge, newRow, toContent, toForm } from './matrixForm'
+import { MAX_CHARGES, MAX_ROWS, blankContent, checkForProject, checkForm, forProject, newCharge, newRow, toContent, toForm } from './matrixForm'
 import { chargeIcons } from './chargeIcons'
+import '../../styles/decoration-matrices.css'
 
 const chargeHints = {
   color: 'Per-piece price by quantity and number of colors.',
@@ -19,15 +20,26 @@ function Step({ number, children }) {
   return <legend><span className="matrix-step" aria-hidden="true">{number}</span>{children}</legend>
 }
 
-/** Create a decoration matrix, or edit one when `matrix` is passed. Always saves a draft. */
-export function MatrixEditor({ base, matrix, close, saved }) {
+/**
+ * Create a decoration matrix, or edit one when `matrix` is passed.
+ *   publish  opened from a project: the prices are checked, saved and published in one go,
+ *            so the project can use them right away. Otherwise only a draft is saved.
+ *   intro    what the user should do here, shown above the form
+ */
+export function MatrixEditor({ base, matrix, publish = false, intro, close, saved }) {
   const workspace = useWorkspace()
-  const mutation = useMutation()
-  const [initial] = useState(() => toForm(matrix?.content || blankContent))
+  const saving = useMutation()
+  const publishing = useMutation()
+  const [initial] = useState(() => {
+    const start = toForm(matrix?.content || blankContent)
+    return publish ? forProject(start) : start
+  })
   const [form, setForm] = useState(initial)
-  const [revision, setRevision] = useState(matrix?.revision)
+  const [target, setTarget] = useState(matrix ? { id: matrix.id, revision: matrix.revision } : null)
+  const savedForm = useRef(null) // saved as a draft, but not published yet
   const [problem, setProblem] = useState('')
-  const locked = mutation.pending || mutation.uncertain
+  const mutation = saving.pending || saving.error ? saving : publishing
+  const locked = [saving, publishing].some(item => item.pending || item.uncertain)
 
   function change(patch) {
     setForm(current => ({ ...current, ...patch }))
@@ -39,24 +51,54 @@ export function MatrixEditor({ base, matrix, close, saved }) {
 
   async function submit(event) {
     event.preventDefault()
-    const found = checkForm(form)
+    const found = checkForm(form) || (publish ? checkForProject(form) : '')
     if (found) {
       setProblem(found)
       return
     }
-    const content = toContent(form)
-    const result = matrix
-      ? await mutation.run('patch', `${base}/${matrix.id}`, { expectedRevision: revision, content })
-      : await mutation.run('post', base, { content })
+    // When only publishing failed, trying again continues there.
+    let draft = target
+    if (savedForm.current !== form) {
+      const content = toContent(form)
+      const result = target
+        ? await saving.run('patch', `${base}/${target.id}`, { expectedRevision: target.revision, content })
+        : await saving.run('post', base, { content })
+      if (!result) return
+      draft = result.data
+      if (!publish) {
+        saved(draft)
+        return
+      }
+      savedForm.current = form
+      setTarget({ id: draft.id, revision: draft.revision })
+    }
+    const result = await publishing.run('post', `${base}/${draft.id}/publish`, { expectedRevision: draft.revision })
     if (result) saved(result.data)
   }
 
   const full = form.charges.length >= MAX_CHARGES
+  // On top of a project a pop-up message would cover the save button, so it is shown above it.
+  const serverProblem = publish && mutation.error
+    ? [mutation.error.message, ...(mutation.error.fields || []).map(field => field.message)].filter(Boolean).join(' ') : ''
 
-  return <Dialog title={matrix ? 'Edit decoration matrix' : 'New decoration matrix'} size="lg" className="matrix-dialog"
-    description="Set what a decorator charges. You can save now and finish later."
+  const words = publish
+    ? {
+        title: matrix ? `Price of ${matrix.content.name}` : 'New logo method',
+        description: 'You can use these prices as soon as you save. Quotes you already made don’t change.',
+        save: 'Save and use',
+      }
+    : {
+        title: matrix ? 'Edit decoration matrix' : 'New decoration matrix',
+        description: 'Set what a decorator charges. You can save now and finish later.',
+        save: 'Save',
+      }
+
+  return <Dialog title={words.title} size="lg" className="matrix-dialog"
+    description={words.description}
     close={close} locked={locked} hasUnsavedChanges={form !== initial || mutation.uncertain}>
     <form onSubmit={submit} className="matrix-form">
+      <div className="matrix-form-body">
+      {intro && <p className="matrix-intro"><Info size={17} aria-hidden="true" />{intro}</p>}
       <fieldset className="matrix-form-section" disabled={locked}>
         <Step number={1}>Basics</Step>
         <Field label="Name" required maxLength={120} value={form.name} placeholder="e.g. Screen print – Acme Decorators"
@@ -104,12 +146,17 @@ export function MatrixEditor({ base, matrix, close, saved }) {
         {full && <p className="muted matrix-form-hint">A matrix can have up to {MAX_CHARGES} charges.</p>}
       </fieldset>
 
-      {problem && <p className="field-error matrix-form-problem" role="alert">{problem}</p>}
-      {matrix && <ConflictReview error={mutation.error} path={`${base}/${matrix.id}`}
+      </div>
+
+      {(problem || serverProblem) && <p className="field-error matrix-form-problem" role="alert">{problem || serverProblem}</p>}
+      {target && <ConflictReview error={mutation.error} path={`${base}/${target.id}`}
         values={{ Name: form.name, Charges: form.charges.length }}
         project={current => ({ Name: current.content?.name, Charges: current.content?.rules?.length })}
-        onReview={current => setRevision(current.revision)} />}
-      <SaveFooter mutation={mutation} close={close} label="Save" />
+        onReview={current => {
+          savedForm.current = null
+          setTarget({ id: target.id, revision: current.revision })
+        }} />}
+      <SaveFooter mutation={publish ? { ...mutation, error: null } : mutation} close={close} label={words.save} />
     </form>
   </Dialog>
 }
@@ -117,7 +164,8 @@ export function MatrixEditor({ base, matrix, close, saved }) {
 function ChargeCard({ charge, currency, change, remove }) {
   const labels = chargeTypes[charge.type]
   const setup = charge.type === 'setup'
-  const basisOptions = setup ? occurrenceLabels : quantityBasisLabels
+  const basisOptions = basisLabels(charge.type)
+  const forProjects = projectBasis(charge.type)
 
   const Icon = chargeIcons[charge.type] || Plus
 
@@ -134,6 +182,7 @@ function ChargeCard({ charge, currency, change, remove }) {
       <Field label="Charge name" required maxLength={64} value={charge.id ? chargeName(charge.id) : ''}
         onChange={event => change({ id: chargeIdFromName(event.target.value) })} />
       <Field label={setup ? 'How often it’s charged' : 'Which pieces are charged'} value={charge.basis}
+        hint={charge.basis !== forProjects ? `Projects can only use “${basisOptions[forProjects]}”.` : undefined}
         onChange={event => change({ basis: event.target.value })}>
         <option value="">Choose later</option>
         {Object.entries(basisOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

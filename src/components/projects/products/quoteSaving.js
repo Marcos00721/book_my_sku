@@ -38,6 +38,9 @@ export function friendlyError(error) {
   return error
 }
 
+// The saved logo prices come from a price list that was changed since.
+export const logoPricesOutdated = error => ['DECORATION_SOURCE_CHANGED', 'DECORATION_VERSION_UNAVAILABLE'].includes(error?.code)
+
 /**
  * Save what the user typed. When a product changed in the catalog since it was added,
  * it is brought up to date first and the save is tried again.

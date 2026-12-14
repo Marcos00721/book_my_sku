@@ -25,10 +25,25 @@ export function formFromPreparation(preparation = {}) {
   }
 }
 
+// The current versions of your company details. The quote is saved with them, so it can't be
+// finalized if the details change in between. GET /quote sends them, also before the first save.
+// Null when company setup isn't complete; never guess them.
+export function issuerVersions(quoteData) {
+  const issuer = quoteData?.issuerPreparation
+  if (issuer?.availability !== 'available') return null
+  return {
+    expectedIssuerApplicationRevision: issuer.expectedIssuerApplicationRevision,
+    expectedCompanySetupRevision: issuer.expectedCompanySetupRevision,
+  }
+}
+
+// The company details changed after the quote was saved with the older versions.
+export const companyDetailsChanged = error => error?.code === 'QUOTE_ISSUER_CHANGED'
+
 /**
  * Build the full `preparation` object the API expects.
  * `context` carries the server versions the user never types:
- * project, setRevision, draft (current combined draft), client, issuer, addresses, contacts.
+ * project, setRevision, draft (current combined draft), client, issuer (see issuerVersions), addresses, contacts.
  */
 export function buildPreparation(form, context) {
   const { project, setRevision, draft, client, issuer, addresses, contacts } = context

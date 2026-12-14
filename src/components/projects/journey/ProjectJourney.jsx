@@ -148,6 +148,13 @@ export function ProjectJourney({ project, goToEmail }) {
     setRefreshing(false)
   }
 
+  // Previewing saves the quote first, which gives it a new version. Read it again
+  // without closing the form the user is working in.
+  async function refreshQuote() {
+    pin()
+    quote.accept(await readData(paths.quote))
+  }
+
   const firstLoad = core.some(resource => resource.loading && !resource.data)
   const coreError = core.find(resource => resource.error)?.error
   if (firstLoad) return <div className="journey"><ListSkeleton variant="list" label="Loading your project…" /></div>
@@ -184,7 +191,7 @@ export function ProjectJourney({ project, goToEmail }) {
         {/* After approval the quote is only shown: a new version would create a second order. */}
         <CustomerQuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
           quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit && !order} ordered={Boolean(order)}
-          saved={saved} goToProducts={() => go('products')} goToOrders={order ? null : () => go('approval')} goToEmail={goToEmail} />
+          saved={saved} refreshQuote={refreshQuote} goToProducts={() => go('products')} goToOrders={order ? null : () => go('approval')} goToEmail={goToEmail} />
       </section>,
       approval: () => <ProjectOrders project={project} goToQuote={() => go('quote')} goToInvoices={() => go('invoice')}
         onChanged={() => { pin(); quote.reload(); orders.reload() }} />,

@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Plus } from 'lucide-react'
+import { Plus, TriangleAlert } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { chargeName as ruleName, chargeTypes } from '../../../utils/decorationRules'
-import { MatrixEditor } from '../../decorationMatrices/MatrixEditor'
 import { ReferenceEntryEditor } from '../../masterData/ReferenceEntryEditor'
 import { Action, Dialog, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
 import { formatMoney, sumMoney } from '../quote/money'
 import { chargeName } from '../quote/quoteHelpers'
 import { InlineError } from './InlineError'
-import { logoCharges, orderedSelectionIds } from './logoHelpers'
+import { keepRules, logoCharges, methodProblem, needsPrice, orderedSelectionIds, printRules, rulesOf, startingMethod, startingRules } from './logoHelpers'
+import { MethodPriceDialog } from './MethodPriceDialog'
 import { optionName, pieces } from './productHelpers'
 import { friendlyError, logoProblem, reviewLogos, saveReviewedLogos } from './quoteSaving'
 
@@ -41,11 +40,11 @@ function LogoForm({ reference, project, lines, line, decoration, logo, others, c
   const { options, locations } = choices
   const ordered = orderedSelectionIds(line)
   const [ids] = useState(() => ({ placementId: crypto.randomUUID(), designKey: crypto.randomUUID(), occurrenceId: crypto.randomUUID() }))
-  const [locationId, setLocationId] = useState(logo?.locationId || onlyOne(locations)?.id || '')
-  const [matrixId, setMatrixId] = useState(logo?.matrixId || onlyOne(options)?.matrixId || '')
+  const [locationId, setLocationId] = useState(logo?.locationId || (locations.length === 1 ? locations[0].id : ''))
+  const [matrixId, setMatrixId] = useState(logo?.matrixId || startingMethod(options)?.matrixId || '')
   const [methodChoices, setMethodChoices] = useState(() => logo
     ? { runRuleId: logo.runRuleId, setupRuleId: logo.setupRuleId || '', extraRuleId: logo.extraRuleId || '' }
-    : startingRules(onlyOne(options)))
+    : startingRules(startingMethod(options)))
   const [count, setCount] = useState(logo ? String(logo.parameter) : '1')
   const [selectionIds, setSelectionIds] = useState(() => logo?.selectionIds.length ? logo.selectionIds : ordered)
   const [choosingSizes, setChoosingSizes] = useState(() => Boolean(logo) && ordered.some(id => !logo.selectionIds.includes(id)))
@@ -53,15 +52,18 @@ function LogoForm({ reference, project, lines, line, decoration, logo, others, c
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [showMissing, setShowMissing] = useState(false)
+  const [opened, setOpened] = useState(null) // 'position' | { matrixId, intro } while adding or fixing one
   const updated = useRef(false)
 
   const option = options.find(item => item.matrixId === matrixId)
   const { runRuleId, setupRuleId, extraRuleId } = methodChoices
-  const runRules = rulesOf(option, ['color', 'stitch'])
+  const runRules = printRules(option)
   const setupRules = rulesOf(option, ['setup'])
   const extraRules = rulesOf(option, ['extra'])
   const runRule = runRules.find(rule => rule.id === runRuleId)
   const stitches = runRule?.type === 'stitch'
+  const methodIssue = methodProblem(option)
+  const canFix = workspace.owner && workspace.writesAllowed
 
   const missing = !locationId ? 'Choose where the logo goes.'
     : !option ? 'Choose how the logo is applied.'
@@ -115,12 +117,31 @@ function LogoForm({ reference, project, lines, line, decoration, logo, others, c
   const review = current?.review
   const charges = choice && review ? logoCharges(review.result.components, choice.placementId) : []
   const blocked = review && !review.result.reviewDigest ? logoProblem(review, lines) : null
+  const priceGap = blocked && needsPrice(charges) ? pricedFor(charges, count, stitches) : ''
   const total = charges.length ? sumMoney(charges.map(charge => charge.sale ?? null)) : null
 
   function chooseMethod(value) {
     setMatrixId(value)
     setMethodChoices(startingRules(options.find(item => item.matrixId === value)))
   }
+
+  async function reloadAfter(change) {
+    setOpened(null)
+    const next = await reloadChoices()
+    if (next) change(next)
+  }
+
+  // A method was added, or its prices were changed: choose it and fill in what is new.
+  function chooseSaved(id) {
+    return reloadAfter(next => {
+      const after = next.options.find(item => item.matrixId === id)
+      setMatrixId(after ? id : '')
+      setMethodChoices(current => id === matrixId ? keepRules(current, option, after) : startingRules(after))
+      setShowMissing(false)
+    })
+  }
+
+  const fixPrice = intro => canFix ? () => setOpened({ matrixId, intro }) : null
 
   function toggleSelection(id) {
     setSelectionIds(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id])
@@ -141,13 +162,23 @@ function LogoForm({ reference, project, lines, line, decoration, logo, others, c
     return undefined
   }
 
-  return <form className="logo-form" onSubmit={submit} noValidate>
+  // The windows to add a position or a method stay outside this form: saving one of them
+  // must not press "Add logo".
+  return <>
+  <form className="logo-form" onSubmit={submit} noValidate>
     <Choices label="Where does it go?" name="logo-position" value={locationId} onChange={setLocationId} disabled={saving}
       items={locations.map(item => ({ id: item.id, label: item.label }))} placeholder="Choose a position" />
     <Choices label="How is it applied?" name="logo-method" value={matrixId} onChange={chooseMethod} disabled={saving}
-      items={options.map(item => ({ id: item.matrixId, label: item.name, detail: [item.method?.label, item.decorator?.name].filter(Boolean).join(' · ') }))}
+      items={options.map(item => ({ id: item.matrixId, label: item.name, detail: printRules(item).length ? [item.method?.label, item.decorator?.name].filter(Boolean).join(' · ') : 'Needs a price' }))}
       placeholder="Choose a method" />
-    <OwnerTools options={options} reloadChoices={reloadChoices} onPosition={setLocationId} />
+    {!options.length && <p className="product-message is-warning">{canFix
+      ? 'No logo prices are set up yet. Click “New method” to add your first one.'
+      : 'No logo prices are set up yet. Ask your workspace owner to add one.'}</p>}
+    {canFix && <div className="logo-owner-tools">
+      <Action variant="text-button" disabled={saving} onClick={() => setOpened('position')}><Plus size={14} aria-hidden="true" />New position</Action>
+      <Action variant="text-button" disabled={saving} onClick={() => setOpened({ matrixId: null })}><Plus size={14} aria-hidden="true" />New method</Action>
+    </div>}
+    {methodIssue && <PriceProblem text={methodIssue.text} blocking={methodIssue.blocking} label="Fix the price" onFix={fixPrice(methodIssue.fix)} disabled={saving} />}
 
     {runRules.length > 1 && <Choices label="Priced by" name="logo-pricing" value={runRuleId} disabled={saving}
       onChange={value => setMethodChoices(current => ({ ...current, runRuleId: value }))}
@@ -156,7 +187,7 @@ function LogoForm({ reference, project, lines, line, decoration, logo, others, c
       value={count} disabled={saving} onChange={event => setCount(event.target.value.replace(/\D/g, ''))}
       hint={stitches ? 'Your decorator can tell you this from the logo file.' : 'Count each ink color.'} />}
 
-    {(setupRules.length > 0 || extraRules.length > 0) && <div className="logo-extras">
+    {!methodIssue?.blocking && (setupRules.length > 0 || extraRules.length > 0) && <div className="logo-extras">
       {setupRules.length === 1
         ? <label className="quote-check"><input type="checkbox" checked={Boolean(setupRuleId)} disabled={saving}
             onChange={event => setMethodChoices(current => ({ ...current, setupRuleId: event.target.checked ? setupRules[0].id : '' }))} />
@@ -186,7 +217,9 @@ function LogoForm({ reference, project, lines, line, decoration, logo, others, c
           <Action variant="text-button" disabled={saving} onClick={() => setChoosingSizes(true)}>Choose only some</Action>
         </p>}
 
-    <div className="logo-cost" aria-live="polite" aria-busy={Boolean(choice && !current)}>
+    {priceGap && <PriceProblem text={`There is no price yet for ${priceGap}.`} blocking label="Add the price" disabled={saving}
+      onFix={fixPrice(`Add a client price for ${priceGap}, then save.`)} />}
+    {!methodIssue?.blocking && !priceGap && <div className="logo-cost" aria-live="polite" aria-busy={Boolean(choice && !current)}>
       {missing ? <p className={showMissing ? 'field-error' : 'muted'} role={showMissing ? 'alert' : undefined}>{showMissing ? missing : 'The cost shows here as soon as the logo is filled in.'}</p>
         : !current ? <p className="muted">Working out the cost…</p>
           : current.error ? <p className="field-error" role="alert">{current.error.message}</p>
@@ -197,14 +230,29 @@ function LogoForm({ reference, project, lines, line, decoration, logo, others, c
                   </div>)}
                   <div className="is-total"><dt>Logo total</dt><dd>{formatMoney(total)}</dd></div>
                 </dl>}
-    </div>
+    </div>}
 
     <InlineError error={error} />
     <div className="dialog-footer">
       <Action variant="secondary" onClick={close} disabled={saving}>Cancel</Action>
-      <Action type="submit" disabled={saving || (!missing && !review?.result.reviewDigest)}>{saving ? 'Saving…' : logo ? 'Save logo' : 'Add logo'}</Action>
+      <Action type="submit" disabled={saving || Boolean(methodIssue?.blocking) || (!missing && !review?.result.reviewDigest)}>{saving ? 'Saving…' : logo ? 'Save logo' : 'Add logo'}</Action>
     </div>
   </form>
+
+  {opened === 'position' && <ReferenceEntryEditor base={`${workspace.base}/master-data/decoration_location`} entry={{}} category={positionCategory}
+    close={() => setOpened(null)} saved={entry => reloadAfter(() => { if (entry?.id) setLocationId(entry.id) })} />}
+  {opened && opened !== 'position' && <MethodPriceDialog matrixId={opened.matrixId} intro={opened.intro}
+    close={() => setOpened(null)} saved={method => chooseSaved(method.id)} />}
+  </>
+}
+
+// A price that can't be used, with the button that solves it.
+function PriceProblem({ text, blocking, label, onFix, disabled }) {
+  return <div className={blocking ? 'product-message is-warning' : 'product-message'} role={blocking ? 'alert' : undefined}>
+    {blocking && <TriangleAlert size={17} aria-hidden="true" />}
+    <p>{text}{!onFix && ' Ask your workspace owner to fix it.'}</p>
+    {onFix && <Action variant="secondary" disabled={disabled} onClick={onFix}>{label}</Action>}
+  </div>
 }
 
 // A short list of choices as buttons; a long one as a dropdown.
@@ -225,57 +273,14 @@ function Choices({ label, name, items, value, onChange, disabled, placeholder })
   </fieldset>
 }
 
-// Owners can add a missing position or method without leaving the project.
-function OwnerTools({ options, reloadChoices, onPosition }) {
-  const workspace = useWorkspace()
-  const [creating, setCreating] = useState('')
-  const [note, setNote] = useState('')
-  const canCreate = workspace.owner && workspace.writesAllowed
-  if (!canCreate) {
-    return options.length ? null : <p className="product-message is-warning">No logo prices are set up yet. Ask your workspace owner to publish one under Decoration matrices.</p>
-  }
-  return <>
-    {!options.length && <p className="product-message is-warning">No logo prices are set up yet. Add a method, with what it costs, and publish it under Decoration matrices.</p>}
-    <div className="logo-owner-tools">
-      <Action variant="text-button" onClick={() => setCreating('position')}><Plus size={14} aria-hidden="true" />New position</Action>
-      <Action variant="text-button" onClick={() => setCreating('method')}><Plus size={14} aria-hidden="true" />New method</Action>
-      {note && <Action variant="text-button" onClick={() => { setNote(''); reloadChoices() }}>Load the new method</Action>}
-    </div>
-    {note && <p className="muted logo-note" role="status">{note}</p>}
-    {creating === 'position' && createPortal(
-      <ReferenceEntryEditor base={`${workspace.base}/master-data/decoration_location`} entry={{}} category={positionCategory}
-        close={() => setCreating('')}
-        saved={async entry => {
-          setCreating('')
-          await reloadChoices()
-          if (entry?.id) onPosition(entry.id)
-        }} />, document.body)}
-    {creating === 'method' && createPortal(
-      <MatrixEditor base={`${workspace.base}/decoration-matrices`} matrix={null} close={() => setCreating('')}
-        saved={() => {
-          setCreating('')
-          setNote('Saved. Publish it under Decoration matrices, then load it here.')
-        }} />, document.body)}
-  </>
-}
-
 // ---------- plain helpers ----------
 
-function onlyOne(list) {
-  return list.length === 1 ? list[0] : null
-}
-
-function rulesOf(option, types) {
-  return (option?.rules || []).filter(rule => rule.supported && types.includes(rule.type))
-}
-
-// With one way to price a method it is chosen already, and so is its setup fee.
-function startingRules(option) {
-  return {
-    runRuleId: onlyOne(rulesOf(option, ['color', 'stitch']))?.id || '',
-    setupRuleId: onlyOne(rulesOf(option, ['setup']))?.id || '',
-    extraRuleId: '',
-  }
+// "250 pieces with 3 colors": what the price list has no price for.
+function pricedFor(charges, count, stitches) {
+  const gap = charges.find(charge => needsPrice([charge]))
+  if (gap.type === 'setup') return 'the setup charge'
+  if (gap.type === 'extra') return 'the extra charge'
+  return `${pieces(gap.quantity)} with ${Number(count).toLocaleString()} ${stitches ? 'stitches' : Number(count) === 1 ? 'color' : 'colors'}`
 }
 
 // One line per kind of charge: the server prices every size and color on its own.

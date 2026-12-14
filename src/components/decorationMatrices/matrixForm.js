@@ -1,4 +1,4 @@
-import { OPEN_END, chargeName, chargeTypes, isOpenEnd } from '../../utils/decorationRules'
+import { OPEN_END, basisLabels, chargeName, chargeTypes, isOpenEnd, projectBasis } from '../../utils/decorationRules.js'
 
 // The editor keeps everything as text while the user types, then converts
 // back to the API shape on save. No React in this file.
@@ -58,7 +58,7 @@ export function newCharge(type, charges) {
     key: localKey(),
     id: uniqueId(chargeTypes[type].newId, charges.map(charge => charge.id)),
     type,
-    basis: '',
+    basis: projectBasis(type),
     cost: '',
     sale: '',
     rows: isTable(type) ? [newRow([], type)] : [],
@@ -154,6 +154,52 @@ export function checkForm(form) {
     return 'This matrix is too large to save. Remove some rows or charges.'
   }
   return ''
+}
+
+/** What is still missing before the matrix can be published, in plain words. */
+export function publishChecklist(content) {
+  const result = []
+  if (!content.supplierId) result.push('Choose the decorator.')
+  if (!content.methodId) result.push('Choose the decoration method.')
+  if (!content.rules.length) result.push('Add at least one charge.')
+  for (const rule of content.rules) {
+    const name = chargeName(rule.id)
+    if (rule.type === 'setup' ? !rule.occurrence : !rule.quantityBasis) {
+      result.push(`${name}: choose ${rule.type === 'setup' ? 'how often it’s charged' : 'which pieces are charged'}.`)
+    }
+    if (rule.cells && !rule.cells.length) result.push(`${name}: add at least one price row.`)
+  }
+  return result
+}
+
+/** The first thing that stops a project from using these prices, or ''. */
+export function checkForProject(form) {
+  if (!form.name.trim()) return 'Enter a name.'
+  const todo = publishChecklist(toContent(form))
+  const prices = form.charges.filter(charge => isTable(charge.type))
+  if (form.supplierId && form.methodId && !prices.length) return 'Add a price by number of colors or by stitch count.'
+  if (todo.length) return todo[0]
+  for (const charge of prices) {
+    if (charge.basis !== projectBasis(charge.type)) return `${chargeName(charge.id)}: choose “${basisLabels(charge.type)[projectBasis(charge.type)]}”, so projects can use this price.`
+  }
+  for (const charge of form.charges) {
+    const name = chargeName(charge.id)
+    if (!isTable(charge.type)) {
+      if (!charge.sale) return `${name}: enter the client price. Enter 0 if it’s free.`
+      continue
+    }
+    const empty = charge.rows.findIndex(row => row.offered && !row.sale)
+    if (empty >= 0) return `${name}, row ${empty + 1}: enter the client price.`
+  }
+  return ''
+}
+
+/** A saved price list, with the piece count set to the one projects can use. */
+export function forProject(form) {
+  return {
+    ...form,
+    charges: form.charges.map(charge => charge.type === 'setup' ? charge : { ...charge, basis: projectBasis(charge.type) }),
+  }
 }
 
 const badRate = value => Boolean(value) && !RATE_PATTERN.test(value)

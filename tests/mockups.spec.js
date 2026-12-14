@@ -271,7 +271,7 @@ async function setupProject(page) {
       } })
     }
     if (name === `${projectUrl}/quote-draft-revisions/current`) return reply({ draftRevision: 0, latestRevisionId: null, revision: null })
-    if (name === `${projectUrl}/quote`) return reply({ selectionContext: {}, quote: null, issued: null })
+    if (name === `${projectUrl}/quote`) return reply({ issuerPreparation: { availability: 'unavailable' }, quote: null, issued: null })
     const media = mediaReply(name, reply)
     if (media) return media
     return reply({ items: [], next: null })

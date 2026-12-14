@@ -93,6 +93,84 @@ test('the quote sends the exact contract bodies and downloads the PDF', async ({
   expect(errors).toEqual([])
 })
 
+// Opens the quote form with everything filled in that a preview needs.
+async function openQuoteForm(page) {
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  await page.getByRole('checkbox', { name: /I confirm all production charges/ }).check()
+}
+const savedQuotes = requests => requests.filter(item => item.method === 'PUT' && item.path === `${projectUrl}/quote/preparation`).map(item => item.body)
+const checkedQuotes = requests => requests.filter(item => item.method === 'POST' && item.path === `${projectUrl}/quote/issue-review`).map(item => item.body)
+
+test('a quote can be previewed again after going back to edit', async ({ page }) => {
+  const { requests } = await openReadyProject(page)
+  await openQuoteForm(page)
+  const review = page.getByRole('dialog', { name: 'Preview your quote' })
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await review.getByRole('button', { name: 'Back to edit' }).click()
+
+  // What was typed is still there, and the second preview builds on the first save.
+  await expect(page.getByRole('checkbox', { name: /I confirm all production charges/ })).toBeChecked()
+  await page.getByRole('textbox', { name: /Payment and delivery terms/ }).fill('Pay in 30 days.')
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await expect(review).toBeVisible()
+  expect(savedQuotes(requests).map(body => body.expectedQuoteRevision)).toEqual([0, 1])
+  expect(checkedQuotes(requests)).toEqual([{ expectedQuoteRevision: 1 }, { expectedQuoteRevision: 2 }])
+  await review.getByRole('button', { name: 'Finalize quote' }).click()
+  await expect(notice(page, 'Quote QTE-ABCD1234 is final.')).toBeVisible()
+})
+
+test('company details that changed before the preview are picked up by the next preview', async ({ page }) => {
+  const { requests, state } = await openReadyProject(page)
+  await openQuoteForm(page)
+  state.issuer = { ...state.issuer, expectedCompanySetupRevision: 6 }
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await expect(page.getByText(/Your company details changed. Click “Preview quote” again/)).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Preview your quote' })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await expect(page.getByRole('dialog', { name: 'Preview your quote' })).toBeVisible()
+  expect(savedQuotes(requests).map(body => body.preparation.expectedCompanySetupRevision)).toEqual([5, 6])
+  expect(checkedQuotes(requests)).toEqual([{ expectedQuoteRevision: 1 }, { expectedQuoteRevision: 2 }])
+})
+
+test('company details that changed during the preview stop the quote from being finalized', async ({ page }) => {
+  const { requests, state } = await openReadyProject(page)
+  await openQuoteForm(page)
+  const review = page.getByRole('dialog', { name: 'Preview your quote' })
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await expect(review).toBeVisible()
+  state.issuer = { ...state.issuer, expectedIssuerApplicationRevision: 4 }
+  await review.getByRole('button', { name: 'Finalize quote' }).click()
+  await expect(review.getByText(/this preview is out of date/)).toBeVisible()
+  expect(state.issued).toBeNull()
+
+  const refreshed = page.waitForResponse(response => response.url().endsWith(`${projectUrl}/quote`))
+  await review.getByRole('button', { name: 'Back to edit' }).click()
+  await refreshed
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await expect(review).toBeVisible()
+  await expect(review.getByText(/this preview is out of date/)).toHaveCount(0)
+  expect(savedQuotes(requests).at(-1).preparation.expectedIssuerApplicationRevision).toBe(4)
+  await review.getByRole('button', { name: 'Finalize quote' }).click()
+  await expect(notice(page, 'Quote QTE-ABCD1234 is final.')).toBeVisible()
+})
+
+test('without a finished company setup the quote can be saved but not previewed', async ({ page }) => {
+  const { requests, state } = await openReadyProject(page)
+  state.issuer = { availability: 'unavailable' }
+  await page.reload()
+  await openQuoteForm(page)
+  await expect(page.getByText(/Your company setup isn’t finished/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Preview quote' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Save as draft' }).click()
+  await expect(notice(page, 'Quote saved as a draft.')).toBeVisible()
+  // No made-up versions.
+  const { preparation } = savedQuotes(requests).at(-1)
+  expect(preparation).not.toHaveProperty('expectedIssuerApplicationRevision')
+  expect(preparation).not.toHaveProperty('expectedCompanySetupRevision')
+})
+
 test('products are locked by a final quote until the user chooses to change it', async ({ page }) => {
   await openReadyProject(page)
   await finalizeQuote(page)

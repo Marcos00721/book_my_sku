@@ -24,6 +24,12 @@ export const occurrenceLabels = {
   per_order: 'Once per order',
 }
 
+// The choices for "which pieces" or "how often", by kind of charge.
+export const basisLabels = type => (type === 'setup' ? occurrenceLabels : quantityBasisLabels)
+
+// The one choice a project can use today: the server refuses the others there.
+export const projectBasis = type => (type === 'setup' ? 'per_location' : 'good')
+
 /** A charge is saved with an id like "rush_fee"; people see "Rush fee". */
 export function chargeName(id) {
   const text = String(id || '').replaceAll('_', ' ')

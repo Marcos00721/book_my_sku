@@ -4,7 +4,10 @@ import { multiplyMoney } from '../src/components/projects/quote/money.js'
 import {
   buildGrid, buildLineEdit, buildOptions, cleanQuantity, estimateAmount, lineChanged, savedQuantities, totalQuantity,
 } from '../src/components/projects/products/productHelpers.js'
-import { buildLogosRequest, chargeChoices, chargeMode, currentLogos, logoAmount, logosOnQuote } from '../src/components/projects/products/logoHelpers.js'
+import {
+  buildLogosRequest, chargeChoices, chargeMode, currentLogos, keepRules, logoAmount, logosOnQuote, methodProblem, needsPrice, startingMethod, startingRules,
+} from '../src/components/projects/products/logoHelpers.js'
+import { checkForProject, forProject, newCharge, toForm } from '../src/components/decorationMatrices/matrixForm.js'
 
 const dimensions = [
   { id: 'size', label: 'Size', values: [{ id: 's', label: 'S' }, { id: 'm', label: 'M' }] },
@@ -121,4 +124,82 @@ test('logo charges keep the earlier choice, and new ones follow the rest', () =>
   assert.equal(logosOnQuote(components, mixed), '50.00')
   assert.equal(logoAmount(components, 'p1'), '200.00')
   assert.equal(logoAmount([{ id: 'shared', placementIds: ['p1', 'p2'], sale: '50.00' }], 'p1'), null)
+})
+
+// ---------- How a logo is applied ----------
+
+const rule = (id, type, supported = true) => ({ id, type, supported })
+const method = (name, ...rules) => ({ matrixId: name, name, rules })
+const print = method('Print', rule('print_price', 'color'), rule('setup', 'setup'))
+
+test('a method without a price a project can use says what to do about it', () => {
+  assert.equal(methodProblem(undefined), null)
+  assert.equal(methodProblem(print), null)
+
+  const wrongCount = methodProblem(method('Stitch', rule('print_price', 'color', false)))
+  assert.equal(wrongCount.blocking, true)
+  assert.match(wrongCount.text, /The price of “Stitch” can’t be used in projects yet/)
+  assert.match(wrongCount.fix, /Good pieces only/)
+
+  const setupOnly = methodProblem(method('Stitch', rule('setup', 'setup')))
+  assert.equal(setupOnly.blocking, true)
+  assert.match(setupOnly.text, /no price by colors or stitches/)
+
+  const leftOut = methodProblem(method('Print', rule('print_price', 'color'), rule('rush_fee', 'setup', false)))
+  assert.equal(leftOut.blocking, false)
+  assert.match(leftOut.text, /Not included: Rush fee/)
+})
+
+test('the only method with a price is chosen, with its setup fee', () => {
+  const broken = method('Stitch', rule('print_price', 'color', false))
+  assert.equal(startingMethod([broken, print]), print)
+  assert.equal(startingMethod([broken]), broken)
+  assert.equal(startingMethod([print, method('Other', rule('run', 'stitch'))]), null)
+  assert.deepEqual(startingRules(print), { runRuleId: 'print_price', setupRuleId: 'setup', extraRuleId: '' })
+  assert.deepEqual(startingRules(undefined), { runRuleId: '', setupRuleId: '', extraRuleId: '' })
+})
+
+test('after a price is fixed, earlier choices stay and only new charges are filled in', () => {
+  const none = { runRuleId: '', setupRuleId: '', extraRuleId: '' }
+  const broken = method('Print', rule('print_price', 'color', false), rule('setup', 'setup', false))
+  assert.deepEqual(keepRules(none, broken, print), { runRuleId: 'print_price', setupRuleId: 'setup', extraRuleId: '' })
+  // The user had unticked the setup fee: it stays off.
+  assert.deepEqual(keepRules({ ...none, runRuleId: 'print_price' }, print, print), { runRuleId: 'print_price', setupRuleId: '', extraRuleId: '' })
+})
+
+test('only a price list can solve a missing logo price', () => {
+  assert.equal(needsPrice([{ blockers: [] }, { blockers: ['DECORATION_CELL_MISSING'] }]), true)
+  assert.equal(needsPrice([{ blockers: [{ code: 'DECORATION_SALE_UNKNOWN' }] }]), true)
+  assert.equal(needsPrice([{ blockers: ['DEMAND_INCOMPLETE'] }, {}]), false)
+})
+
+// ---------- Price lists for logos ----------
+
+const ready = (...charges) => ({ name: 'Print', currency: 'USD', supplierId: 's', methodId: 'm', charges })
+
+test('new charges start with the setting projects can use', () => {
+  assert.equal(newCharge('color', []).basis, 'good')
+  assert.equal(newCharge('extra', []).basis, 'good')
+  assert.equal(newCharge('setup', []).basis, 'per_location')
+})
+
+test('a price list is only used in a project when it can give a price', () => {
+  const color = newCharge('color', [])
+  const priced = { ...color, rows: [{ ...color.rows[0], sale: '1.50' }] }
+  const setup = newCharge('setup', [])
+  assert.equal(checkForProject({ ...ready(), name: ' ' }), 'Enter a name.')
+  assert.equal(checkForProject({ ...ready(priced), supplierId: null }), 'Choose the decorator.')
+  assert.match(checkForProject(ready()), /Add a price by number of colors or by stitch count/)
+  assert.match(checkForProject(ready({ ...setup, sale: '40' })), /Add a price by number of colors or by stitch count/)
+  assert.match(checkForProject(ready({ ...priced, basis: 'attempted' })), /Good pieces only/)
+  assert.equal(checkForProject(ready(color)), 'Print price, row 1: enter the client price.')
+  assert.match(checkForProject(ready(priced, setup)), /Setup: enter the client price/)
+  assert.equal(checkForProject(ready(priced, { ...setup, sale: '0' })), '')
+})
+
+test('a saved price list is opened with the piece count projects can use', () => {
+  const opened = forProject(toForm({ name: 'Stitch', rules: [
+    { id: 'print_price', type: 'color', quantityBasis: 'attempted', cells: [] }, { id: 'setup', type: 'setup', occurrence: 'per_order' },
+  ] }))
+  assert.deepEqual(opened.charges.map(charge => charge.basis), ['good', 'per_order'])
 })

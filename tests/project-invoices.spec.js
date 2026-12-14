@@ -105,7 +105,7 @@ async function mockInvoiceApi(page) {
     if (path === `${projectUrl}/goods-pricing-revisions/current`) return reply({ pricingRevision: 1, latestRevisionId: 'g1', draftComparison: 'same', revision: { _id: 'g1', items: [] } })
     if (path === `${projectUrl}/decoration-pricing-revisions/current`) return reply({ decorationRevision: 1, latestRevisionId: 'd1', draftComparison: 'same', revision: { _id: 'd1', components: [], evidence: [] } })
     if (path === `${projectUrl}/quote-draft-revisions/current`) return reply({ draftRevision: 1, latestRevisionId: 'q1', revision: { _id: 'q1', treatments: [], goodsEvidence: { _id: 'g1' }, decorationEvidence: { _id: 'd1' } } })
-    if (path === `${projectUrl}/quote`) return reply({ selectionContext: { issuer: null }, quote: { quoteNumber: 'QTE-ABCD1234', quoteRevision: 2, status: 'active', preparation: {} }, issued: { issuedRevisionId: 'x', document: {} } })
+    if (path === `${projectUrl}/quote`) return reply({ issuerPreparation: { availability: 'unavailable' }, quote: { quoteNumber: 'QTE-ABCD1234', quoteRevision: 2, status: 'active', preparation: {} }, issued: { issuedRevisionId: 'x', document: {} } })
     if (path === `${projectUrl}/sales-orders`) return reply({ items: [{ _id: orderId, orderNumber: 'SO-ZX81QW55', status: 'confirmed', issuedRevisionId: 'x', createdAt: '2026-12-04T12:00:00.000Z' }], next: null })
     if (path === `${projectUrl}/sales-orders/${orderId}`) return reply(order)
 

@@ -50,7 +50,7 @@ async function mockWorkspace(page, settings = {}) {
     if (url.pathname === `${endpoint}/${project.reference}/goods-pricing-revisions/current`) return reply({ pricingRevision: 0, latestRevisionId: null, revision: null, draftComparison: 'not_checked' })
     if (url.pathname === `${endpoint}/${project.reference}/decoration-pricing-revisions/current`) return reply({ decorationRevision: 0, latestRevisionId: null, revision: null, draftComparison: 'not_checked' })
     if (url.pathname === `${endpoint}/${project.reference}/quote-draft-revisions/current`) return reply({ draftRevision: 0, latestRevisionId: null, revision: null })
-    if (url.pathname === `${endpoint}/${project.reference}/quote`) return reply({ selectionContext: { issuer: null }, quote: null, issued: null })
+    if (url.pathname === `${endpoint}/${project.reference}/quote`) return reply({ issuerPreparation: { availability: 'unavailable' }, quote: null, issued: null })
     if (url.pathname === `${endpoint}/${project.reference}/activity`) return route.fulfill({ json: { data: [{
       _id: '507f1f77bcf86cd799439061', event: 'created', actorId, targetRevision: 0,
       changedFields: ['name', 'clientId'], createdAt: project.createdAt,

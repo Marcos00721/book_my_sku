@@ -17,7 +17,7 @@ import { ProductPicker } from './ProductPicker'
 import { QuoteSoFar } from './QuoteSoFar'
 import { chargeChoices, chargeMode, countLabel, currentLogos, logoAmount, logoCharges, logosOnQuote, orderedSelectionIds } from './logoHelpers'
 import { buildOptions, estimateAmount, lineChanged, optionName, savedQuantities, totalQuantity } from './productHelpers'
-import { QuoteProblem, friendlyError, loadLogoChoices, savePrices, saveLogos, saveQuantities, saveSubtotal, updateOutdatedLines } from './quoteSaving'
+import { QuoteProblem, friendlyError, loadLogoChoices, logoPricesOutdated, savePrices, saveLogos, saveQuantities, saveSubtotal, updateOutdatedLines } from './quoteSaving'
 import { useProductCatalog } from './useProductCatalog'
 import '../../../styles/project-products.css'
 
@@ -161,9 +161,19 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
         nextDecoration = await saveLogoPrices(current, currentLogos(decoration.data, current.items, logoLines))
       }
       setBusy('Opening the quote…')
-      await saveSubtotal({ ...shared, lines: current, goods: nextGoods, decoration: nextDecoration, draft: draft.data })
+      const subtotal = () => saveSubtotal({ ...shared, lines: current, goods: nextGoods, decoration: nextDecoration, draft: draft.data })
+      let message = updatedMessage(updated)
+      try {
+        await subtotal()
+      } catch (failure) {
+        if (!logoPricesOutdated(failure) || nextDecoration !== decoration.data) throw failure
+        setBusy('Working out logo prices…')
+        nextDecoration = await saveLogoPrices(current, currentLogos(decoration.data, current.items, logoLines))
+        await subtotal()
+        message = ['The logo prices changed, so we worked them out again. Check the total.', message].filter(Boolean).join(' ')
+      }
       await refresh()
-      openQuote(updatedMessage(updated))
+      openQuote(message)
     })
   }
 
@@ -210,8 +220,10 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
     try {
       const data = await loadLogoChoices(base, reference)
       setLogoChoices({ data, error: null })
+      return data
     } catch (failure) {
       setLogoChoices(current => ({ ...current, error: failure }))
+      return null
     }
   }, [base, reference])
 

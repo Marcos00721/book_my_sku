@@ -8,6 +8,7 @@ import { queryPath } from '../../services/workspace'
 import { chargeName } from '../../utils/decorationRules'
 import { Badge } from '../../components/common/Badge'
 import { MatrixEditor } from '../../components/decorationMatrices/MatrixEditor'
+import { publishChecklist } from '../../components/decorationMatrices/matrixForm'
 import { MatrixDefinition, MatrixSummary } from '../../components/decorationMatrices/MatrixView'
 import { MatrixEvidence } from '../../components/decorationMatrices/MatrixEvidence'
 import {
@@ -202,22 +203,6 @@ function MatrixRecord({ base, id }) {
         else resource.reload()
       }} />}
   </>
-}
-
-/** What is still missing before the matrix can be published, in plain words. */
-function publishChecklist(content) {
-  const result = []
-  if (!content.supplierId) result.push('Choose the decorator.')
-  if (!content.methodId) result.push('Choose the decoration method.')
-  if (!content.rules.length) result.push('Add at least one charge.')
-  for (const rule of content.rules) {
-    const name = chargeName(rule.id)
-    if (rule.type === 'setup' ? !rule.occurrence : !rule.quantityBasis) {
-      result.push(`${name}: choose ${rule.type === 'setup' ? 'how often it’s charged' : 'which pieces are charged'}.`)
-    }
-    if (rule.cells && !rule.cells.length) result.push(`${name}: add at least one price row.`)
-  }
-  return result
 }
 
 /** Decorator and method names for the current draft (the draft itself only stores their ids). */

@@ -50,6 +50,22 @@ export const screenPrint = {
   ],
 }
 
+// A logo price list as its editor sees it. `options` in a project are made from the published ones.
+export const matrixId = '507f1f77bcf86cd7994390b9'
+export const stitchMatrix = (rules, overrides = {}) => ({
+  id: matrixId, revision: 3, status: 'active', publishedVersion: '507f1f77bcf86cd7994390ba',
+  content: { name: 'Stitch', currency: 'USD', supplierId, methodId: screenPrint.method.id, rules }, ...overrides,
+})
+export const colorRule = (quantityBasis, sale = '1.00') => ({
+  id: 'print_price', type: 'color', quantityBasis, chargeUnit: 'decorated_item',
+  cells: [{ id: 'cell_1', quantity: { min: 1, maxExclusive: null }, parameter: { min: 1, maxExclusive: null }, available: true, cost: '0.40', sale }],
+})
+export const optionOf = matrix => ({
+  ...screenPrint, matrixId: matrix.id, name: matrix.content.name, expectedMatrixRevision: matrix.revision, versionId: matrix.publishedVersion,
+  rules: matrix.content.rules.map(({ id, type, chargeUnit, quantityBasis, occurrence }) => type === 'setup'
+    ? { id, type, chargeUnit, occurrence, supported: occurrence === 'per_location' } : { id, type, chargeUnit, quantityBasis, supported: quantityBasis === 'good' }),
+})
+
 export const lineFor = (product, quantities, overrides = {}) => ({
   _id: newId(), revision: 1, productId: product.id, state: 'active',
   catalog: {
@@ -100,16 +116,19 @@ const toCents = text => BigInt(text.replace('.', ''))
 const sum = list => list.reduce((total, value) => total + value, 0n)
 
 export async function mockProject(page, {
-  products = [tee(), mug(), cap()], lines = [], grants = allGrants, owner = true, options = [screenPrint], orders = [], project = {}, mail = false, photos = false, extra,
+  products = [tee(), mug(), cap()], lines = [], grants = allGrants, owner = true, options = [screenPrint], orders = [], project = {}, mail = false, photos = false, matrices = [], extra,
 } = {}) {
   const requests = []
   const state = {
     project: { _id: '507f1f77bcf86cd799439021', reference, name: 'Conference merchandise', clientId, revision: 3, createdAt: '2026-11-28T10:00:00.000Z', ...project },
-    products, lines, setRevision: lines.length ? 4 : 0, orders, options,
+    products, lines, setRevision: lines.length ? 4 : 0, orders, matrices, options: [...options, ...matrices.map(optionOf)],
+    locations: [{ id: locationIds.front, label: 'Front', revision: 0, status: 'active' }, { id: locationIds.back, label: 'Back', revision: 0, status: 'active' }],
     goods: { pricingRevision: 0, latestRevisionId: null, revision: null },
     decoration: { decorationRevision: 0, latestRevisionId: null, revision: null },
     draft: { draftRevision: 0, latestRevisionId: null, revision: null },
     quote: null, issued: null, fail: {},
+    // The versions of your company details, as GET /quote sends them.
+    issuer: { availability: 'available', expectedIssuerApplicationRevision: 3, expectedCompanySetupRevision: 5 },
   }
   const productOf = id => state.products.find(item => item.id === id)
   const present = line => ({
@@ -357,11 +376,38 @@ export async function mockProject(page, {
     // Logos
     if (path === `${projectUrl}/decoration-options`) return reply({ items: state.options, next: null })
     if (path === `${base}/master-data/decoration_location`) {
-      return reply({ items: [{ id: locationIds.front, label: 'Front', revision: 0, status: 'active' }, { id: locationIds.back, label: 'Back', revision: 0, status: 'active' }], next: null })
+      if (method === 'GET') return reply({ items: state.locations, next: null })
+      const place = { id: newId(), label: body.label, revision: 0, status: 'active' }
+      state.locations = [...state.locations, place]
+      return reply(place, 201)
+    }
+    if (path === `${base}/master-data/decoration_method`) return reply({ items: [{ ...screenPrint.method, status: 'active' }], next: null })
+    if (path === `${base}/suppliers`) return reply({ items: [{ _id: supplierId, name: 'Shirt Co', capabilities: ['supplier', 'decorator'] }], next: null })
+    const matrixMatch = path.match(new RegExp(`^${base}/decoration-matrices(?:/([a-f0-9]{24})(/publish)?)?$`))
+    if (matrixMatch) {
+      const saved = state.matrices.find(item => item.id === matrixMatch[1])
+      if (method === 'GET') return reply(saved)
+      if (matrixMatch[2] && state.fail.publish) return refuse('DECORATION_SOURCE_UNAVAILABLE', 'The decorator is not active.')
+      if (saved && body.expectedRevision !== saved.revision) return refuse('VERSION_CONFLICT')
+      const next = saved ? { ...saved, revision: saved.revision + 1 } : { id: newId(), status: 'active', revision: 0, publishedVersion: null }
+      if (matrixMatch[2]) next.publishedVersion = newId()
+      else next.content = body.content
+      state.matrices = [...state.matrices.filter(item => item.id !== next.id), next]
+      state.options = [...state.options.filter(item => item.matrixId !== next.id), ...(next.publishedVersion ? [optionOf(next)] : [])]
+      return reply({ id: next.id, revision: next.revision }, saved ? 200 : 201)
     }
     if (path === `${projectUrl}/lines/decoration-preview`) {
       if (body.expectedSetRevision !== state.setRevision) return refuse('LINE_SET_CHANGED')
       if (body.placements.some(item => productOf(state.lines.find(line => line._id === item.lineId).productId).revision !== state.lines.find(line => line._id === item.lineId).catalog.productRevision)) return refuse('LINE_SOURCE_CHANGED')
+      const missing = body.placements.find(item => state.matrices.some(matrix => matrix.id === item.matrixId && !matrix.content.rules.find(rule => rule.id === item.runRuleId).cells
+        .some(cell => item.parameter >= cell.parameter.min && item.parameter < (cell.parameter.maxExclusive ?? Infinity))))
+      if (missing) {
+        const { components } = priceLogos(body.placements)
+        return reply({
+          components: components.map(component => component.type === 'run' && component.placementIds.includes(missing.placementId) ? { ...component, saleRate: null, sale: null, blockers: ['DECORATION_CELL_MISSING'] } : component),
+          decorationSale: null, reviewDigest: null, placements: [],
+        })
+      }
       return reply({ ...priceLogos(body.placements), reviewDigest: digest('e'), placements: body.placements.map(item => ({ placementId: item.placementId, blockers: [] })) })
     }
     if (path === `${projectUrl}/decoration-pricing-revisions` && method === 'POST') {
@@ -382,6 +428,9 @@ export async function mockProject(page, {
 
     // Total
     if (path === `${projectUrl}/quote-draft-preview`) {
+      // Saved logo prices only count while their price list is unchanged.
+      const changedList = state.decoration.revision.placements.some(item => state.options.find(option => option.matrixId === item.matrixId)?.expectedMatrixRevision !== item.expectedMatrixRevision)
+      if (body.reviewForSave && changedList) return refuse('DECORATION_SOURCE_CHANGED', 'Review the decoration matrix and refresh before retrying')
       if (body.reviewForSave) return reply({ reviewDigest: digest('f'), expectedDraftRevision: body.expectedDraftRevision })
       return reply(treated(body.treatments))
     }
@@ -398,7 +447,18 @@ export async function mockProject(page, {
 
     // Quote
     if (path === `${projectUrl}/quote` && method === 'GET') {
-      return reply({ selectionContext: { issuer: { expectedIssuerApplicationRevision: 3, expectedCompanySetupRevision: 5 } }, quote: state.quote, issued: state.issued })
+      return reply({ issuerPreparation: state.issuer, quote: state.quote, issued: state.issued })
+    }
+    // Like the server: every quote write must name the current revision.
+    if (path.startsWith(`${projectUrl}/quote/`) && body?.expectedQuoteRevision !== undefined && body.expectedQuoteRevision !== (state.quote?.quoteRevision ?? 0)) {
+      return refuse('QUOTE_CHANGED', 'Review customer quote')
+    }
+    // And the quote must be saved with the current company details.
+    if (path === `${projectUrl}/quote/issue-review` || (path === `${projectUrl}/quote/issued-revisions` && method === 'POST')) {
+      const { preparation } = state.quote
+      if (['expectedIssuerApplicationRevision', 'expectedCompanySetupRevision'].some(field => preparation[field] !== state.issuer[field])) {
+        return refuse('QUOTE_ISSUER_CHANGED', 'Review company details')
+      }
     }
     if (path === `${projectUrl}/quote/preparation`) {
       state.quote = {

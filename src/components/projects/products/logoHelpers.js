@@ -1,6 +1,7 @@
 // Logos on products: printing or embroidery at one position ("placements" in the API).
 // Plain functions (no React).
 
+import { chargeName as ruleName } from '../../../utils/decorationRules.js'
 import { sumMoney } from '../quote/money.js'
 
 const SEPARATE = 'charge_separately'
@@ -92,6 +93,75 @@ export function buildLogosRequest({ logos, lines, options, locations, project, d
       placements,
     },
   }
+}
+
+// ---------- How a logo is applied ----------
+
+// The charges of a method that a project can use, e.g. its setup fees.
+export function rulesOf(option, types) {
+  return (option?.rules || []).filter(rule => rule.supported && types.includes(rule.type))
+}
+
+// What the logo itself costs: by colors, or by stitches.
+export const printRules = option => rulesOf(option, ['color', 'stitch'])
+
+const onlyOne = list => list.length === 1 ? list[0] : null
+
+/** The method to start with: the only one there is, or the only one with a price. */
+export function startingMethod(options) {
+  return onlyOne(options.filter(option => printRules(option).length)) || onlyOne(options)
+}
+
+/** With one way to price a method it is chosen already, and so is its setup fee. */
+export function startingRules(option) {
+  return {
+    runRuleId: onlyOne(printRules(option))?.id || '',
+    setupRuleId: onlyOne(rulesOf(option, ['setup']))?.id || '',
+    extraRuleId: '',
+  }
+}
+
+/** After the prices of a method changed: what was chosen stays, and new charges are filled in. */
+export function keepRules(chosen, before, after) {
+  const start = startingRules(after)
+  // When there was nothing to choose before, an empty choice wasn't a "no" from the user.
+  const keep = (id, types, first) => rulesOf(after, types).some(rule => rule.id === id) ? id
+    : rulesOf(before, types).length ? '' : first
+  return {
+    runRuleId: keep(chosen.runRuleId, ['color', 'stitch'], start.runRuleId) || start.runRuleId,
+    setupRuleId: keep(chosen.setupRuleId, ['setup'], start.setupRuleId),
+    extraRuleId: keep(chosen.extraRuleId, ['extra'], ''),
+  }
+}
+
+/**
+ * What keeps the prices of a method from being used in a project, or null.
+ *   blocking  the logo can't be priced at all; otherwise only some charges are left out
+ *   text      what is wrong
+ *   fix       what to do about it, shown in the price list
+ */
+export function methodProblem(option) {
+  if (!option) return null
+  const unusable = types => option.rules.filter(rule => !rule.supported && types.includes(rule.type))
+  if (!printRules(option).length) {
+    return unusable(['color', 'stitch']).length
+      ? { blocking: true, text: `The price of “${option.name}” can’t be used in projects yet.`, fix: 'We changed “Which pieces are charged” to “Good pieces only”, so projects can use it. Check the prices, then save.' }
+      : { blocking: true, text: `“${option.name}” has no price by colors or stitches yet.`, fix: 'Add a price by number of colors or by stitch count, then save.' }
+  }
+  const left = unusable(['setup', 'extra'])
+  if (!left.length) return null
+  return {
+    blocking: false,
+    text: `Not included: ${left.map(rule => ruleName(rule.id)).join(', ')}. Projects can’t use ${left.length === 1 ? 'this charge' : 'these charges'} yet.`,
+    fix: unusable(['setup']).length ? 'For the setup charge, choose “Once per location” so projects can use it. Then save.' : 'Check the prices, then save.',
+  }
+}
+
+// Only the price list can solve these.
+const priceGaps = ['DECORATION_CELL_MISSING', 'DECORATION_CELL_UNAVAILABLE', 'DECORATION_SALE_UNKNOWN']
+
+export function needsPrice(charges) {
+  return charges.some(charge => charge.blockers?.some(blocker => priceGaps.includes(blocker?.code || blocker)))
 }
 
 // The charges (print, setup, extras) that belong to one logo.

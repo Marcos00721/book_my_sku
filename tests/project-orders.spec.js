@@ -55,7 +55,7 @@ async function mockOrdersApi(page, { quoteIssued = true } = {}) {
     if (path === `${projectUrl}/quote-draft-revisions/current`) return reply({ draftRevision: 1, latestRevisionId: 'q1', revision: { _id: 'q1', treatments: [], goodsEvidence: { _id: 'g1' }, decorationEvidence: { _id: 'd1' } } })
     if (path === `${projectUrl}/quote/issued-revisions`) return reply({ items: [], next: null })
     if (path === `${projectUrl}/quote`) return reply({
-      selectionContext: { issuer: null },
+      issuerPreparation: { availability: 'unavailable' },
       quote: quoteIssued ? { quoteNumber: 'QTE-ABCD1234', quoteRevision: 2, status: 'active', preparation: {} } : null,
       issued: quoteIssued ? issued : null,
     })

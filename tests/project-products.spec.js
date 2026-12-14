@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import {
-  allGrants, base, cap, lastRequest, lineFor, locationIds, mockProject, mug, projectUrl, reference, sageHoodie, screenPrint, supplierId, tee, trackConsoleErrors,
+  allGrants, base, cap, colorRule, lastRequest, lineFor, locationIds, matrixId, mockProject, mug, projectUrl, reference, sageHoodie, screenPrint, stitchMatrix, supplierId, tee, trackConsoleErrors,
 } from './helpers/projectWorkspace'
 
 // The Products screen: the first screen of a project.
@@ -190,6 +190,134 @@ test('logos can be changed, and the last one stays', async ({ page }) => {
   await expect(notice(page, 'Logo updated.')).toBeVisible()
   await expect(card(page, 'Crew tee').getByText('Only on: Red / S')).toBeVisible()
   expect(lastRequest(requests, 'POST', `${projectUrl}/decoration-pricing-revisions`).body.placements[0]).not.toHaveProperty('setup')
+})
+
+test('a method with a price projects can’t use is fixed without leaving the logo window', async ({ page }) => {
+  const errors = trackConsoleErrors(page)
+  const product = tee()
+  const { requests } = await mockProject(page, {
+    products: [product], lines: [lineFor(product, { 'Red / S': 10 })], options: [], grants: [...ownerGrants, 'suppliers.view'],
+    matrices: [stitchMatrix([colorRule('attempted'), { id: 'setup', type: 'setup', occurrence: 'per_location', chargeUnit: 'setup_occurrence', cost: '20', sale: '50' }])],
+  })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add a logo to Crew tee' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a logo' })
+  await dialog.getByRole('radio', { name: 'Front' }).check()
+  await expect(dialog.getByRole('radio', { name: /Stitch/ })).toBeChecked()
+  await expect(dialog.getByText('Needs a price')).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('The price of “Stitch” can’t be used in projects yet.')
+  await expect(dialog.getByRole('button', { name: 'Add logo', exact: true })).toBeDisabled()
+
+  await dialog.getByRole('button', { name: 'Fix the price' }).click()
+  const editor = page.getByRole('dialog', { name: 'Price of Stitch' })
+  await expect(editor.getByText('Check the prices, then save.')).toBeVisible()
+  await expect(editor.getByRole('button', { name: 'Which pieces are charged' })).toContainText('Good pieces only')
+  await editor.getByRole('button', { name: 'Save and use' }).click()
+  await expect(editor).toHaveCount(0)
+
+  // The prices are ready: the cost shows and the setup fee is filled in.
+  await expect(dialog.getByText('Logo total')).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await expect(dialog.getByRole('checkbox', { name: 'Add the one-time setup fee' })).toBeChecked()
+  expect(lastRequest(requests, 'PATCH', `${base}/decoration-matrices/${matrixId}`).body.content.rules[0].quantityBasis).toBe('good')
+  expect(lastRequest(requests, 'POST', `${base}/decoration-matrices/${matrixId}/publish`).body).toEqual({ expectedRevision: 4 })
+  expect(requests.some(item => item.method === 'POST' && item.path === `${projectUrl}/decoration-pricing-revisions`)).toBe(false)
+  await dialog.getByRole('button', { name: 'Add logo', exact: true }).click()
+  await expect(notice(page, 'Logo added.')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('a logo price that is missing for this many colors can be added on the spot', async ({ page }) => {
+  const product = tee()
+  const oneColor = colorRule('good')
+  oneColor.cells[0].parameter = { min: 1, maxExclusive: 2 }
+  await mockProject(page, {
+    products: [product], lines: [lineFor(product, { 'Red / S': 10 })], options: [], grants: [...ownerGrants, 'suppliers.view'], matrices: [stitchMatrix([oneColor])],
+  })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add a logo to Crew tee' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a logo' })
+  await dialog.getByRole('radio', { name: 'Front' }).check()
+  await dialog.getByRole('textbox', { name: 'How many colors in the logo?' }).fill('3')
+  await expect(dialog.getByRole('alert')).toContainText('There is no price yet for 10 pieces with 3 colors.')
+  await dialog.getByRole('button', { name: 'Add the price' }).click()
+  const editor = page.getByRole('dialog', { name: 'Price of Stitch' })
+  await expect(editor.getByText('Add a client price for 10 pieces with 3 colors, then save.')).toBeVisible()
+  await editor.getByRole('button', { name: 'Add row' }).click()
+  await editor.getByRole('textbox', { name: 'Row 2: colors from' }).fill('2')
+  await editor.getByRole('textbox', { name: 'Row 2: colors to' }).fill('')
+  await editor.getByRole('button', { name: 'Save and use' }).click()
+  await expect(editor.getByRole('alert')).toHaveText('Print price, row 2: enter the client price.')
+  await editor.getByRole('textbox', { name: 'Row 2: client price' }).fill('2.50')
+  await editor.getByRole('button', { name: 'Save and use' }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(dialog.getByRole('textbox', { name: 'How many colors in the logo?' })).toHaveValue('3')
+  await expect(dialog.getByText('Logo total')).toBeVisible()
+})
+
+test('a new method is ready to use as soon as it is saved, and a new position doesn’t add the logo', async ({ page }) => {
+  const product = tee()
+  const { requests, state } = await mockProject(page, {
+    products: [product], lines: [lineFor(product, { 'Red / S': 10 })], options: [], grants: [...ownerGrants, 'suppliers.view'],
+  })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add a logo to Crew tee' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a logo' })
+  await expect(dialog.getByText('Click “New method” to add your first one.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'New method' }).click()
+  const editor = page.getByRole('dialog', { name: 'New logo method' })
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Printing')
+  await editor.getByRole('button', { name: 'Save and use' }).click()
+  await expect(editor.getByRole('alert')).toHaveText('Choose the decorator.')
+  for (const [field, option] of [['Decorator', 'Shirt Co'], ['Decoration method', 'Printing']]) {
+    await editor.getByRole('button', { name: field, exact: true }).click()
+    await page.getByRole('option', { name: option }).click()
+  }
+  await editor.getByRole('button', { name: 'Add price by number of colors' }).click()
+  await expect(editor.getByRole('button', { name: 'Which pieces are charged' })).toContainText('Good pieces only')
+  await editor.getByRole('textbox', { name: 'Row 1: client price' }).fill('1.00')
+
+  // Publishing fails once: trying again doesn't make a second method.
+  state.fail.publish = true
+  await editor.getByRole('button', { name: 'Save and use' }).click()
+  await expect(editor.getByRole('alert')).toHaveText('The decorator is not active.')
+  state.fail.publish = false
+  await editor.getByRole('button', { name: 'Save and use' }).click()
+  await expect(editor).toHaveCount(0)
+  expect(requests.filter(item => item.method === 'POST' && item.path === `${base}/decoration-matrices`)).toHaveLength(1)
+  await expect(dialog.getByRole('radio', { name: /Printing/ })).toBeChecked()
+
+  await dialog.getByRole('radio', { name: 'Front' }).check()
+  await expect(dialog.getByText('Logo total')).toBeVisible()
+  await dialog.getByRole('button', { name: 'New position' }).click()
+  const place = page.getByRole('dialog', { name: /position/i })
+  await place.getByRole('textbox').first().fill('Left sleeve')
+  await place.locator('button[type="submit"]').click()
+  await expect(place).toHaveCount(0)
+  await expect(dialog.getByRole('radio', { name: 'Left sleeve' })).toBeChecked()
+  expect(requests.some(item => item.path === `${projectUrl}/decoration-pricing-revisions` && item.method === 'POST')).toBe(false)
+})
+
+test('logo prices are worked out again when their price list changed', async ({ page }) => {
+  const product = tee()
+  const { requests, state } = await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })] })
+  await openProject(page)
+  await addLogo(page, 'Crew tee')
+  state.options = state.options.map(option => ({ ...option, expectedMatrixRevision: option.expectedMatrixRevision + 1 }))
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  await expect(notice(page, 'The logo prices changed, so we worked them out again. Check the total.')).toBeVisible()
+  expect(requests.filter(item => item.method === 'POST' && item.path === `${projectUrl}/decoration-pricing-revisions`)).toHaveLength(2)
+})
+
+test('members see who can fix a logo price', async ({ page }) => {
+  const product = tee()
+  await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })], options: [], owner: false, matrices: [stitchMatrix([colorRule('attempted')])] })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add a logo to Crew tee' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a logo' })
+  await expect(dialog.getByRole('alert')).toContainText('Ask your workspace owner to fix it.')
+  await expect(dialog.getByRole('button', { name: 'Fix the price' })).toHaveCount(0)
 })
 
 test('how logos show on the quote can be changed', async ({ page }) => {
