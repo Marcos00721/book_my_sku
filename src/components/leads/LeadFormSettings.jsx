@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Copy, Eye, EyeOff, Link2, LoaderCircle, RefreshCw, ShieldCheck, Unplug, UserRound } from 'lucide-react'
+import { Check, Copy, Eye, EyeOff, Link2, LoaderCircle, Power, RefreshCw, ShieldCheck, Unplug, UserRound } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
@@ -24,13 +24,13 @@ export function LeadFormSettings({ close }) {
   async function save(kind) {
     if (!mutation.uncertain && !writable) return
     if (kind === 'rotate' && !await askConfirm({
-      title: 'Regenerate intake link?', message: 'The previous link becomes invalid immediately. Public intake remains unavailable.',
+      title: 'Regenerate intake link?', message: 'The previous link becomes invalid immediately. Anyone using it will need the new one.',
       confirmLabel: 'Regenerate link', tone: 'danger',
     })) return
     const path = `${workspace.base}/inquiry-form${kind === 'rotate' ? '/rotate' : ''}`
     const result = await mutation.run(kind === 'rotate' ? 'post' : 'patch', path, {
       expectedRevision: reviewedRevision ?? record.revision,
-      ...(kind === 'owner' ? { ownerId } : kind === 'disable' ? { enabled: false } : {}),
+      ...(kind === 'owner' ? { ownerId } : kind === 'disable' ? { enabled: false } : kind === 'enable' ? { enabled: true } : {}),
     })
     if (result) {
       setOwnerId('')
@@ -47,10 +47,10 @@ export function LeadFormSettings({ close }) {
   return <Dialog title="Lead intake settings" description="Manage the form owner and private intake link for your workspace."
     className="lead-intake-dialog" size="md" close={close} locked={locked} hasUnsavedChanges={Boolean(ownerId) || mutation.uncertain}>
     <div className="lead-intake-content">
-    <div className="lead-intake-notice">
+    {record && <div className="lead-intake-notice" role="status">
       <ShieldCheck size={19} aria-hidden="true" />
-      <div><strong>Public intake is unavailable</strong><p>These settings manage your existing form owner and private link.</p></div>
-    </div>
+      <div><strong>{formStatus(record).title}</strong><p>{formStatus(record).detail}</p></div>
+    </div>}
     <ErrorNotice error={resource.error?.code === 'INQUIRY_FORM_NOT_PROVISIONED'
       ? { ...resource.error, message: 'Form was not provisioned.' } : resource.error} retry={resource.reload} />
     {resource.loading || (!record && !resource.error) ? <Loading variant="form" label="Loading intake settings…" /> : record && <div className="lead-intake-sections">
@@ -90,9 +90,14 @@ export function LeadFormSettings({ close }) {
         </div>}
         <div className="lead-intake-maintenance">
           <div><h4>Regenerate link</h4><p className="lead-intake-help">Replace this link and immediately invalidate the previous one.</p></div>
-          <Action variant="secondary" disabled={!writable || locked || mutation.error?.status === 409} onClick={() => save('rotate')}><RefreshCw size={16} aria-hidden="true" />Regenerate link</Action>
+          <Action variant="secondary" disabled={!writable || locked || record.enabled || mutation.error?.status === 409} onClick={() => save('rotate')}><RefreshCw size={16} aria-hidden="true" />Regenerate link</Action>
         </div>
+        {record.enabled && <p className="lead-intake-help">Turn the form off before making a new link.</p>}
       </section>
+      {!record.enabled && record.publicIntakeAvailable && <section className="lead-intake-maintenance" aria-label="Turn on intake form">
+        <div><h3>Turn on form</h3><p className="lead-intake-help">Start taking requests through the link. Each one shows up here in Leads.</p></div>
+        <Action disabled={!writable || locked || record.linkState !== 'available' || mutation.error?.status === 409} onClick={() => save('enable')}><Power size={16} aria-hidden="true" />Turn on form</Action>
+      </section>}
       {record.enabled && <section className="lead-intake-maintenance lead-intake-disable" aria-label="Disable intake form">
         <div><h3>Disable form</h3><p className="lead-intake-help">Stop accepting submissions through this form.</p></div>
         <Action variant="secondary" className="lead-intake-disable-button" disabled={!writable || locked || mutation.error?.status === 409} onClick={() => save('disable')}><Unplug size={16} aria-hidden="true" />Disable form</Action>
@@ -121,4 +126,13 @@ export function LeadFormSettings({ close }) {
       </Action>}
     </footer>}
   </Dialog>
+}
+
+// What the owner needs to know first: can customers use the link right now?
+function formStatus(record) {
+  if (record.enabled) return { title: 'Your form is on', detail: 'Anyone with the link can send you a request. It shows up in Leads.' }
+  if (!record.publicIntakeAvailable) {
+    return { title: 'Public forms are switched off on the server', detail: 'Your developer needs to switch them on before this form can take requests.' }
+  }
+  return { title: 'Your form is off', detail: 'Turn it on below to start taking requests through the link.' }
 }

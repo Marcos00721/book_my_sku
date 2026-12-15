@@ -2,7 +2,7 @@ import { ShieldCheck } from 'lucide-react'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { BrandMark } from './BrandMark'
 
-export function AuthLayout({ variant, tone, children }) {
+export function AuthLayout({ variant, tone, footer = 'Secure access to your business workspace', children }) {
   const shellClass = ['auth-shell', `auth-${variant}`, tone && `auth-${tone}`]
     .filter(Boolean)
     .join(' ')
@@ -23,7 +23,7 @@ export function AuthLayout({ variant, tone, children }) {
         </div>
         <footer className="auth-footer">
           <ShieldCheck size={14} />
-          <span>Secure access to your business workspace</span>
+          <span>{footer}</span>
         </footer>
       </main>
     </div>

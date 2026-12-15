@@ -474,6 +474,24 @@ test('private intake settings mask links and require explicit regeneration confi
   expect(state.writes[0].path).toBe(`${base}/inquiry-form/rotate`)
 })
 
+test('intake settings say whether the form is on, and the owner can turn it on', async ({ page }) => {
+  const state = await setup(page, { owner: true })
+  await page.goto('/app/leads')
+  await page.getByRole('button', { name: 'Intake settings' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Lead intake settings' })
+  // While the server does not take public requests, the form can't be turned on.
+  await expect(dialog.getByText('Public forms are switched off on the server')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Turn on form' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Close dialog' }).click()
+
+  state.form.publicIntakeAvailable = true
+  await page.getByRole('button', { name: 'Intake settings' }).click()
+  await expect(dialog.getByText('Your form is off')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Turn on form' }).click()
+  await expect.poll(() => state.writes.length).toBe(1)
+  expect(state.writes[0]).toMatchObject({ path: `${base}/inquiry-form`, body: { expectedRevision: 3, enabled: true } })
+})
+
 for (const mode of ['light', 'dark']) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, { width: 834, height: 724 }, { width: 375, height: 812 }, { width: 320, height: 640 }]) {
     test(`Add lead keeps actions visible at ${viewport.width}x${viewport.height} in ${mode}`, async ({ page }, testInfo) => {
