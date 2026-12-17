@@ -241,7 +241,7 @@ for (const status of ['draft', 'active']) {
     await page.getByRole('tab', { name: 'Variants', exact: true }).click()
     const panel = page.getByRole('tabpanel')
     await expect(panel.getByText('Some saved variants need updating. Save to finish.')).toBeVisible()
-    await expect(panel.getByRole('textbox')).toHaveCount(status === 'draft' ? 2 : 0)
+    await expect(panel.getByRole('textbox')).toHaveCount(2)
     await panel.getByRole('button', { name: 'Save variants', exact: true }).click()
     await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
     expect(writes).toEqual([{
@@ -554,7 +554,7 @@ test('removing a color retires its variants first and adding a size replaces col
   ])
 })
 
-test('older options can only be removed and active products show colors and sizes read-only', async ({ page }) => {
+test('older options can only be removed and active products can still add colors and sizes', async ({ page }) => {
   const configuration = {
     mode: 'variants',
     dimensions: [{ id: 'material', label: 'Material', values: [{ id: 'cotton', label: 'Cotton' }] }],
@@ -611,21 +611,40 @@ test('older options can only be removed and active products show colors and size
     },
   ])
 
-  await page.route(`**/api/v1${path}`, (route) => route.fulfill({ json: { data: {
-    ...product, status: 'active', configuration: {
-      mode: 'variants', dimensions: [{ id: 'color', label: 'Color', values: [{ id: 'red', label: 'Red' }] }],
-    },
+  // An active product is not locked: a new color is added like on a draft.
+  const red = { id: 'red', label: 'Red' }
+  const active = {
+    ...product, status: 'active', revision: 5,
+    configuration: { mode: 'variants', dimensions: [{ id: 'color', label: 'Color', values: [red] }], customIdentification: null },
+  }
+  await page.route(`**/api/v1${path}`, (route) => {
+    if (route.request().method() !== 'PATCH') return route.fulfill({ json: { data: active } })
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ json: { data: { ...active, revision: 6 } } })
+  })
+  await page.route(`**/api/v1${path}/variants**`, (route) => route.fulfill({ json: { data: {
+    items: [{ ...variant, selections: [{ dimensionId: 'color', valueId: 'red', dimensionLabel: 'Color', valueLabel: 'Red' }] }],
+    next: null,
   } } }))
   await page.reload()
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
   panel = page.getByRole('tabpanel')
   await expect(panel.getByRole('list', { name: 'Color values' })).toHaveText('Red')
-  await expect(panel.getByText(/Colors and sizes are locked while the product is active/)).toBeVisible()
-  await expect(panel.getByRole('textbox')).toHaveCount(0)
-  // The Variants tab offers no buttons; a copy, which starts as a draft, opens from the page header.
-  await expect(panel.getByRole('button')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Copy product', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Copy product draft' })).toBeVisible()
+  await expect(panel.getByText(/locked/)).toHaveCount(0)
+  await panel.getByRole('textbox', { name: 'Color', exact: true }).fill('Blue')
+  await panel.getByRole('button', { name: 'Save variants', exact: true }).click()
+  await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
+  expect(writes.at(-1)).toEqual({
+    expectedRevision: 5,
+    catalog: {
+      configuration: {
+        mode: 'variants',
+        dimensions: [{ id: 'color', label: 'Color', values: [red, { id: 'blue', label: 'Blue' }] }],
+        customIdentification: null,
+      },
+      specifications: [{ action: 'add', selections: [{ dimensionId: 'color', valueId: 'blue' }], units: itemUnits }],
+    },
+  })
 })
 
 test('purchase-unit costs survive editing with inclusive quantity limits and exact decimals', async ({

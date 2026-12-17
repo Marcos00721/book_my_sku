@@ -75,20 +75,18 @@ function withValues(group, text, original) {
 }
 
 /**
- * What the save must send. Every color comes in every size. A draft adds the
- * missing combinations and retires the ones that no longer exist; an active
- * product keeps its options and only confirms missing packaging.
+ * What the save must send. Every color comes in every size. Saving adds the
+ * missing combinations, retires the ones that no longer exist and confirms
+ * missing packaging, whether the product is a draft or active.
  */
-function buildPlan({ groups, live, initial, draft }) {
-  const dimensions = draft
-    ? groups
-        .filter((group) => group.values.length)
-        .map(({ id, label, values }) => ({
-          id,
-          label: label.trim(),
-          values: values.map((value) => ({ id: value.id, label: value.label })),
-        }))
-    : initial.dimensions
+function buildPlan({ groups, live, initial }) {
+  const dimensions = groups
+    .filter((group) => group.values.length)
+    .map(({ id, label, values }) => ({
+      id,
+      label: label.trim(),
+      values: values.map((value) => ({ id: value.id, label: value.label })),
+    }))
   const configuration = {
     mode: dimensions.length ? 'variants' : 'single',
     dimensions,
@@ -110,12 +108,10 @@ function buildPlan({ groups, live, initial, draft }) {
   // themselves can change.
   const stale = []
   for (const variant of live)
-    if (!draft || keys.has(tupleKey(variant.selections))) kept.push(variant)
+    if (keys.has(tupleKey(variant.selections))) kept.push(variant)
     else stale.push(variant)
   const keptKeys = new Set(kept.map((variant) => tupleKey(variant.selections)))
-  const adds = draft
-    ? combos.filter((combo) => !keptKeys.has(tupleKey(combo)))
-    : []
+  const adds = combos.filter((combo) => !keptKeys.has(tupleKey(combo)))
   const fixes = kept
     .map((variant) => ({ variant, units: packagingFix(variant.units) }))
     .filter((fix) => fix.units)
@@ -133,8 +129,7 @@ function buildPlan({ groups, live, initial, draft }) {
       units: ITEM_UNITS,
     })),
   ]
-  const changed =
-    draft && JSON.stringify(configuration) !== JSON.stringify(initial)
+  const changed = JSON.stringify(configuration) !== JSON.stringify(initial)
   return {
     changed,
     stale,
@@ -158,8 +153,8 @@ function buildPlan({ groups, live, initial, draft }) {
   }
 }
 
-/** A product's colors and sizes. Drafts can change them; saving creates every combination. */
-export function ColorSizeVariants({ path, product, draft, saved }) {
+/** A product's colors and sizes, which can change at any time; saving creates every combination. */
+export function ColorSizeVariants({ path, product, saved }) {
   const variants = useResource(`${path}/variants?status=selectable`, {
     load: readAllVariants,
   })
@@ -173,14 +168,13 @@ export function ColorSizeVariants({ path, product, draft, saved }) {
     <Editor
       path={path}
       product={product}
-      draft={draft}
       savedVariants={variants.data.items}
       saved={saved}
     />
   )
 }
 
-function Editor({ path, product, draft, savedVariants, saved }) {
+function Editor({ path, product, savedVariants, saved }) {
   const [initial] = useState(() => savedConfiguration(product))
   const [groups, setGroups] = useState(() => startGroups(initial))
   const [inputs, setInputs] = useState({})
@@ -197,7 +191,7 @@ function Editor({ path, product, draft, savedVariants, saved }) {
       : saveStep
   const locked = mutation.pending || mutation.uncertain
   const live = savedVariants.filter((variant) => !retired.includes(variant.id))
-  const plan = buildPlan({ groups, live, initial, draft })
+  const plan = buildPlan({ groups, live, initial })
   const typing = Object.values(inputs).some((value) => value?.trim())
   const dirty = Boolean(plan.catalog || plan.first || typing)
   const untouched =
@@ -250,7 +244,7 @@ function Editor({ path, product, draft, savedVariants, saved }) {
       setGroups(nextGroups)
       setInputs({})
     }
-    const next = buildPlan({ groups: nextGroups, live, initial, draft })
+    const next = buildPlan({ groups: nextGroups, live, initial })
     let expectedRevision = revision
     if (next.first) {
       const done = await retireStep.run('patch', path, {
@@ -277,38 +271,23 @@ function Editor({ path, product, draft, savedVariants, saved }) {
 
   const footer = (
     <div className="color-size-footer">
-      <VariantSummary groups={draft ? groups : initial.dimensions} plan={plan}>
+      <VariantSummary groups={groups} plan={plan}>
         {untouched && !plan.changed && plan.catalog
           ? 'Some saved variants need updating. Save to finish.'
           : null}
       </VariantSummary>
-      {(draft || plan.catalog || locked) && (
-        <Action
-          type="submit"
-          disabled={mutation.pending || (!dirty && !mutation.uncertain)}
-        >
-          {mutation.pending
-            ? 'Saving…'
-            : mutation.uncertain
-              ? 'Retry same request'
-              : 'Save variants'}
-        </Action>
-      )}
+      <Action
+        type="submit"
+        disabled={mutation.pending || (!dirty && !mutation.uncertain)}
+      >
+        {mutation.pending
+          ? 'Saving…'
+          : mutation.uncertain
+            ? 'Retry same request'
+            : 'Save variants'}
+      </Action>
     </div>
   )
-
-  if (!draft)
-    return (
-      <form className="color-size-form" onSubmit={submit}>
-        {/* The server only changes colors and sizes on drafts, so say why and what to do instead. */}
-        <ColorSizeSummary
-          configuration={product.configuration}
-          description="Colors and sizes are locked while the product is active, so quotes stay correct. To change them, archive the product and restore it as a draft, or make a copy."
-        />
-        {footer}
-        <ErrorNotice error={mutation.error} />
-      </form>
-    )
 
   return (
     <form className="color-size-form" onSubmit={submit}>

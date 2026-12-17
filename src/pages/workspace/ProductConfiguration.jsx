@@ -23,7 +23,6 @@ export function ProductConfiguration({ path, product, changed }) {
           key={`${product.id}:${product.revision}`}
           path={path}
           product={product}
-          draft={product.status === 'draft'}
           saved={() => {
             setFlash('Variants saved.')
             changed()
