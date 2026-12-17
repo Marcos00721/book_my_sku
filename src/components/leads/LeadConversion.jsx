@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ArrowRight } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
@@ -11,7 +12,6 @@ import { FormTextField } from '../forms/FormTextField'
 import { useAppForm } from '../forms/useAppForm'
 import { Action, Dialog, ErrorNotice, Field, Loading, SaveFooter } from '../workspace/Elements'
 import { LeadConflictReview } from './LeadConflictReview'
-import { RichText } from '../common/RichText'
 import { TextLink } from '../common/TextLink'
 
 export function LeadConversion({ path, lead, close, saved }) {
@@ -33,13 +33,14 @@ export function LeadConversion({ path, lead, close, saved }) {
 
   return (
     <Dialog title="Convert lead to project" size="md" close={close} locked={locked} hasUnsavedChanges={form.formState.isDirty || Object.keys(assignments).length > 0 || mutation.uncertain}
-      description="Create a project using the selected client and accepted requirement. Conversion is final.">
+      description="Creates a project from this lead with its client, contact, requirement and in-hands date. This can’t be undone.">
       <AppFormProvider form={form} onSubmit={submit} animated={false} className="lead-form">
-        <FormTextField name="name" label="Project name" required maxLength={160} disabled={locked} />
-        <p className="muted">The selected contact and requested in-hands date carry into the project. The project owner defaults to you.</p>
-        {!eligible && <p className="notice">The latest lead must be qualified with a selected client before conversion.</p>}
+        <FormTextField name="name" label="Project name" required maxLength={160} disabled={locked}
+          hint="Filled in from the company name. Change it to something the team will recognize." />
+        {!eligible && <p className="notice">This lead must be qualified and have a client before it can become a project.</p>}
         {workspace.can('projects.edit') && <details className="lead-optional-fields lead-assignment-grid">
-          <summary>Project assignments (optional)</summary>
+          <summary>Project team (optional)</summary>
+          <p className="muted">You own the project unless you pick someone else.</p>
           <ErrorNotice error={options.error} retry={options.reload} />
           {['ownerId', 'clientRepId', 'orderRepId', 'productionRepId'].map(key => (
             <Field key={key} label={({ ownerId: 'Project owner', clientRepId: 'Client representative', orderRepId: 'Order representative', productionRepId: 'Production representative' })[key]}
@@ -54,7 +55,7 @@ export function LeadConversion({ path, lead, close, saved }) {
               {(options.data?.items || []).map(item => <option key={item.actorId} value={item.actorId}>{memberLabel(item)}</option>)}
             </Field>
           ))}
-          {options.data?.clientRepSuggestion && <p className="muted">Suggested client representative: {memberLabel(options.data.clientRepSuggestion, 'Client account manager')}. Select explicitly to assign.</p>}
+          {options.data?.clientRepSuggestion && <p className="muted">Suggested client representative: {memberLabel(options.data.clientRepSuggestion, 'Client account manager')}. Pick them above to assign.</p>}
         </details>}
         <LeadConflictReview error={mutation.error} path={path} draft={{ name: form.getValues('name') }}
           onReview={current => {
@@ -73,32 +74,22 @@ export function LeadConversion({ path, lead, close, saved }) {
 export function LinkedLeadProject({ lead, reference }) {
   const workspace = useWorkspace()
   const [pages, setPages] = useState([])
-  const [open, setOpen] = useState(false)
+  // The lead stores the project's id, but project pages open by reference (PRJ-…). Without
+  // the reference from this session, look the project up in the client's project list.
   const directory = useResource(!reference && workspace.can('projects.view')
     ? queryPath(`${workspace.base}/projects`, { clientId: lead.clientId, limit: 50, before: pages.length ? JSON.stringify(pages.at(-1)) : undefined }) : null)
   const project = directory.data?.items?.find(item => item._id === lead.projectId)
   const resolved = reference || project?.reference
-  const detail = useResource(open && resolved && workspace.can('projects.view') ? `${workspace.base}/projects/${resolved}` : null)
   return (
-    <div className="notice">
-      <strong>Converted to project{resolved ? ` · ${resolved}` : ''}</strong>
+    <div className="lead-linked-project">
+      <p><strong>Converted to project{resolved ? ` · ${resolved}` : ''}</strong></p>
       {workspace.can('projects.view') && <>
         <ErrorNotice error={directory.error} retry={directory.reload} />
-        {directory.loading && <Loading variant="inline" label="Finding linked project…" />}
-        {resolved ? <p><Action variant="secondary" onClick={() => setOpen(true)}>View linked project</Action></p>
-          : directory.data?.next ? <p><Action variant="secondary" onClick={() => setPages(current => [...current, directory.data.next])}>Find in older projects</Action></p>
-            : directory.data && <p>The linked project is currently unavailable.</p>}
+        {directory.loading && <Loading variant="inline" label="Finding the project…" />}
+        {resolved ? <TextLink to={`/app/projects/${resolved}`} className="lead-project-link">Open project<ArrowRight size={15} aria-hidden="true" /></TextLink>
+          : directory.data?.next ? <Action variant="secondary" onClick={() => setPages(current => [...current, directory.data.next])}>Find in older projects</Action>
+            : directory.data && <p className="muted">The project can’t be found. It may have been removed.</p>}
       </>}
-      {open && <Dialog title="Linked project" close={() => setOpen(false)} size="md">
-        <ErrorNotice error={detail.error} retry={detail.reload} />
-        {detail.loading ? <Loading variant="detail" label="Loading project…" /> : detail.data && <>
-          <h3>{detail.data.name}</h3><p className="muted">{detail.data.reference}</p>
-          <p>Requested in-hands date: {detail.data.requestedInHandsDate || 'Not provided'}</p>
-          <RichText value={detail.data.brief || ''} />
-          <p><TextLink to={`/app/projects/${resolved}`}>Open project details</TextLink></p>
-        </>}
-      </Dialog>}
     </div>
   )
 }
-

@@ -5,19 +5,20 @@ import { leadFormSchema } from '../../schemas/leadFormSchema'
 import { canAddLead } from '../../services/leads'
 import { useAppForm } from '../forms/useAppForm'
 import { SaveFooter } from '../workspace/Elements'
-import { FormTextField } from '../forms/FormTextField'
 import { LeadFormDialog } from './LeadFormDialog'
+import { LeadClientMatch, LeadDuplicateHint } from './LeadFormHints'
 import { LeadClientPicker, LeadOwnerPicker } from './LeadPickers'
+
+const emptyLead = { companyName: '', contactName: '', email: '', phone: '', requestedInHandsDate: '', requirement: '' }
 
 export function LeadForm({ path, close, saved }) {
   const workspace = useWorkspace()
   const [ownerId, setOwnerId] = useState('')
   const [selection, setSelection] = useState({ clientId: '', contactId: '' })
+  const [clientOpen, setClientOpen] = useState(false)
   const mutation = useMutation()
   const locked = mutation.pending || mutation.uncertain
-  const form = useAppForm(leadFormSchema, {
-    defaultValues: { companyName: '', contactName: '', email: '', phone: '', requestedInHandsDate: '', requirement: '' },
-  })
+  const form = useAppForm(leadFormSchema, { defaultValues: emptyLead })
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => form.setFocus('companyName'))
@@ -45,15 +46,23 @@ export function LeadForm({ path, close, saved }) {
   }
 
   return (
-    <LeadFormDialog title="Add lead" description="Start with a contact and what they need."
+    <LeadFormDialog title="Add lead" description="Write down who is asking and what they need. You can add the rest later."
       form={form} onSubmit={onSubmit} close={close} locked={locked} captureDisabled={locked}
       hasUnsavedChanges={form.formState.isDirty || Boolean(ownerId || selection.clientId) || mutation.uncertain}
-      setup={<>
-        <FormTextField name="requestedInHandsDate" label="Requested in-hands date" type="date" disabled={locked}
-          hint="When the customer needs their order." />
-        {workspace.can('inquiries.edit') && <LeadOwnerPicker value={ownerId} onChange={setOwnerId} disabled={locked} optional compact />}
+      contactHints={<>
+        <LeadDuplicateHint />
+        <LeadClientMatch clientId={selection.clientId} onLink={client => {
+          setSelection({ clientId: client._id || client.id, contactId: '' })
+          setClientOpen(true)
+        }} />
       </>}
+      owner={workspace.can('inquiries.edit')
+        ? <LeadOwnerPicker value={ownerId} onChange={setOwnerId} disabled={locked} optional compact />
+        : <p className="lead-form-note">The lead will be assigned to you.</p>}
+      clientOpen={clientOpen} onClientOpenChange={setClientOpen}
+      clientLabel={selection.clientId ? 'Linked' : 'Optional'}
       clientPicker={workspace.can('clients.view') && <LeadClientPicker {...selection} compact disabled={locked}
+        prefill={() => form.getValues()}
         onChange={(clientId, contactId) => setSelection({ clientId, contactId })} />}
       footer={<SaveFooter mutation={mutation} close={close} label="Add lead" onClear={() => {
         setOwnerId('')

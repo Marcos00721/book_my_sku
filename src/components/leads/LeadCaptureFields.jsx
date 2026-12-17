@@ -1,30 +1,82 @@
+import { useId } from 'react'
+import { useWatch } from 'react-hook-form'
 import { FileText, UsersRound } from 'lucide-react'
 import { FormTextField } from '../forms/FormTextField'
 import { FormPhoneField } from '../forms/FormPhoneField'
 import { FormTextEditor } from '../forms/FormTextEditor'
+import { LEAD_REQUIREMENT_LIMIT, requirementSize } from '../../schemas/leadFormSchema'
+import { todayIsoDate } from '../../utils/format'
 
-export function LeadCaptureFields({ disabled = false, layout = 'default' }) {
-  const capture = layout === 'capture'
+/**
+ * A titled group of lead form fields. As a fieldset it can lock all of its fields at once
+ * (while saving, or when a qualified lead's details are locked).
+ */
+export function LeadFormSection({ as = 'fieldset', icon: Icon, title, description, disabled, className = '', children }) {
+  const headingId = useId()
+  const Element = as
   return (
-    <fieldset className={`lead-form-fields${capture ? ' lead-capture-fields' : ''}`} disabled={disabled}>
-      {capture && <header className="lead-create-section-heading">
-        <span className="lead-create-section-icon"><UsersRound size={17} aria-hidden="true" /></span>
-        <div><h3>Company & contact</h3><p>Who should we get in touch with?</p></div>
-      </header>}
-      <div className="lead-form-grid">
-        <FormTextField name="companyName" label="Company name" required maxLength={160} placeholder={capture ? 'e.g. Acme Studio' : undefined} />
-        <FormTextField name="contactName" label="Contact name" required maxLength={160} placeholder={capture ? 'Full name' : undefined} />
-        <FormTextField name="email" label="Email address" type="email" required maxLength={254} placeholder={capture ? 'name@company.com' : undefined} />
-        <FormPhoneField name="phone" label="Phone" international placeholder="e.g. +1 415 555 0123" maxLength={40} />
-      </div>
-      {!capture && <FormTextField name="requestedInHandsDate" label="Requested in-hands date" type="date" />}
-      <div className={capture ? 'lead-capture-requirement' : undefined}>
-        {capture && <div className="lead-create-brief-heading"><FileText size={17} aria-hidden="true" /><h3>Requirement<span className="required-mark" aria-hidden="true" /></h3></div>}
-        <FormTextEditor name="requirement" label="Requirement" required
-          className={capture ? 'lead-capture-editor' : undefined} rows={capture ? 6 : 5}
-          placeholder={capture ? 'Tell us about the products, quantities, branding and delivery…' : undefined}
-          disabled={disabled} hint={capture ? undefined : 'Describe the products, quantity, and delivery requirements.'} />
-      </div>
-    </fieldset>
+    <Element className={`lead-form-section ${className}`.trim()} aria-labelledby={headingId}
+      {...(as === 'fieldset' ? { disabled } : {})}>
+      <header className="lead-form-section-heading">
+        {Icon && <span className="lead-form-section-icon"><Icon size={16} aria-hidden="true" /></span>}
+        <div>
+          <h3 id={headingId}>{title}</h3>
+          {description && <p>{description}</p>}
+        </div>
+      </header>
+      <div className="lead-form-section-body">{children}</div>
+    </Element>
+  )
+}
+
+/** The details a lead captures: who is asking and what they need. Shared by Add and Edit. */
+export function LeadCaptureFields({ disabled = false, contactHints }) {
+  return (
+    <>
+      <LeadFormSection icon={UsersRound} title="Company & contact" description="Who is asking, and how to reach them." disabled={disabled}>
+        {/* Autofill is off: staff type a customer's details here, not their own. */}
+        <div className="lead-form-grid">
+          <FormTextField name="companyName" label="Company name" required maxLength={160} autoComplete="off" placeholder="e.g. Acme Studio" />
+          <FormTextField name="contactName" label="Contact name" required maxLength={160} autoComplete="off" placeholder="Full name" />
+          <FormTextField name="email" label="Email address" type="email" required maxLength={254} autoComplete="off"
+            autoCapitalize="none" spellCheck={false} placeholder="name@company.com" />
+          <FormPhoneField name="phone" label="Phone" international autoComplete="off" placeholder="e.g. +1 415 555 0123" maxLength={40}
+            hint="Optional. Add the country code if it is outside the US." />
+        </div>
+        {contactHints}
+      </LeadFormSection>
+      <LeadFormSection icon={FileText} title="What they need" description="The request, in the customer’s words." disabled={disabled}>
+        <FormTextEditor name="requirement" label="Requirement" required profile="description" rows={6} disabled={disabled}
+          className="lead-requirement-editor"
+          placeholder="e.g. 250 tote bags with our logo, delivered to our Chicago office."
+          hint="Products, quantities, logo or branding, and delivery." />
+        <RequirementSpace />
+        <InHandsDateField />
+      </LeadFormSection>
+    </>
+  )
+}
+
+// Warns before the server limit is reached instead of failing on save.
+function RequirementSpace() {
+  const size = requirementSize(useWatch({ name: 'requirement' }))
+  if (size < LEAD_REQUIREMENT_LIMIT * 0.8) return null
+  const left = LEAD_REQUIREMENT_LIMIT - size
+  return (
+    <p className={`lead-requirement-space${left < 0 ? ' is-over' : ''}`} aria-live="polite">
+      {left >= 0
+        ? `${left.toLocaleString()} characters left. Formatting counts too.`
+        : `${(-left).toLocaleString()} characters over the limit. Shorten the text to save.`}
+    </p>
+  )
+}
+
+// A past date is allowed (an older inquiry may be logged late), but it is pointed out.
+function InHandsDateField() {
+  const value = useWatch({ name: 'requestedInHandsDate' })
+  const passed = /^\d{4}-\d{2}-\d{2}$/.test(value || '') && value < todayIsoDate()
+  return (
+    <FormTextField name="requestedInHandsDate" label="Requested in-hands date" type="date" className="lead-in-hands-field"
+      hint={passed ? 'This date has already passed. Check it with the customer.' : 'Optional. When the customer needs the products.'} />
   )
 }

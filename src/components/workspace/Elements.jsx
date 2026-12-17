@@ -1,5 +1,5 @@
 import { useId, useRef, useEffect } from 'react'
-import { ArrowRight, X } from 'lucide-react'
+import { ArrowRight, LoaderCircle, X } from 'lucide-react'
 import { useFormContext } from 'react-hook-form'
 import { ClearFormButton } from '../forms/ClearFormButton'
 import { Button } from '../common/Button'
@@ -362,13 +362,15 @@ export function SaveFooter({
             Cancel
           </Action>
         )}
-        <Action type="submit" disabled={mutation.pending || disabled}>
+        <Action type="submit" disabled={mutation.pending || disabled} aria-busy={mutation.pending || undefined}>
           {mutation.pending
             ? 'Saving…'
             : mutation.uncertain
               ? 'Retry same request'
               : label}
-          <ArrowRight size={16} aria-hidden="true" />
+          {mutation.pending
+            ? <LoaderCircle size={16} aria-hidden="true" className="motion-safe:animate-spin" />
+            : <ArrowRight size={16} aria-hidden="true" />}
         </Action>
       </div>
     </>

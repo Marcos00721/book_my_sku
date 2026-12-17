@@ -12,6 +12,7 @@ import { FormSubmitButton } from '../components/forms/FormSubmitButton'
 import { FormTextField } from '../components/forms/FormTextField'
 import { useAppForm } from '../components/forms/useAppForm'
 import { inquiryPayload, isInquiryFormToken, publicLeadSchema, sendInquiry, sendProblem } from '../services/publicInquiry'
+import { todayIsoDate } from '../utils/format'
 
 const empty = { companyName: '', contactName: '', email: '', phone: '', requestedInHandsDate: '', message: '' }
 const footer = 'Your details go only to the company that shared this link.'
@@ -79,7 +80,7 @@ export function InquiryFormPage() {
           autoCapitalize="none" spellCheck={false} placeholder="name@company.com" />
         <FormPhoneField name="phone" label="Phone" international autoComplete="tel" placeholder="e.g. +1 415 555 0123" maxLength={40}
           hint="Optional" />
-        <FormTextField name="requestedInHandsDate" label="When do you need it?" type="date" min={new Date().toISOString().slice(0, 10)}
+        <FormTextField name="requestedInHandsDate" label="When do you need it?" type="date" min={todayIsoDate()}
           hint="Optional · The date you need the products in your hands." />
         <MessageField />
         {problem && <p role="alert" className="rounded-control border border-danger bg-danger-muted p-md text-sm">{problem}</p>}

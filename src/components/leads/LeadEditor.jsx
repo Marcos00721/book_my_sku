@@ -4,7 +4,7 @@ import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
 import { leadEditSchema } from '../../schemas/leadFormSchema'
-import { acceptedLead, leadFields, leadTransitions } from '../../services/leads'
+import { acceptedLead, leadCloseReasons, leadFields, leadStages, leadTransitions } from '../../services/leads'
 import { formatNumber } from '../../utils/phone'
 import { FormSelectField } from '../forms/FormSelectField'
 import { FormTextField } from '../forms/FormTextField'
@@ -13,6 +13,19 @@ import { Action, ErrorNotice, Loading, SaveFooter } from '../workspace/Elements'
 import { LeadFormDialog } from './LeadFormDialog'
 import { LeadClientPicker, LeadOwnerPicker } from './LeadPickers'
 import { LeadConflictReview } from './LeadConflictReview'
+
+// Phone and in-hands date can be changed but not removed once saved (the server needs a value).
+const keepValueMessages = {
+  phone: 'Phone can’t be removed once saved. Enter a new number instead.',
+  requestedInHandsDate: 'The in-hands date can’t be removed once saved. Pick a new date instead.',
+}
+
+const transitionHints = {
+  review: 'The lead moves to Reviewing.',
+  qualify: 'The customer is a real fit. Link a client next, then turn the lead into a project.',
+  return: 'Moves the lead back to Reviewing so its details or client can be changed.',
+  close: 'Use this when the lead will not go ahead.',
+}
 
 function leadFormValues(lead) {
   const values = acceptedLead(lead)
@@ -24,6 +37,7 @@ export function LeadEditor({ path, lead, close, saved, initialTransition = '' })
   const [record, setRecord] = useState(lead)
   const [ownerId, setOwnerId] = useState(lead.ownerId || '')
   const [selection, setSelection] = useState({ clientId: lead.clientId || '', contactId: lead.contactId || '' })
+  const [clientOpen, setClientOpen] = useState(true)
   const mutation = useMutation()
   const [committedReturn, setCommittedReturn] = useState(false)
   const [hasSaved, setHasSaved] = useState(false)
@@ -52,7 +66,7 @@ export function LeadEditor({ path, lead, close, saved, initialTransition = '' })
     // Optional capture fields cannot be cleared by this API. Never silently omit an intended edit.
     for (const key of ['phone', 'requestedInHandsDate']) {
       if (Object.hasOwn(corrections, key) && !corrections[key]) {
-        form.setError(key, { message: 'The current API requires a value for this field once captured.' })
+        form.setError(key, { type: 'server', message: keepValueMessages[key] })
         return
       }
     }
@@ -92,41 +106,60 @@ export function LeadEditor({ path, lead, close, saved, initialTransition = '' })
     mutation.reset()
   }
 
+  const stageLabel = leadStages[record.stage]?.label || 'Unknown'
+  const reasonRequired = ['close', 'return'].includes(values.transition)
+
   return (
-    <LeadFormDialog title="Edit lead" description="Update the contact, requirement, and next steps."
+    <LeadFormDialog title="Edit lead" description="Fix the details, change the owner or client, or move the lead to another stage."
       stage={record.stage} form={form} onSubmit={onSubmit}
       close={hasSaved ? saved : close} locked={mutation.pending || mutation.uncertain}
       captureDisabled={locked || !captureEditable} hasUnsavedChanges={Boolean(changed) || mutation.uncertain}
       notices={<>
-        {terminal && <p className="notice">This lead is now {record.stage}. Further changes are unavailable.</p>}
-        {!captureEditable && !terminal && <p className="notice">Return to reviewing before correcting captured details or replacing the selected client.</p>}
+        {terminal && <p className="notice">This lead is {stageLabel.toLowerCase()}, so it can’t be changed any more.</p>}
+        {!captureEditable && !terminal && <p className="notice">
+          Details are locked once a lead is qualified. To fix them or change the client, choose “Return to reviewing” under Stage.
+        </p>}
       </>}
-      setup={<>
-          <FormTextField name="requestedInHandsDate" label="Requested in-hands date" type="date" disabled={locked || !captureEditable}
-            hint="When the customer needs their order." />
-          <LeadOwnerPicker value={ownerId} onChange={value => setOwnerId(value || record.ownerId || '')} disabled={locked || terminal} compact />
-          <FormSelectField name="transition" label="Stage change" disabled={locked || terminal} searchable={false}>
-            <option value="">Keep current stage</option>
-            {leadTransitions(record.stage).map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </FormSelectField>
-          {['close', 'return'].includes(values.transition) && <FormTextField name="reason" label="Reason" required maxLength={500} disabled={locked || terminal} />}
+      owner={<LeadOwnerPicker value={ownerId} onChange={value => setOwnerId(value || record.ownerId || '')} disabled={locked || terminal} compact />}
+      stageChange={!terminal && <>
+        <FormSelectField name="transition" label="Stage change" disabled={locked} searchable={false}
+          hint={transitionHints[values.transition] || `The lead stays ${stageLabel}.`}>
+          <option value="">Keep current stage</option>
+          {leadTransitions(record.stage).map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </FormSelectField>
+        {reasonRequired && <>
+          <FormTextField name="reason" label="Reason" required maxLength={500} disabled={locked}
+            hint={values.transition === 'close' ? 'Saved on the lead so the team knows why it was closed.' : 'Tell the team what needs another look.'} />
+          {values.transition === 'close' && <>
+            <div className="lead-reason-chips" role="group" aria-label="Common reasons">
+              {leadCloseReasons.map(reason => (
+                <button key={reason} type="button" className="lead-reason-chip" disabled={locked} aria-pressed={values.reason === reason}
+                  onClick={() => form.setValue('reason', reason, { shouldDirty: true, shouldValidate: true })}>
+                  {reason}
+                </button>
+              ))}
+            </div>
+            <p className="lead-form-warning" role="note">Closing is final. A closed lead can’t be reopened or edited.</p>
+          </>}
+        </>}
       </>}
-      clientOpen clientLabel={selection.clientId ? 'Linked' : 'Optional'}
+      clientOpen={clientOpen} onClientOpenChange={setClientOpen} clientLabel={selection.clientId ? 'Linked' : 'Optional'}
       clientPicker={workspace.can('clients.view') && <LeadClientPicker {...selection} compact disabled={locked || terminal}
         clientDisabled={!clientEditable} allowClear={record.stage !== 'qualified' || values.transition === 'return'}
+        prefill={() => form.getValues()}
         onChange={(clientId, contactId) => setSelection({ clientId, contactId })} />}
       feedback={<>
         <LeadConflictReview error={mutation.error} path={path} draft={{ ...values, ...selection, ownerId }} onReview={review} />
-        {invalidSelection && <p className="notice">Return to reviewing to apply your saved client selection.</p>}
-        {committedReturn && <section className="notice" aria-label="Continue captured edits">
-          <p>The lead was returned to reviewing. Your captured edits are preserved; load the current revision to save them next.</p>
+        {invalidSelection && <p className="notice">To change the client, choose “Return to reviewing” under Stage first.</p>}
+        {committedReturn && <section className="notice" aria-label="Continue your edits">
+          <p>The lead is back in Reviewing. Your changes to the details are kept. Load the latest version to save them.</p>
           <ErrorNotice error={refreshed.error} retry={refreshed.reload} />
-          {refreshed.loading ? <Loading variant="inline" label="Loading current revision…" /> : refreshed.data && <Action variant="secondary" onClick={() => {
+          {refreshed.loading ? <Loading variant="inline" label="Loading the latest version…" /> : refreshed.data && <Action variant="secondary" onClick={() => {
             review(refreshed.data)
             form.setValue('transition', '')
             form.setValue('reason', '')
             setCommittedReturn(false)
-          }}>Continue with captured edits</Action>}
+          }}>Continue with my edits</Action>}
         </section>}
       </>}
       footer={<SaveFooter mutation={mutation} close={hasSaved ? saved : close}

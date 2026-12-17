@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import { headerlessApi } from './api'
 import { isValidInternationalPhone } from '../utils/phone'
+import { cleanMultilineText, cleanPlainText } from '../utils/plainText'
 
 // The server's link format, so a broken link is caught before anyone fills in the form.
 export const isInquiryFormToken = token => /^v1\.[A-Za-z0-9_-]{32}\.[A-Za-z0-9_-]{43}$/.test(token)
@@ -14,9 +15,8 @@ export function sendInquiry(token, payload, key) {
 
 // The server refuses invisible and control characters. Text pasted from other apps often
 // has them, so they are removed instead of showing the customer an error.
-const clean = value => value.replace(/\t/g, ' ').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
-const cleanMessage = value => value.replace(/\r\n?/g, '\n').split('\n').map(clean).join('\n').trim()
-const text = (limit, missing) => z.string().transform(clean)
+const cleanMessage = value => cleanMultilineText(value).trim()
+const text = (limit, missing) => z.string().transform(cleanPlainText)
   .pipe(z.string().trim().min(1, missing).max(limit, `Use no more than ${limit} characters.`))
 
 const escapeHtml = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

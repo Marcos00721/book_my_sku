@@ -1,16 +1,16 @@
-import { useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { ArrowDownWideNarrow, Building2, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, UserRoundSearch } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
-import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { queryPath } from '../../services/workspace'
 import { dateLabel } from '../../utils/format'
 import { Badge } from '../../components/common/Badge'
 import { TextLink } from '../../components/common/TextLink'
 import { LeadForm } from '../../components/leads/LeadForm'
-import { canAddLead, leadStages as stages } from '../../services/leads'
+import { canAddLead, leadOwnerLabel, leadSourceLabel, leadStages as stages } from '../../services/leads'
 import { LeadOwnerPicker } from '../../components/leads/LeadPickers'
+import { useLeadOwnerOptions } from '../../components/leads/useLeadOwnerOptions'
 import { LeadFormSettings } from '../../components/leads/LeadFormSettings'
 import {
   Action,
@@ -25,85 +25,113 @@ import {
 } from '../../components/workspace/Elements'
 import '../../styles/leads.css'
 
-const columns = [
-  {
-    key: 'company',
-    label: 'Company',
-    render: (lead) => (
-      <TextLink to={`/app/leads/${lead._id}`} className="entity-link lead-company">
-        <span className="entity-icon">
-          <Building2 size={17} aria-hidden="true" />
-        </span>
-        <span>
-          {lead.corrections?.companyName ?? lead.submitted?.companyName ?? 'Unnamed company'}
-        </span>
-      </TextLink>
-    ),
-  },
-  {
-    key: 'stage',
-    label: 'Stage',
-    render: (lead) => (
-      <Badge tone={stages[lead.stage]?.tone}>
-        {stages[lead.stage]?.label || 'Unknown'}
-      </Badge>
-    ),
-  },
-  {
-    key: 'source',
-    label: 'Source',
-    render: (lead) =>
-      ({ manual: 'Staff entry', public: 'Public form' })[lead.source] || 'Unknown',
-  },
-  {
-    key: 'created',
-    label: 'Created',
-    className: 'muted lead-created',
-    render: (lead) => dateLabel(lead.createdAt),
-  },
-]
+const objectId = /^[a-f\d]{24}$/i
+
+// The link carries the list's filters, so "Back to leads" returns to the same view.
+function LeadCompanyLink({ lead }) {
+  const location = useLocation()
+  return (
+    <TextLink to={`/app/leads/${lead._id}`} state={{ leadsSearch: location.search }} className="entity-link lead-company">
+      <span className="entity-icon">
+        <Building2 size={17} aria-hidden="true" />
+      </span>
+      <span>
+        {lead.corrections?.companyName ?? lead.submitted?.companyName ?? 'Unnamed company'}
+      </span>
+    </TextLink>
+  )
+}
+
+function leadColumns(owners) {
+  return [
+    { key: 'company', label: 'Company', render: lead => <LeadCompanyLink lead={lead} /> },
+    {
+      key: 'stage',
+      label: 'Stage',
+      render: lead => <Badge tone={stages[lead.stage]?.tone}>{stages[lead.stage]?.label || 'Unknown'}</Badge>,
+    },
+    ...(owners ? [{
+      key: 'owner',
+      label: 'Owner',
+      className: 'lead-owner-cell',
+      render: lead => owners.loading ? <span className="muted">Loading…</span> : leadOwnerLabel(lead.ownerId, owners.data?.items),
+    }] : []),
+    { key: 'source', label: 'Source', render: lead => leadSourceLabel(lead.source) },
+    { key: 'created', label: 'Created', className: 'muted lead-created', render: lead => dateLabel(lead.createdAt) },
+  ]
+}
 
 export function LeadsPage() {
   const workspace = useWorkspace()
   const location = useLocation()
   const [creating, setCreating] = useState(false)
   const [version, setVersion] = useState(0)
-  const [flash, setFlash] = useState('')
+  const [added, setAdded] = useState(null)
   const [settings, setSettings] = useState(false)
   if (!workspace.can('inquiries.view')) return <PermissionDenied />
   const canCreate = canAddLead(workspace)
   const createUnavailable = !canCreate
     ? 'Your role does not include permission to add leads.'
     : !workspace.writesAllowed ? 'Workspace changes are paused.' : undefined
+  const startCreating = canCreate && !createUnavailable ? () => setCreating(true) : null
 
   return (
     <div className="leads-page">
       <PageHeader
         title="Leads"
-        description="Keep track of incoming interest, from first inquiry to a qualified opportunity."
+        description="Track inquiries from first contact to a project."
         actions={<>
           {workspace.owner && <Action variant="secondary" onClick={() => setSettings(true)}><Settings2 size={16} aria-hidden="true" />Intake settings</Action>}
-          {canCreate && <Action disabled={Boolean(createUnavailable)} title={createUnavailable} onClick={() => setCreating(true)}><Plus size={16} />Add lead</Action>}
+          {canCreate && <Action disabled={Boolean(createUnavailable)} title={createUnavailable} onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Add lead</Action>}
         </>}
       />
-      {flash && <p className="notice" role="status">{flash}</p>}
-      <LeadsDirectory key={`${workspace.base}:${location.state?.createdLead || ''}:${version}`} path={`${workspace.base}/inquiries`} />
-      {creating && canCreate && workspace.writesAllowed && <LeadForm path={`${workspace.base}/inquiries`} close={() => setCreating(false)} saved={() => {
+      {added && <p className="notice lead-added" role="status">
+        Lead added.
+        {added.id && <TextLink to={`/app/leads/${added.id}`} state={{ leadsSearch: location.search }}>Open lead</TextLink>}
+      </p>}
+      <LeadsDirectory key={`${workspace.base}:${location.state?.createdLead || ''}:${version}`} path={`${workspace.base}/inquiries`}
+        onAdd={startCreating} />
+      {creating && canCreate && workspace.writesAllowed && <LeadForm path={`${workspace.base}/inquiries`} close={() => setCreating(false)} saved={result => {
         setCreating(false)
         setVersion(value => value + 1)
-        setFlash('Lead added.')
+        setAdded({ id: objectId.test(result?.targetId || '') ? result.targetId : '' })
       }} />}
       {settings && <LeadFormSettings close={() => setSettings(false)} />}
     </div>
   )
 }
 
-function LeadsDirectory({ path }) {
+function LeadsDirectory({ path, onAdd }) {
   const workspace = useWorkspace()
-  const [draft, setDraft] = useState('')
-  const [stage, setStage] = useState('')
-  const [ownerId, setOwnerId] = useState('')
-  const search = useDebouncedValue(draft.trim(), 400)
+  const location = useLocation()
+  const canSeeOwners = workspace.can('inquiries.edit')
+  // Filters live in the URL (q, stage, owner), so refresh, Back and shared links keep them.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const search = (searchParams.get('q') || '').trim().slice(0, 80)
+  const stage = Object.hasOwn(stages, searchParams.get('stage') || '') ? searchParams.get('stage') : ''
+  const ownerId = canSeeOwners && objectId.test(searchParams.get('owner') || '') ? searchParams.get('owner') : ''
+  const [draft, setDraft] = useState(search)
+  const [syncedSearch, setSyncedSearch] = useState(search)
+  // The URL changed from outside (for example the Leads link in the menu): show its search.
+  if (syncedSearch !== search) {
+    setSyncedSearch(search)
+    if (draft.trim() !== search) setDraft(search)
+  }
+  const updateParams = changes => setSearchParams(current => {
+    const next = new URLSearchParams(current)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    return next
+  }, { replace: true, state: location.state })
+  const latestUpdate = useRef(updateParams)
+  useEffect(() => { latestUpdate.current = updateParams })
+  const searchTimer = useRef(null)
+  useEffect(() => () => clearTimeout(searchTimer.current), [])
+
+  const owners = useLeadOwnerOptions(canSeeOwners)
+  const columns = leadColumns(canSeeOwners ? owners : null)
   const filterKey = JSON.stringify([search, stage, ownerId])
   const [pagination, setPagination] = useState({ filterKey, pages: [] })
   // Cursors are bound to the exact search, stage, and owner by the backend.
@@ -133,9 +161,9 @@ function LeadsDirectory({ path }) {
       : resource.error
 
   function resetFilters() {
+    clearTimeout(searchTimer.current)
     setDraft('')
-    setStage('')
-    setOwnerId('')
+    updateParams({ q: '', stage: '', owner: '' })
     setPagination({ filterKey: JSON.stringify(['', '', '']), pages: [] })
   }
 
@@ -153,7 +181,7 @@ function LeadsDirectory({ path }) {
             Clear filters
           </Action>
         </div>
-        <div className={`leads-filter-fields${workspace.can('inquiries.edit') ? ' leads-filter-fields--with-owner' : ''}`}>
+        <div className={`leads-filter-fields${canSeeOwners ? ' leads-filter-fields--with-owner' : ''}`}>
           <Field
             className="leads-search"
             type="search"
@@ -163,8 +191,11 @@ function LeadsDirectory({ path }) {
             maxLength={80}
             value={draft}
             onChange={(event) => {
-              setDraft(event.target.value)
+              const value = event.target.value
+              setDraft(value)
               setPagination({ filterKey: '', pages: [] })
+              clearTimeout(searchTimer.current)
+              searchTimer.current = setTimeout(() => latestUpdate.current({ q: value.trim().slice(0, 80) }), 400)
             }}
           />
           <Field
@@ -173,7 +204,7 @@ function LeadsDirectory({ path }) {
             value={stage}
             searchable={false}
             onChange={(event) => {
-              setStage(event.target.value)
+              updateParams({ stage: event.target.value })
               setPagination({ filterKey: '', pages: [] })
             }}
           >
@@ -182,13 +213,12 @@ function LeadsDirectory({ path }) {
               <option key={value} value={value}>{label}</option>
             ))}
           </Field>
-          {workspace.can('inquiries.edit') && (
-            <LeadOwnerPicker label="Lead owner filter" emptyLabel="All owners" value={ownerId} onChange={setOwnerId} filter />
+          {canSeeOwners && (
+            <LeadOwnerPicker label="Lead owner filter" emptyLabel="All owners" value={ownerId} resource={owners}
+              onChange={value => updateParams({ owner: value })} filter />
           )}
         </div>
-        <p className="leads-search-hint">
-          Search matches the start of the company name.
-        </p>
+        <p className="leads-search-hint">Search matches the start of the company name.</p>
       </div>
       <div className="leads-results-heading">
         <div className="leads-results-title">
@@ -214,11 +244,13 @@ function LeadsDirectory({ path }) {
                 icon={<UserRoundSearch size={24} aria-hidden="true" />}
                 action={filtered ? (
                   <Action variant="secondary" onClick={resetFilters}>Clear filters</Action>
+                ) : onAdd ? (
+                  <Action onClick={onAdd}><Plus size={16} aria-hidden="true" />Add your first lead</Action>
                 ) : null}
               >
                 {filtered
-                  ? 'Try another company name or adjust the stage or owner filters.'
-                  : 'Your incoming inquiries will appear here as leads.'}
+                  ? 'Try another company name, or change the stage or owner filter.'
+                  : 'New inquiries show up here, from your intake form or added by the team.'}
               </Empty>
             )}
             {(items.length > 0 || pages.length > 0) && (

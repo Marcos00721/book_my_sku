@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { leadFormSchema } from './leadFormSchema'
+import { leadFormSchema, plainTextField } from './leadFormSchema'
 import { hasRichTextContent } from '../utils/richText'
 
 export const projectFormSchema = z.object({
-  name: leadFormSchema.shape.companyName,
+  name: plainTextField(160, 'Enter a project name.'),
   brief: z.string().transform(value => hasRichTextContent(value) ? value : '')
     .pipe(z.union([z.literal(''), leadFormSchema.shape.requirement])),
   requestedInHandsDate: leadFormSchema.shape.requestedInHandsDate,
