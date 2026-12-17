@@ -4,6 +4,7 @@ import { ArrowLeft, History, Info } from 'lucide-react'
 import { CustomProductCopy } from '../../components/customProducts/CustomProductCopy'
 import { CustomProductForm } from '../../components/customProducts/CustomProductForm'
 import { ProductOverview } from '../../components/customProducts/ProductOverview'
+import { useFromSage } from '../../components/customProducts/useFromSage'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { TextLink } from '../../components/common/TextLink'
 import { askConfirm } from '../../components/common/confirm'
@@ -63,7 +64,12 @@ function ProductRecord({ id }) {
   const { saveProduct } = useCustomProducts({ autoFetch: false })
   const [flash, setFlash] = useState(location.state?.flash || '')
   const clearFlash = useCallback(() => setFlash(''), [])
-  const [tab, setTab] = useState(searchParams.get('tab') === 'sage' && workspace.can('sage.view') ? 'sage' : 'details')
+  const [chosenTab, setTab] = useState(searchParams.get('tab') === 'sage' && workspace.can('sage.view') ? 'sage' : 'details')
+  // The SAGE tab is only for products imported from SAGE. While that is being
+  // checked, a link straight to the SAGE tab (as after an import) keeps it open.
+  const fromSage = useFromSage(productsBase, id, workspace.can('sage.view'))
+  const showSageTab = fromSage === true || (fromSage === null && chosenTab === 'sage')
+  const tab = chosenTab === 'sage' && !showSageTab ? 'details' : chosenTab
   const [sageBusy, setSageBusy] = useState(false)
   // The Images tab shows the photos, or the mockups in their place.
   const [showingMockups, setShowingMockups] = useState(false)
@@ -138,7 +144,7 @@ function ProductRecord({ id }) {
     { value: 'details', label: 'Details' },
     { value: 'configuration', label: 'Variants' },
     { value: 'images', label: 'Images' },
-    ...(workspace.can('sage.view') ? [{ value: 'sage', label: 'SAGE' }] : []),
+    ...(showSageTab ? [{ value: 'sage', label: 'SAGE' }] : []),
     { value: 'pricing', label: 'Pricing' },
   ]
 

@@ -189,6 +189,26 @@ test('history reads as plain words, with names instead of ids and no raw data', 
   await page.screenshot({ path: test.info().outputPath('product-history.png'), fullPage: true })
 })
 
+test('the SAGE tab shows only for products imported from SAGE', async ({ page }) => {
+  const grants = [...allGrants, 'sage.view']
+  const sageEvent = { id: '507f1f77bcf86cd7994390bb', action: 'sage_import', changes: [], createdAt: '2026-12-01T00:00:00.000Z' }
+  const editEvent = { id: '507f1f77bcf86cd7994390cc', action: 'update', changes: [], createdAt: '2026-12-02T00:00:00.000Z' }
+
+  await openProduct(page, draft(), grants, { activity: [editEvent] })
+  await expect(page.getByRole('tab', { name: 'Pricing' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'SAGE' })).toHaveCount(0)
+  // An old link straight to the SAGE tab opens the details instead.
+  await page.goto(`/app/products/${productId}?tab=sage`)
+  await expect(page.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'SAGE' })).toHaveCount(0)
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await openProduct(page, draft(), grants, { activity: [editEvent, sageEvent] })
+  await expect(page.getByRole('tab', { name: 'SAGE' })).toBeVisible()
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'History' }).getByRole('heading', { name: 'Imported from SAGE' })).toBeVisible()
+})
+
 test('an active product says sent quotes stay as they are', async ({ page }) => {
   await openProduct(page, draft({ status: 'active', catalogSelectable: true, readiness: { activationBlockers: [], restoreBlockers: [] } }))
   await expect(page.getByText('Changes here don’t alter quotes, orders or invoices already sent.')).toBeVisible()

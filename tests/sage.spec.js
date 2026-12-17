@@ -54,6 +54,8 @@ async function setup(page, { owner = true, permissions = grants, writesAllowed =
     if (name.endsWith('/permissions')) return reply({ owner, grants: permissions.map(key => ({ key, scope: key.endsWith('.add') || key.endsWith('.create') ? 'none' : 'all' })) })
     if (name.endsWith('/access')) return reply({ writesAllowed, state: writesAllowed ? 'normal' : 'restricted' })
     if (name === productPath) return reply(product)
+    // The product came from SAGE, so it has the SAGE tab.
+    if (name === `${productPath}/activity`) return reply({ items: [{ id: operationId, action: 'sage_import', changes: [], createdAt: '2026-12-01T00:00:00.000Z' }], next: null })
     if (name === `${sage}/connection`) return reply({ status: 'disconnected', revision: 0, version: 0, accountHint: null, testedAt: null })
     if (name === `${base}/products/supplier-options`) return reply({ items: [{ id: supplierId, name: 'Bottle Supplier' }], next: null })
     if (name === `${base}/products/category-options`) return reply({ items: [], next: null })

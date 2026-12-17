@@ -74,6 +74,8 @@ const HISTORY_ACTIONS = {
   draft: 'Draft saved',
   publish: 'Published',
   reorder: 'Order changed',
+  sage_import: 'Imported from SAGE',
+  sage_refresh: 'Updated from SAGE',
 }
 
 /** Remove raw MongoDB ObjectIds from any display string. */
