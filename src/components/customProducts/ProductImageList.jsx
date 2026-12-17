@@ -1,16 +1,18 @@
 import { useState } from 'react'
-import { Image as ImageIcon, LayoutGrid, List, Star, X } from 'lucide-react'
+import { AlertCircle, Image as ImageIcon, LayoutGrid, List, LoaderCircle, Star, X } from 'lucide-react'
 import { Button, Tooltip } from '../common'
 import { formatFileSize } from '../common/uploader/formatFileSize'
 import { ProgressBar } from '../common/uploader/ProgressBar'
 import '../../styles/product-media.css'
+
+const VIEW_KEY = 'product-images-view'
 
 function ImageThumbnail({ item, onPreview, onDimensions }) {
   const [failedUrl, setFailedUrl] = useState(null)
   const available = item.previewUrl && failedUrl !== item.previewUrl
   return (
     <button type="button" className="product-image-thumb" disabled={!available}
-      aria-label={`Preview ${item.name}`} onClick={() => onPreview?.(item)}>
+      aria-label={`Preview ${item.name}`} title={available ? 'See full size' : undefined} onClick={() => onPreview?.(item)}>
       {available ? (
         <img src={item.previewUrl} alt={item.name} loading="lazy" decoding="async"
           referrerPolicy="no-referrer" onError={() => setFailedUrl(item.previewUrl)}
@@ -20,12 +22,34 @@ function ImageThumbnail({ item, onPreview, onDimensions }) {
   )
 }
 
+/** Why a photo can't be used yet, in plain words. Ready photos have no state. */
+function imageState(item) {
+  if (item.status === 'uploaded') return null
+  if (item.status === 'failed') {
+    return { tone: 'danger', text: item.remote ? 'Couldn’t use this file. Upload it again.' : 'Upload failed' }
+  }
+  if (item.status === 'uploading') return { tone: 'busy', text: `Uploading ${Math.round(item.progress || 0)}%` }
+  return { tone: 'busy', text: item.remote ? 'Processing…' : 'Waiting to upload' }
+}
+
+function ImageState({ item }) {
+  const state = imageState(item)
+  if (!state) return null
+  const Icon = state.tone === 'danger' ? AlertCircle : LoaderCircle
+  return (
+    <span className={`product-image-state is-${state.tone}`} title={item.remote ? undefined : item.error}>
+      <Icon size={14} aria-hidden="true" className={state.tone === 'busy' ? 'motion-safe:animate-spin' : undefined} />
+      {state.text}
+    </span>
+  )
+}
+
 function ImageCoverAction({ item, disabled, showCoverAction, onSetCover }) {
   if (item.status !== 'uploaded') return null
   if (item.isCover) return (
-    <Tooltip content={item.inherited ? 'Inherited product cover' : 'Current cover'}>
+    <Tooltip content={item.inherited ? 'This variant uses the product cover' : 'This is the cover'}>
       <span className="product-image-cover">
-        <Star size={14} fill="currentColor" aria-hidden="true" /> Cover
+        <Star size={14} fill="currentColor" aria-hidden="true" /> {item.inherited ? 'Product cover' : 'Cover'}
       </span>
     </Tooltip>
   )
@@ -36,6 +60,27 @@ function ImageCoverAction({ item, disabled, showCoverAction, onSetCover }) {
       onClick={() => onSetCover?.(item)}>
       <Star size={14} aria-hidden="true" /><span>Set as cover</span>
     </Button>
+  )
+}
+
+/** The star over a card's photo: filled on the cover; on other photos, a button that makes it the cover. */
+function CoverStar({ item, disabled, showCoverAction, onSetCover }) {
+  if (item.status !== 'uploaded') return null
+  if (item.isCover) return (
+    <Tooltip content={item.inherited ? 'This variant uses the product cover' : 'This is the cover'}>
+      <span className="product-image-star is-cover" role="img" aria-label={item.inherited ? 'Product cover' : 'Cover'}>
+        <Star size={16} fill="currentColor" aria-hidden="true" />
+      </span>
+    </Tooltip>
+  )
+  if (!showCoverAction) return null
+  return (
+    <Tooltip content="Set as cover">
+      <button type="button" className="product-image-star" aria-label="Set as cover"
+        disabled={disabled || item.actionsDisabled} onClick={() => onSetCover?.(item)}>
+        <Star size={16} aria-hidden="true" />
+      </button>
+    </Tooltip>
   )
 }
 
@@ -61,20 +106,6 @@ function ImageActions({ item, disabled, showCoverAction, onSetCover, onRemove, o
   )
 }
 
-function ImageDetails({ item, dimensions }) {
-  const details = [
-    ['File size', item.size > 0 ? formatFileSize(item.size) : '—'],
-    ['Dimensions', dimensions || '—'],
-  ]
-  return (
-    <dl className="product-image-details">
-      {details.map(([label, value]) => (
-        <div key={label}><dt>{label}</dt><Tooltip content={value}><dd>{value}</dd></Tooltip></div>
-      ))}
-    </dl>
-  )
-}
-
 /** Keep management controls in the full preview, leaving the library compact. */
 export function ProductImagePreviewContent({ item, ...actions }) {
   if (!item) return null
@@ -91,72 +122,112 @@ function ImageFeedback({ item }) {
   </>
 }
 
-/** Compact image details with cover assignment available in either view. */
-export function ProductImageList({ items, empty, onPreview, toolbar, ...actions }) {
+/** Size and dimensions, when known. The server doesn't send a file size, so it only shows for new uploads. */
+function imageFacts(item, dimensions) {
+  return [dimensions, item.size > 0 ? formatFileSize(item.size) : null].filter(Boolean).join(' · ')
+}
+
+/** One photo as a square tile: the photo with its cover star on top, and what is known about it. */
+function ImageTile({ item, thumbnail, dimensions, actions }) {
+  const ready = item.status === 'uploaded'
+  const uploading = !item.remote && !ready
+  return (
+    <article className={`product-image-tile${item.isCover ? ' is-cover' : ''}`} aria-label={item.name}>
+      <div className="product-image-tile-media">
+        {thumbnail(item)}
+        <CoverStar item={item} {...actions} />
+      </div>
+      <div className="product-image-tile-body">
+        {ready ? (
+          <p className="product-image-tile-facts">{imageFacts(item, dimensions) || 'Size unknown'}</p>
+        ) : uploading ? (
+          <>
+            {item.status === 'pending' ? <ImageState item={item} /> : <ImageFeedback item={item} />}
+            <ImageActions item={item} {...actions} />
+          </>
+        ) : <ImageState item={item} />}
+      </div>
+    </article>
+  )
+}
+
+/**
+ * The product's photos as tiles (the default) or a compact table, with the cover button in both.
+ * `note` is a short line under the heading, such as which cover a variant uses.
+ */
+export function ProductImageList({ items, empty, onPreview, toolbar, note, ...actions }) {
   const [view, setView] = useState(() => {
-    try { return localStorage.getItem('product-images-view') === 'cards' ? 'cards' : 'table' }
-    catch { return 'table' }
+    try { return localStorage.getItem(VIEW_KEY) === 'table' ? 'table' : 'cards' }
+    catch { return 'cards' }
   })
   const [dimensions, setDimensions] = useState({})
   function changeView(value) {
     setView(value)
-    try { localStorage.setItem('product-images-view', value) }
+    try { localStorage.setItem(VIEW_KEY, value) }
     catch { /* Layout switching also works when browser storage is unavailable. */ }
   }
   function recordDimensions(id, value) {
     setDimensions((current) => current[id] === value ? current : { ...current, [id]: value })
   }
   const thumbnail = (item) => <ImageThumbnail item={item} onPreview={onPreview} onDimensions={recordDimensions} />
+  const showSize = items.some((item) => item.size > 0)
+  const failedUploads = items.filter((item) => !item.remote && item.status === 'failed' && item.error)
 
   return (
     <section className="product-image-library" aria-label="Product image library">
       <div className="product-image-toolbar">
-        <div><h3>Image library <span className="muted">({items.length})</span></h3>
-          <p className="muted">Select a thumbnail to preview the full image.</p></div>
-        <div className="product-image-toolbar-controls">
-          {toolbar}
-          <div className="product-image-view-switch" role="group" aria-label="Image view">
-          <Button size="sm" aria-label="Table" title="Table view" variant={view === 'table' ? 'secondary' : 'ghost'} aria-pressed={view === 'table'} onClick={() => changeView('table')}>
-            <List size={16} aria-hidden="true" /><span className="product-image-view-label">Table</span>
-          </Button>
-          <Button size="sm" aria-label="Cards" title="Card view" variant={view === 'cards' ? 'secondary' : 'ghost'} aria-pressed={view === 'cards'} onClick={() => changeView('cards')}>
-            <LayoutGrid size={16} aria-hidden="true" /><span className="product-image-view-label">Cards</span>
-          </Button>
+        <div className="product-image-toolbar-title">
+          <h3>Image library <span className="muted">({items.length})</span></h3>
+          {note ? <p className="muted">{note}</p> : null}
+        </div>
+        {items.length > 0 && (
+          <div className="product-image-toolbar-controls">
+            {toolbar}
+            <div className="product-image-view-switch" role="group" aria-label="Image view">
+              <Button size="sm" aria-label="Cards" title="Card view" variant={view === 'cards' ? 'secondary' : 'ghost'} aria-pressed={view === 'cards'} onClick={() => changeView('cards')}>
+                <LayoutGrid size={16} aria-hidden="true" /><span className="product-image-view-label">Cards</span>
+              </Button>
+              <Button size="sm" aria-label="Table" title="Table view" variant={view === 'table' ? 'secondary' : 'ghost'} aria-pressed={view === 'table'} onClick={() => changeView('table')}>
+                <List size={16} aria-hidden="true" /><span className="product-image-view-label">Table</span>
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
-      {!items.length ? empty : view === 'table' ? (
-        <div className="product-image-table-scroll" role="region" aria-label="Images table" tabIndex={0}>
-          <table className="product-image-table">
-            <caption className="sr-only">Product images, file sizes and dimensions</caption>
-            <thead><tr><th scope="col">Image</th><th scope="col">File size</th><th scope="col">Dimensions</th><th scope="col">Cover</th></tr></thead>
-            <tbody>{items.map((item) => (
-              <tr key={item.id}>
-                <td>{thumbnail(item)}</td>
-                <td>{item.size > 0 ? formatFileSize(item.size) : '—'}</td>
-                <td>{dimensions[item.id] || '—'}</td>
-                <td><ImageCoverAction item={item} {...actions} /></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
+      {!items.length ? (
+        <div className="product-image-empty"><ImageIcon size={24} aria-hidden="true" />{empty}</div>
+      ) : view === 'table' ? (
+        <>
+          <div className="product-image-table-scroll" role="region" aria-label="Images table" tabIndex={0}>
+            <table className={`product-image-table${showSize ? ' has-size' : ''}`}>
+              <caption className="sr-only">Product images, file sizes and dimensions</caption>
+              <thead><tr>
+                <th scope="col" className="product-image-col-image">Image</th>
+                {showSize && <th scope="col" className="product-image-col-size">File size</th>}
+                <th scope="col" className="product-image-col-dimensions">Dimensions</th>
+                <th scope="col">Cover</th>
+              </tr></thead>
+              <tbody>{items.map((item) => (
+                <tr key={item.id}>
+                  <td><div className="product-image-cell">{thumbnail(item)}<ImageState item={item} /></div></td>
+                  {showSize && <td>{item.size > 0 ? formatFileSize(item.size) : '—'}</td>}
+                  <td>{dimensions[item.id] || '—'}</td>
+                  <td>{item.remote || item.status === 'uploaded'
+                    ? <ImageCoverAction item={item} {...actions} />
+                    : <ImageActions item={item} {...actions} />}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          {failedUploads.map((item) => (
+            <p className="field-error" role="alert" key={item.id}>{item.name}: {item.error}</p>
+          ))}
+        </>
       ) : (
         <div className="product-image-grid">{items.map((item) => (
-          <article className="product-image-card" key={item.id} aria-label={item.name}>
-            {thumbnail(item)}
-            <ImageDetails item={item} dimensions={dimensions[item.id]} />
-            {item.status === 'uploaded' && (item.isCover || actions.showCoverAction) && (
-              <div className="product-image-card-cover"><ImageCoverAction item={item} {...actions} /></div>
-            )}
-          </article>
+          <ImageTile key={item.id} item={item} thumbnail={thumbnail} dimensions={dimensions[item.id]} actions={actions} />
         ))}</div>
       )}
-      {items.filter((item) => !item.remote && item.status !== 'uploaded').map((item) => (
-        <div className="product-image-upload-feedback" key={item.id}>
-          <ImageFeedback item={item} />
-          <ImageActions item={item} {...actions} />
-        </div>
-      ))}
     </section>
   )
 }

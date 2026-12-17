@@ -3,30 +3,42 @@ import { Link } from 'react-router-dom'
 import { useResource } from '../../hooks/useResource'
 import { queryPath } from '../../services/workspace'
 import { RichText } from '../common/RichText'
+import {
+  activityActorLabel, activityFieldLabel, formatActivityValue, historyActionLabel, readableKey,
+} from '../../utils/activityDisplay'
 import { Action, Empty, ErrorNotice, Field, ListSkeleton, Loading } from './Elements'
 import { Pagination } from './Pagination'
 
-const valueText = (value) =>
-  value == null || value === ''
-    ? 'Not set'
-    : typeof value === 'object'
-      ? JSON.stringify(value)
-      : String(value)
+const valueText = (value, field) =>
+  value == null || value === '' ? 'Not set' : formatActivityValue(value, field)
 
-function HistoryValue({ field, value }) {
-  const name = String(field || '').split(' / ').at(-1)
-  if (name === 'description' && typeof value === 'string' && value) {
-    return <RichText value={value} profile="description" />
+const RICH_TEXT_FIELDS = new Set(['description', 'privateNotes', 'notesHtml'])
+const NAMED_FIELDS = new Set(['supplierId', 'categoryId'])
+
+/**
+ * One before/after value, in words. Saved ids are swapped for names through
+ * `nameFor`; an id with no known name is never shown.
+ */
+function HistoryValue({ change, value, nameFor }) {
+  if (value == null || value === '') return <span className="muted">Not set</span>
+  if (RICH_TEXT_FIELDS.has(change.field) && typeof value === 'string') {
+    // Reference-list descriptions only allow simple formatting.
+    return <RichText value={value} profile={change.listEntry ? 'description' : undefined} />
   }
-  return valueText(value)
+  if (NAMED_FIELDS.has(change.field)) {
+    return nameFor?.(change.field, value) || <span className="muted">{change.field === 'supplierId' ? 'Another supplier' : 'Another category'}</span>
+  }
+  return formatActivityValue(value, change.field)
 }
 
-function revisionText(event) {
-  if (event.beforeRevision != null || event.afterRevision != null) {
-    return `Revision ${valueText(event.beforeRevision)} → ${valueText(event.afterRevision)}`
-  }
-  if (event.revision != null) return `Revision ${event.revision}`
-  return 'Revision Not set'
+/** Each change as one row; reference-list changes say which entry they belong to. */
+function changeRows(changes = [], categoryName) {
+  return changes.flatMap((change) => {
+    if (!change.differences) return [change]
+    const entry = [change.category && categoryName(change.category), change.key && readableKey(change.key)]
+      .filter(Boolean).join(' · ')
+    return change.differences.map((diff) => ({ ...diff, entry, listEntry: true }))
+  })
 }
 
 export function Pager({ resource, pages, setPages, label = 'records' }) {
@@ -222,9 +234,9 @@ export function ConflictReview({
                 <tbody>
                   {Object.entries(values).map(([key, value]) => (
                     <tr key={key}>
-                      <th>{key === 'notesHtml' ? 'Notes' : key}</th>
-                      <td>{['notesHtml', 'description'].includes(key) && project(current.data)[key] ? <RichText value={project(current.data)[key]} /> : valueText(project(current.data)[key])}</td>
-                      <td>{['notesHtml', 'description'].includes(key) && value ? <RichText value={value} /> : valueText(value)}</td>
+                      <th>{activityFieldLabel(key)}</th>
+                      <td>{['notesHtml', 'description'].includes(key) && project(current.data)[key] ? <RichText value={project(current.data)[key]} /> : valueText(project(current.data)[key], key)}</td>
+                      <td>{['notesHtml', 'description'].includes(key) && value ? <RichText value={value} /> : valueText(value, key)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -260,28 +272,32 @@ export function MutationRetry({ mutation, saved }) {
   ) : null
 }
 
+/**
+ * A record's saved changes, newest first, in plain words.
+ * `nameFor(field, id)` turns a saved supplier or category id into its name.
+ */
 export function ActivityHistory({
   path,
   title = 'Activity history',
   filters = {},
   actions = [],
   categoryOptions = [],
-  allowActorFilter = false,
+  nameFor,
 }) {
   const [pages, setPages] = useState([])
   const [action, setAction] = useState('')
   const [category, setCategory] = useState('')
-  const [actorId, setActorId] = useState('')
   const resource = useResource(
     queryPath(path, {
       ...filters,
       action,
       category: filters.category || category,
-      ...(allowActorFilter ? { actorId } : {}),
       limit: 25,
       after: pages.at(-1),
     }),
   )
+  const categoryName = (value) =>
+    categoryOptions.find((item) => item.value === value)?.label || readableKey(value)
   return (
     <section aria-label={title}>
       <div className="section-heading">
@@ -309,7 +325,7 @@ export function ActivityHistory({
             <option value="">All activities</option>
             {actions.map((item) => (
               <option key={item} value={item}>
-                {item.replaceAll('.', ' ')}
+                {historyActionLabel(item)}
               </option>
             ))}
           </Field>
@@ -329,21 +345,6 @@ export function ActivityHistory({
                 </option>
               ))}
             </Field>
-          )}
-          {allowActorFilter && (
-            <Field
-              label="Actor ID filter"
-              pattern="[a-fA-F0-9]{24}"
-              maxLength={24}
-              value={actorId}
-              onChange={(event) => {
-                const value = event.target.value
-                if (!value || /^[a-f\d]{24}$/i.test(value)) {
-                  setActorId(value)
-                  setPages([])
-                }
-              }}
-            />
           )}
         </div>
       )}
@@ -366,61 +367,54 @@ export function ActivityHistory({
               </p>
             )}
             {resource.data.items?.length ? (
-              resource.data.items.map((event) => (
-                <article className="panel activity-event" key={event.id}>
-                  <h3>{event.action?.replaceAll('.', ' ')}</h3>
-                  <p>
-                    {event.actor?.label || 'Actor unavailable'} ·{' '}
-                    {event.actor?.membershipStatus || 'Membership unavailable'}
-                  </p>
-                  <p className="muted">
-                    {new Date(
-                      event.occurredAt || event.createdAt,
-                    ).toLocaleString()}
-                    {event.origin ? ` · Source: ${event.origin}` : ''}
-                  </p>
-                  {event.reason && <p>{event.reason}</p>}
-                  {event.noOp && <p>No field values changed.</p>}
-                  {event.operationId && (
-                    <small>Related operation: {event.operationId}</small>
-                  )}
-                  <details>
-                    <summary>View changes</summary>
-                    <div className="table-scroll">
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th>Field</th>
-                            <th>Before</th>
-                            <th>After</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(event.changes || [])
-                            .flatMap((change) =>
-                              change.differences
-                                ? change.differences.map((diff) => ({
-                                    ...diff,
-                                    field: `${change.category} / ${change.key || change.entryId} / ${diff.field}`,
-                                  }))
-                                : [change],
-                            )
-                            .map((change, index) => (
-                              <tr key={index}>
-                                <th>{change.field}</th>
-                                <td><HistoryValue field={change.field} value={change.before} /></td>
-                                <td><HistoryValue field={change.field} value={change.after} /></td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
+              resource.data.items.map((event) => {
+                const rows = changeRows(event.changes, categoryName)
+                return (
+                  <article className="panel activity-event" key={event.id}>
+                    <h3>{historyActionLabel(event.action)}</h3>
                     <p>
-                      Event: {event.id} · {revisionText(event)}
+                      {activityActorLabel(event.actor)}
+                      {event.actor?.membershipStatus === 'former' && event.actor?.displayName ? ' (former member)' : ''}
                     </p>
-                  </details>
-                </article>
-              ))
+                    <p className="muted">
+                      {new Date(
+                        event.occurredAt || event.createdAt,
+                      ).toLocaleString()}
+                      {event.origin ? ` · From ${readableKey(event.origin).toLowerCase()}` : ''}
+                    </p>
+                    {event.reason && <p>{event.reason}</p>}
+                    {event.noOp && <p>No field values changed.</p>}
+                    {rows.length > 0 && (
+                      <details>
+                        <summary>View changes</summary>
+                        <div className="table-scroll">
+                          <table className="data-table">
+                            <thead>
+                              <tr>
+                                <th>Field</th>
+                                <th>Before</th>
+                                <th>After</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map((change, index) => (
+                                <tr key={index}>
+                                  <th>
+                                    {activityFieldLabel(change.field)}
+                                    {change.entry && <small className="muted"> · {change.entry}</small>}
+                                  </th>
+                                  <td><HistoryValue change={change} value={change.before} nameFor={nameFor} /></td>
+                                  <td><HistoryValue change={change} value={change.after} nameFor={nameFor} /></td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
+                    )}
+                  </article>
+                )
+              })
             ) : (
               <Empty title="No recorded activity">
                 No recorded changes are available for these filters.

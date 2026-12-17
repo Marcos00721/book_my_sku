@@ -59,8 +59,9 @@ async function setup(page, { failStage, canEdit = true } = {}) {
           : stage === 'association' ? { revision: 2 } : { state: 'ready' })
     }
     if (path === '/organizations') return reply({ items: [{ id: org, name: 'Acme', status: 'active' }], next: null })
+    // Not the owner, so New product opens the draft form (owners get the one-step form).
     if (path.endsWith('/permissions')) return reply({
-      owner: true,
+      owner: false,
       grants: ['products.view', 'products.add', ...(canEdit ? ['products.edit'] : [])].map((key) => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })),
     })
     if (path === `${root}/access`) return reply({ writesAllowed: true, state: 'normal' })
@@ -77,7 +78,7 @@ async function setup(page, { failStage, canEdit = true } = {}) {
     return reply({ items: [], next: null })
   })
   await page.goto('/app/products')
-  await page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true }).click()
+  await page.locator('.page-heading').getByRole('button', { name: 'New product', exact: true }).click()
   return writes
 }
 
@@ -101,7 +102,7 @@ for (const width of [375, 1440]) {
     const preview = page.getByRole('dialog', { name: 'Image preview', exact: true })
     await expect(preview.getByRole('img')).toBeVisible()
     await preview.getByRole('button', { name: 'Close dialog', exact: true }).click()
-    await dialog.getByRole('button', { name: 'Create Product', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Create product', exact: true }).click()
     await expect(page).toHaveURL(`/app/products/${productId}`)
     expect(writes.map((write) => write.stage)).toEqual(['create', 'reservation', 'upload', 'association'])
     expect(writes[1].body).toEqual({
@@ -113,7 +114,7 @@ for (const width of [375, 1440]) {
     expect(writes[2].type).toBe('image/png')
     expect(writes[3].body).toEqual({ expectedRevision: 1, assetId })
     await page.getByRole('tab', { name: 'Images', exact: true }).click()
-    await expect(page.getByText('Image source: Product cover image', { exact: false })).toBeVisible()
+    await expect(page.getByRole('article', { name: `Image ${assetId.slice(-6)}`, exact: true }).getByRole('img', { name: 'Cover', exact: true })).toBeVisible()
     await expect(page.getByRole('img', { name: `Image ${assetId.slice(-6)}`, exact: true })).toBeVisible()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
@@ -124,7 +125,7 @@ for (const failStage of ['create', 'reservation', 'upload', 'association']) {
     const writes = await setup(page, { failStage })
     const dialog = await fillProduct(page)
     await dialog.locator('input[type="file"]').setInputFiles(image)
-    await dialog.getByRole('button', { name: 'Create Product', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Create product', exact: true }).click()
     await expect(dialog.getByRole('alert')).toContainText('Please retry the interrupted request.')
     await dialog.getByRole('button', { name: 'Dismiss error', exact: true }).click()
     const retry = dialog.getByRole('button', {
@@ -154,7 +155,7 @@ test('validate images, remove the preview, and create a product without an image
   await dialog.getByRole('button', { name: 'Remove polo.png', exact: true }).click()
   await expect(dialog.getByRole('img')).toHaveCount(0)
   await expect(dialog.getByRole('alert')).toHaveCount(0)
-  await dialog.getByRole('button', { name: 'Create Product', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Create product', exact: true }).click()
   await expect(page).toHaveURL(`/app/products/${productId}`)
   expect(writes.map((write) => write.stage)).toEqual(['create'])
 })
@@ -180,7 +181,7 @@ test('continue to the saved product when an image cannot be uploaded', async ({ 
   const writes = await setup(page, { failStage: 'reservation' })
   const dialog = await fillProduct(page)
   await dialog.locator('input[type="file"]').setInputFiles(image)
-  await dialog.getByRole('button', { name: 'Create Product', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Create product', exact: true }).click()
   await expect(dialog.getByRole('alert')).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Product name', exact: true })).toBeDisabled()
   await dialog.getByRole('button', { name: 'Dismiss error', exact: true }).click()
@@ -194,7 +195,7 @@ test('image uploads respect product editing permission', async ({ page }) => {
   const dialog = await fillProduct(page)
   await expect(dialog.getByRole('button', { name: 'Add product image', exact: true })).toHaveCount(0)
   await expect(dialog.locator('input[type="file"]')).toHaveCount(0)
-  await dialog.getByRole('button', { name: 'Create Product', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Create product', exact: true }).click()
   await expect(page).toHaveURL(`/app/products/${productId}`)
   expect(writes.map((write) => write.stage)).toEqual(['create'])
 })

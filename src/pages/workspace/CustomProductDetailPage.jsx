@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, History, Info } from 'lucide-react'
 import { CustomProductCopy } from '../../components/customProducts/CustomProductCopy'
 import { CustomProductForm } from '../../components/customProducts/CustomProductForm'
+import { ProductOverview } from '../../components/customProducts/ProductOverview'
+import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { TextLink } from '../../components/common/TextLink'
-import { RichText } from '../../components/common/RichText'
 import { askConfirm } from '../../components/common/confirm'
 import {
   Action,
+  Dialog,
   ErrorNotice,
   Loading,
   PermissionDenied,
@@ -23,17 +25,31 @@ import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { customProductPaths } from '../../services/customProductApi'
+import { queryPath } from '../../services/workspace'
 import { ProductConfiguration } from './ProductConfiguration'
 import { ProductMedia } from './ProductMedia'
-import { ProductMockups } from './ProductMockups'
+import { MockupsButton, ProductMockups } from './ProductMockups'
 import { ProductPricing } from '../../components/productPricing/ProductPricing'
 import { SageProductTab } from '../../components/sage/SageProductTab'
+import '../../styles/projects.css'
 
 export function CustomProductDetailPage() {
   const workspace = useWorkspace()
   const { productId } = useParams()
   if (!workspace.can('products.view')) return <PermissionDenied />
   return <ProductRecord key={productId} id={productId} />
+}
+
+/** The product's saved changes, with supplier and category names in place of their ids. */
+function ProductHistory({ base, product }) {
+  const categories = useResource(queryPath(customProductPaths.categoryOptions(base), { limit: 50 }))
+  const nameFor = (field, value) => {
+    if (field === 'supplierId') return value === product.supplierId ? product.supplier?.name : null
+    if (value === product.categoryId && product.category?.label) return product.category.label
+    const match = categories.data?.items?.find((item) => (item.id || item._id) === value)
+    return match?.label || match?.name || null
+  }
+  return <ActivityHistory title="Changes" path={customProductPaths.activity(base, product.id)} nameFor={nameFor} />
 }
 
 function ProductRecord({ id }) {
@@ -46,17 +62,22 @@ function ProductRecord({ id }) {
   const resource = useResource(path)
   const { saveProduct } = useCustomProducts({ autoFetch: false })
   const [flash, setFlash] = useState(location.state?.flash || '')
+  const clearFlash = useCallback(() => setFlash(''), [])
   const [tab, setTab] = useState(searchParams.get('tab') === 'sage' && workspace.can('sage.view') ? 'sage' : 'details')
   const [sageBusy, setSageBusy] = useState(false)
+  // The Images tab shows the photos, or the mockups in their place.
+  const [showingMockups, setShowingMockups] = useState(false)
   function changeTab(value) {
     if (sageBusy) return
     setTab(value)
+    setShowingMockups(false)
     const next = new URLSearchParams(searchParams)
     if (value === 'sage') next.set('tab', 'sage'); else next.delete('tab')
     setSearchParams(next, { replace: true })
   }
   const [editing, setEditing] = useState(false)
   const [copying, setCopying] = useState(false)
+  const [showingHistory, setShowingHistory] = useState(false)
   const mutation = useMutation()
 
   useEffect(() => {
@@ -74,8 +95,21 @@ function ProductRecord({ id }) {
 
   const product = resource.data
   const isArchived = product.status === 'archived'
-  const pricingAllowed = workspace.can('products.view')
   const activationBlockers = product.readiness?.activationBlockers || []
+  const writable = workspace.writesAllowed && !sageBusy
+  const canEdit = writable && !isArchived && workspace.can('products.edit')
+  const canCopy = writable && workspace.can('products.add')
+  const openCopy = canCopy ? () => setCopying(true) : null
+
+  async function activate() {
+    const ok = await askConfirm({
+      title: 'Activate product?',
+      message: `${product.name} can then be added to quotes. Activating doesn’t order anything.`,
+      confirmLabel: 'Activate',
+      cancelLabel: 'Cancel',
+    })
+    if (ok && await mutation.run('post', `${path}/activate`, { expectedRevision: product.revision })) resource.reload()
+  }
 
   async function lifecycle() {
     const action = isArchived ? 'restore' : 'archive'
@@ -99,127 +133,74 @@ function ProductRecord({ id }) {
     }
   }
 
+  // Mockups open from the Images tab and the history from the header, so there are fewer tabs.
   const tabItems = [
     { value: 'details', label: 'Details' },
     { value: 'configuration', label: 'Variants' },
     { value: 'images', label: 'Images' },
-    { value: 'mockups', label: 'Mockups' },
     ...(workspace.can('sage.view') ? [{ value: 'sage', label: 'SAGE' }] : []),
-    ...(pricingAllowed ? [{ value: 'pricing', label: 'Pricing' }] : []),
-    ...(workspace.can('products.view')
-      ? [{ value: 'activity', label: 'Activity' }]
-      : []),
+    { value: 'pricing', label: 'Pricing' },
   ]
 
   return (
     <>
       <StickyPageChrome
+        className="product-page"
         before={
-          <>
-            <TextLink to="/app/products" className="back-link">
-              <ArrowLeft size={16} />
-              Back to products
-            </TextLink>
-            {flash ? (
-              <p className="client-flash notice" role="status">
-                {flash}
-              </p>
-            ) : null}
-          </>
+          <TextLink to="/app/products" className="back-link">
+            <ArrowLeft size={16} />
+            Back to products
+          </TextLink>
         }
         title={product.name}
-        description={`${product.productCode} · ${product.status} product`}
+        description={
+          <span className="product-page-code">
+            {product.productCode}
+            <Status value={product.status} />
+          </span>
+        }
+        // Quiet actions first, the one main action last.
         actions={
-          <div className="actions">
-            {workspace.writesAllowed && !sageBusy && (
-              <>
-                {workspace.owner &&
-                  workspace.can('products.edit') &&
-                  product.status === 'draft' && (
-                    <Action
-                      disabled={
-                        mutation.pending ||
-                        mutation.uncertain ||
-                        activationBlockers.length > 0
-                      }
-                      onClick={async () => {
-                        const ok = await askConfirm({
-                          title: 'Activate product?',
-                          message:
-                            'Activate this reviewed catalog product? This does not place an order or establish pricing.',
-                          confirmLabel: 'Activate',
-                          cancelLabel: 'Cancel',
-                        })
-                        if (!ok) return
-                        if (
-                          await mutation.run('post', `${path}/activate`, {
-                            expectedRevision: product.revision,
-                          })
-                        )
-                          resource.reload()
-                      }}
-                    >
-                      Activate product
-                    </Action>
-                  )}
-                {!isArchived && workspace.can('products.edit') && (
-                  <Action variant="secondary" onClick={() => setEditing(true)}>
-                    Edit
-                  </Action>
-                )}
-                {workspace.can('products.add') && (
-                  <Action variant="secondary" onClick={() => setCopying(true)}>
-                    Copy product
-                  </Action>
-                )}
-                {workspace.can(
-                  isArchived ? 'products.edit' : 'products.delete',
-                ) && (
-                  <Action
-                    variant="secondary"
-                    disabled={
-                      mutation.pending ||
-                      mutation.uncertain ||
-                      (isArchived &&
-                        product.readiness?.restoreBlockers?.length > 0)
-                    }
-                    onClick={lifecycle}
-                  >
-                    {isArchived ? 'Restore product' : 'Archive product'}
-                  </Action>
-                )}
-              </>
+          <div className="actions product-page-actions">
+            <Action variant="text-button" onClick={() => setShowingHistory(true)}>
+              <History size={16} aria-hidden="true" />History
+            </Action>
+            {openCopy && (
+              <Action variant="text-button" onClick={openCopy}>Copy product</Action>
+            )}
+            {writable && workspace.can(isArchived ? 'products.edit' : 'products.delete') && (
+              <Action
+                variant="text-button"
+                disabled={mutation.pending || mutation.uncertain || (isArchived && product.readiness?.restoreBlockers?.length > 0)}
+                onClick={lifecycle}
+              >
+                {isArchived ? 'Restore product' : 'Archive product'}
+              </Action>
+            )}
+            {canEdit && (
+              <Action variant="secondary" onClick={() => setEditing(true)}>Edit</Action>
+            )}
+            {writable && workspace.owner && workspace.can('products.edit') && product.status === 'draft' && (
+              <Action
+                disabled={mutation.pending || mutation.uncertain || activationBlockers.length > 0}
+                title={activationBlockers.length > 0 ? 'First finish the steps on the Details tab.' : undefined}
+                onClick={activate}
+              >
+                Activate product
+              </Action>
             )}
           </div>
         }
         meta={
           <>
-            <ErrorNotice error={mutation.error} retry={resource.reload} />
-            <MutationRetry mutation={mutation} saved={resource.reload} />
-            <Status value={product.status} />
-            {activationBlockers.length > 0 && (
-              <p className="notice">
-                Catalog activation needs:{' '}
-                {activationBlockers
-                  .map((code) => code.replaceAll('_', ' ').toLowerCase())
-                  .join(', ')}
-                .
+            {product.status === 'active' && (
+              <p className="product-page-note">
+                <Info size={14} aria-hidden="true" />
+                Changes here don’t alter quotes, orders or invoices already sent.
               </p>
             )}
-            {product.status === 'active' &&
-              product.catalogSelectable === false && (
-                <p className="notice">
-                  This product is active but its current source references or
-                  variants prevent catalog selection.
-                </p>
-              )}
-            {product.readiness?.restoreBlockers?.map((blocker) => (
-              <p className="notice" key={blocker.code}>
-                {blocker.code === 'SUPPLIER_NOT_SELECTABLE'
-                  ? 'The supplier must be active and supply products before restoring this draft.'
-                  : 'The category must be active before restoring this draft.'}
-              </p>
-            ))}
+            <ErrorNotice error={mutation.error} retry={resource.reload} />
+            <MutationRetry mutation={mutation} saved={resource.reload} />
           </>
         }
         tabs={{
@@ -233,38 +214,38 @@ function ProductRecord({ id }) {
           {tab === 'sage' ? (
             <SageProductTab product={product} changed={(message) => { setFlash(message); resource.reload() }} showTab={changeTab} onBusyChange={setSageBusy} />
           ) : tab === 'configuration' ? (
-            <ProductConfiguration
-              path={path}
-              product={product}
-              changed={resource.reload}
-            />
+            <ProductConfiguration path={path} product={product} changed={resource.reload} />
           ) : tab === 'images' ? (
-            <ProductMedia
-              path={path}
-              product={product}
-              changed={resource.reload}
-            />
-          ) : tab === 'mockups' ? (
-            <ProductMockups path={path} product={product} />
-          ) : tab === 'pricing' ? (
-            pricingAllowed ? (
-              <ProductPricing path={path} product={product} />
+            showingMockups ? (
+              <ProductMockups path={path} product={product} back={() => setShowingMockups(false)} />
             ) : (
-              <PermissionDenied />
-            )
-          ) : tab === 'activity' ? (
-            workspace.can('products.view') ? (
-              <ActivityHistory
-                path={customProductPaths.activity(productsBase, product.id)}
+              <ProductMedia
+                path={path}
+                product={product}
+                changed={resource.reload}
+                actions={<MockupsButton product={product} onClick={() => setShowingMockups(true)} />}
               />
-            ) : (
-              <PermissionDenied />
             )
+          ) : tab === 'pricing' ? (
+            <ProductPricing path={path} product={product} />
           ) : (
-            <ProductOverview product={product} />
+            <ProductOverview
+              product={product}
+              pricesPath={isArchived ? null : `${path}/pricing/tables`}
+              edit={canEdit ? () => setEditing(true) : null}
+              canActivate={workspace.owner}
+              openTab={changeTab}
+              showHistory={() => setShowingHistory(true)}
+            />
           )}
         </section>
       </StickyPageChrome>
+      {showingHistory && (
+        <Dialog title="History" description={`Every saved change to ${product.name}.`} size="lg" close={() => setShowingHistory(false)}>
+          <ProductHistory base={productsBase} product={product} />
+        </Dialog>
+      )}
+      <div className="product-toast"><SuccessNotice message={flash} onClose={clearFlash} /></div>
       {editing ? (
         <CustomProductForm
           productsBase={productsBase}
@@ -291,32 +272,6 @@ function ProductRecord({ id }) {
           }}
         />
       ) : null}
-    </>
-  )
-}
-
-function ProductOverview({ product }) {
-  return (
-    <>
-      <h2>Product details</h2>
-      <dl className="detail-list">
-        {[
-          ['Supplier', product.supplier?.name],
-          ['Supplier item code', product.supplierItemCode],
-          ['Category', product.category?.label],
-          ['Description', product.description],
-          ['Private notes', product.privateNotes],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value && ['Description', 'Private notes'].includes(label) ? <RichText value={value} /> : value || '—'}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="notice">
-        Catalog selection does not establish a price or authorize an order.
-        Private notes are visible to authorized workspace product users.
-      </p>
     </>
   )
 }

@@ -39,6 +39,41 @@ const FIELD_LABELS = {
   shipFromAddressId: 'Ship-from address',
   returnsAddressId: 'Returns address',
   receivingAddressId: 'Receiving address',
+  // Products
+  supplierId: 'Supplier',
+  supplierItemCode: 'Supplier item code',
+  categoryId: 'Category',
+  description: 'Description',
+  privateNotes: 'Private notes',
+  notesHtml: 'Notes',
+  configuration: 'Colors and sizes',
+  variant: 'Variant',
+  correctionReason: 'Reason for the change',
+  productCode: 'Product code',
+  partCode: 'Part code',
+  // Reference lists
+  sortOrder: 'Position in the list',
+  version: 'Version',
+}
+
+const STATUS_LABELS = {
+  draft: 'Draft',
+  active: 'Active',
+  archived: 'Archived',
+  selectable: 'Available',
+}
+
+// What each saved change was, in the past tense, for history lists.
+const HISTORY_ACTIONS = {
+  create: 'Created',
+  update: 'Edited',
+  copy: 'Copied from another product',
+  archive: 'Archived',
+  restore: 'Restored',
+  activate: 'Made active',
+  draft: 'Draft saved',
+  publish: 'Published',
+  reorder: 'Order changed',
 }
 
 /** Remove raw MongoDB ObjectIds from any display string. */
@@ -68,18 +103,54 @@ export function activityActionLabel(action) {
   return verb.charAt(0).toUpperCase() + verb.slice(1)
 }
 
+/** Title for one entry in a history list, e.g. "product.update" → "Edited". */
+export function historyActionLabel(action) {
+  const verb = String(action || '').split('.').at(-1)
+  return HISTORY_ACTIONS[verb] || activityActionLabel(action)
+}
+
 export function activityEntityLabel(type) {
   return ENTITY_LABELS[type] || String(type || 'Record')
 }
 
+/** Turn a code word such as "polo_shirts" or "salesUnit" into "Polo shirts" / "Sales unit". */
+export function readableKey(key) {
+  const words = String(key || '')
+    .replace(/Id$/, '')
+    .replaceAll(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replaceAll(/[_-]+/g, ' ')
+    .trim()
+    .toLowerCase()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : ''
+}
+
 export function activityFieldLabel(field) {
   if (!field) return 'Field'
-  if (FIELD_LABELS[field]) return FIELD_LABELS[field]
-  return field
-    .replace(/Id$/i, '')
-    .replaceAll(/([A-Z])/g, ' $1')
-    .replaceAll('_', ' ')
-    .trim()
+  return FIELD_LABELS[field] || readableKey(field) || 'Field'
+}
+
+/** A product's options in words: "Color: Red, Blue · Size: S, M". */
+export function productConfigurationText(configuration) {
+  if (!configuration || typeof configuration !== 'object') return '—'
+  if (configuration.mode === 'single') return 'One version only'
+  const options = (configuration.dimensions || [])
+    .filter((option) => option?.values?.length)
+    .map((option) => `${option.label}: ${option.values.map((value) => value.label).join(', ')}`)
+  return configuration.mode === 'variants' && options.length ? options.join(' · ') : 'Not set up yet'
+}
+
+/** One variant in words: "Red / M · Part code PC-1 · Case of 12". */
+export function productVariantText(variant) {
+  if (!variant || typeof variant !== 'object') return '—'
+  const choice = (variant.selections || []).map((pick) => pick.valueLabel).filter(Boolean).join(' / ')
+  const parts = [choice || 'One version']
+  if (variant.partCode) parts.push(`Part code ${variant.partCode}`)
+  const { procurementUnit, salesUnitsPerProcurementUnit } = variant.units || {}
+  if (procurementUnit && salesUnitsPerProcurementUnit > 1) {
+    parts.push(`${readableKey(procurementUnit)} of ${salesUnitsPerProcurementUnit}`)
+  }
+  if (variant.status === 'archived') parts.push('Removed')
+  return parts.join(' · ')
 }
 
 export function activityActorLabel(actor) {
@@ -92,9 +163,12 @@ export function activityActorLabel(actor) {
  */
 export function formatActivityValue(value, field) {
   if (value == null || value === '') return '—'
+  if (field === 'configuration') return productConfigurationText(value)
+  if (field === 'variant') return productVariantText(value)
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (typeof value === 'number') return String(value)
   if (isObjectId(value)) return '—'
+  if (field === 'status' && typeof value === 'string') return STATUS_LABELS[value] || readableKey(value)
   if (typeof value === 'object') {
     if (Array.isArray(value)) {
       if (!value.length) return '—'

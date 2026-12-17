@@ -27,7 +27,7 @@ async function mockWorkspace(page, respond) {
 const listings = [
   { url: '/app/clients', endpoint: `${base}/clients`, label: 'Loading clients…', columns: 4, empty: 'No clients yet' },
   { url: '/app/suppliers', endpoint: `${base}/suppliers`, label: 'Loading suppliers…', columns: 5, empty: 'No suppliers yet' },
-  { url: '/app/products', endpoint: `${base}/products`, label: 'Loading products…', columns: 7, empty: 'No custom products yet' },
+  { url: '/app/products', endpoint: `${base}/products`, label: 'Loading products…', columns: 6, empty: 'No products yet' },
   { url: '/app/master-data', endpoint: `${base}/master-data/industry`, label: 'Loading reference lists…', columns: 5 },
   { url: '/app/decoration-matrices', endpoint: `${base}/decoration-matrices`, label: 'Loading decoration matrices…', columns: 4 },
   { url: '/app/team', endpoint: `${base}/members`, label: 'Loading workspace members…', columns: 4 },
@@ -177,7 +177,7 @@ for (const mode of ['light', 'dark']) {
   }
 }
 
-for (const { collection, label } of [{ collection: 'clients', label: 'client' }, { collection: 'products', label: 'product' }]) {
+for (const { collection, label } of [{ collection: 'clients', label: 'client' }]) {
   test(`${label} edit shows field placeholders and replaces them with a failed request`, async ({ page }) => {
     const recordId = '507f1f77bcf86cd799439021'
     let release
@@ -206,6 +206,27 @@ for (const { collection, label } of [{ collection: 'clients', label: 'client' },
     }
   })
 }
+
+// Products are edited in a window on their own page, so the old edit address opens that page.
+test('an old product edit address opens the product page', async ({ page }) => {
+  const recordId = '507f1f77bcf86cd799439021'
+  let release
+  const pending = new Promise((resolve) => { release = resolve })
+  await mockWorkspace(page, async ({ path, route }) => {
+    if (path !== `${base}/products/${recordId}`) return false
+    await pending
+    await route.fulfill({ status: 500, json: { error: { message: 'Could not load product.', code: 'INTERNAL_ERROR' } } })
+    return true
+  })
+  try {
+    await page.goto(`/app/products/${recordId}/edit`)
+    await expect(page.getByRole('link', { name: 'Back to products' })).toBeVisible()
+    release()
+    await expect(page.getByRole('alert')).toContainText('Could not load product.')
+  } finally {
+    release()
+  }
+})
 
 test('workspace startup shows a centered loading card with reduced motion', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 })

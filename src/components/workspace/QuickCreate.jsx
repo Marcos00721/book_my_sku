@@ -15,7 +15,7 @@ const formLoaders = {
   lead: () => import('../leads/LeadForm').then((module) => module.LeadForm),
   client: () => import('../clients/ClientForm').then((module) => module.ClientForm),
   supplier: () => import('../suppliers/SupplierEditor').then((module) => module.SupplierEditor),
-  product: () => import('../customProducts/CustomProductForm').then((module) => module.CustomProductForm),
+  product: () => import('../customProducts/ProductCreateDialog').then((module) => module.ProductCreateDialog),
 }
 
 const options = [
@@ -23,7 +23,7 @@ const options = [
   { key: 'lead', label: 'Add lead', description: 'Capture a new inquiry', area: 'inquiries', route: 'leads', Icon: UserRoundSearch },
   { key: 'client', label: 'Add client', description: 'Create a client relationship', area: 'clients', route: 'clients', Icon: Building2, refresh: fetchClients },
   { key: 'supplier', label: 'Add supplier', description: 'Add a supplier or decorator', area: 'suppliers', route: 'suppliers', Icon: Truck, refresh: fetchSuppliers },
-  { key: 'product', label: 'Add product', description: 'Create a supplier-linked product', area: 'products', route: 'products', Icon: Boxes, refresh: fetchCustomProducts },
+  { key: 'product', label: 'Add product', description: 'Something you sell', area: 'products', route: 'products', Icon: Boxes, refresh: fetchCustomProducts },
 ]
 
 function CreationDialog({ option, base, close, saved }) {

@@ -58,7 +58,7 @@ for (const mode of ['light', 'dark']) {
         await expect(page.locator('main')).toHaveCSS('background-image', 'none')
       }
       await page.goto('/app/products')
-      const create = page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true })
+      const create = page.locator('.page-heading').getByRole('button', { name: 'New product', exact: true })
       expect(await contrastRatio(create)).toBeGreaterThanOrEqual(4.5)
       await expect(create).toHaveCSS('backdrop-filter', 'none')
       await expect(page.locator('.table-scroll')).toHaveCSS('backdrop-filter', 'none')
@@ -66,7 +66,8 @@ for (const mode of ['light', 'dark']) {
       await create.click()
       const dialog = page.getByRole('dialog')
       await expect(dialog).toBeVisible()
-      const name = dialog.getByRole('textbox', { name: 'Product name', exact: true })
+      // Owners get the one-step product form.
+      const name = dialog.getByRole('textbox', { name: 'Name', exact: true })
       await name.focus()
       await expect(name).toBeFocused()
       await expect(name).toHaveCSS('backdrop-filter', 'none')
@@ -74,7 +75,7 @@ for (const mode of ['light', 'dark']) {
       await page.screenshot({ path: testInfo.outputPath('product-dialog.png'), fullPage: true })
       await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click()
       await page.goto(`/app/products/${productId}`)
-      for (const label of ['Variants', 'Images', 'Pricing', 'Activity', 'Details']) {
+      for (const label of ['Variants', 'Images', 'Pricing', 'Details']) {
         const tab = page.getByRole('tab', { name: label, exact: true })
         await tab.click()
         await expect(tab).toHaveAttribute('aria-selected', 'true')

@@ -68,8 +68,8 @@ function PriceTableWorkspace({
     return (
       <>
         <p className="notice">
-          This product has pricing saved in the previous format. Review it
-          below; it needs to be converted before using the simple price tables.
+          This product’s prices were saved in the older price-list format, so
+          they’re shown and edited below in that format.
         </p>
         {legacy}
       </>

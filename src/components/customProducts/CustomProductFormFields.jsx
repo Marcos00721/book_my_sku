@@ -1,11 +1,14 @@
+import { useId } from 'react'
+import { Lock, Plus } from 'lucide-react'
 import { useWatch } from 'react-hook-form'
+import { theme } from '@/crm-theme'
 import { useResource } from '../../hooks/useResource'
 import { customProductPaths } from '../../services/customProductApi'
 import { queryPath } from '../../services/workspace'
 import { FormSelectField } from '../forms/FormSelectField'
 import { FormTextEditor } from '../forms/FormTextEditor'
 import { FormTextField } from '../forms/FormTextField'
-import { Action, ErrorNotice, Loading } from '../workspace/Elements'
+import { Action, ErrorNotice } from '../workspace/Elements'
 
 function ProductFormSection({ title, children }) {
   return (
@@ -16,7 +19,10 @@ function ProductFormSection({ title, children }) {
   )
 }
 
-/** Async options via shared FormSelectField (same chrome as Client forms). */
+/**
+ * Async options via shared FormSelectField (same chrome as Client forms).
+ * While the list loads, the field keeps its label and size and says so inside.
+ */
 function OptionsSelect({
   name,
   path,
@@ -24,44 +30,66 @@ function OptionsSelect({
   required = false,
   disabled = false,
   selectedLabel,
+  placeholder,
+  loadingLabel,
   hint,
 }) {
   const resource = useResource(queryPath(path, { limit: 50 }))
   const items = resource.data?.items || []
   const selectedValue = useWatch({ name }) || ''
+  const loading = resource.loading && !items.length
 
   return (
     <div className="min-w-0">
       <ErrorNotice error={resource.error} retry={resource.reload} />
-      {resource.loading && !items.length ? (
-        <Loading variant="field" label={`Loading ${label.toLowerCase()}…`} />
-      ) : (
-        <FormSelectField
-          name={name}
-          label={label}
-          required={required}
-          hint={hint}
-          disabled={disabled || Boolean(resource.error)}
-        >
-          <option value="">
-            {required ? 'Choose an option' : 'Not set'}
-          </option>
-          {selectedValue &&
-            !items.some(
-              (item) =>
-                String(item.id || item._id) === String(selectedValue),
-            ) && (
-              <option value={selectedValue}>
-                {selectedLabel || 'Current selection'} (saved)
-              </option>
-            )}
-          {items.map((item) => (
-            <option key={item.id || item._id} value={item.id || item._id}>
-              {item.label || item.name}
+      <FormSelectField
+        name={name}
+        label={label}
+        required={required}
+        hint={hint}
+        aria-busy={loading || undefined}
+        disabled={disabled || loading || Boolean(resource.error)}
+      >
+        <option value="">
+          {loading
+            ? loadingLabel || 'Loading…'
+            : placeholder || (required ? 'Choose an option' : 'Not set')}
+        </option>
+        {selectedValue &&
+          !items.some(
+            (item) => String(item.id || item._id) === String(selectedValue),
+          ) && (
+            <option value={selectedValue}>
+              {selectedLabel || 'Current selection'} (saved)
             </option>
-          ))}
-        </FormSelectField>
-      )}
+          )}
+        {items.map((item) => (
+          <option key={item.id || item._id} value={item.id || item._id}>
+            {item.label || item.name}
+          </option>
+        ))}
+      </FormSelectField>
+    </div>
+  )
+}
+
+/** A value that can't be changed here, laid out like the fields around it. */
+function FixedValue({ label, value, hint }) {
+  const id = useId()
+  return (
+    <div
+      role="group"
+      aria-labelledby={`${id}-label`}
+      className="custom-product-form-fixed min-w-0"
+    >
+      <span id={`${id}-label`} className={theme.label}>{label}</span>
+      <p className="custom-product-form-fixed-value">
+        <Lock size={14} aria-hidden="true" />
+        <span>{value}</span>
+      </p>
+      {hint ? (
+        <p className="mt-xs text-xs leading-relaxed text-text-muted">{hint}</p>
+      ) : null}
     </div>
   )
 }
@@ -83,7 +111,8 @@ export function CustomProductFormFields({
     <div className="custom-product-form-fields">
       <div className="custom-product-form-overview">
         <ProductFormSection title="Product details">
-          <div className="custom-product-form-grid">
+          {/* Two even columns: name and supplier, then item code and category. */}
+          <div className="custom-product-form-details">
             <FormTextField
               name="name"
               label="Product name"
@@ -94,10 +123,11 @@ export function CustomProductFormFields({
               placeholder="e.g. Classic polo"
             />
             {isEdit ? (
-              <p className="custom-product-form-lead">
-                Supplier: {product.supplier?.name || 'Supplier unavailable'}. To
-                change supplier, copy this draft.
-              </p>
+              <FixedValue
+                label="Supplier"
+                value={product.supplier?.name || 'Supplier unavailable'}
+                hint="To change the supplier, make a copy of this product."
+              />
             ) : (
               <div className="custom-product-form-supplier">
                 <OptionsSelect
@@ -107,6 +137,8 @@ export function CustomProductFormFields({
                   required
                   disabled={disabled}
                   selectedLabel={supplierSelectedLabel}
+                  placeholder="Choose a supplier"
+                  loadingLabel="Loading suppliers…"
                 />
                 {onAddSupplier ? (
                   <Action
@@ -116,7 +148,8 @@ export function CustomProductFormFields({
                     onClick={onAddSupplier}
                     className="custom-product-form-add-supplier"
                   >
-                    Add supplier
+                    <Plus size={14} aria-hidden="true" />
+                    New supplier
                   </Action>
                 ) : null}
               </div>
@@ -124,7 +157,7 @@ export function CustomProductFormFields({
             <FormTextField
               name="supplierItemCode"
               label="Supplier item code"
-              hint="Leading zeros and capitalization are preserved. Used codes stay reserved."
+              hint="Type it exactly as the supplier writes it. A code can only be used once."
               maxLength={120}
               disabled={disabled}
               placeholder="e.g. 001-Ab"
@@ -135,6 +168,7 @@ export function CustomProductFormFields({
               label="Product category"
               disabled={disabled}
               selectedLabel={categorySelectedLabel}
+              loadingLabel="Loading categories…"
             />
           </div>
         </ProductFormSection>
@@ -153,7 +187,7 @@ export function CustomProductFormFields({
           <FormTextEditor
             name="privateNotes"
             label="Private notes"
-            hint="Internal only — never shown to customers. Supports rich text formatting."
+            hint="Only your team sees these. Clients never do."
             disabled={disabled}
             rows={4}
             placeholder="Internal notes for your team"

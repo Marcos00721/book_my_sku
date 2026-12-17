@@ -279,9 +279,12 @@ test('billing restricted product readers retain details and history without writ
       .getByRole('complementary', { name: 'Workspace navigation' })
       .getByRole('link', { name: 'Team', exact: true }),
   ).toHaveCount(0)
-  await page.getByRole('tab', { name: 'Activity', exact: true }).click()
+  // History opens from the header, even without write access.
+  await page.getByRole('button', { name: 'History', exact: true }).click()
   await expect(
-    page.getByRole('heading', { name: 'No recorded activity' }),
+    page
+      .getByRole('dialog', { name: 'History' })
+      .getByRole('heading', { name: 'No recorded activity' }),
   ).toBeVisible()
 })
 

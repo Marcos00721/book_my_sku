@@ -34,12 +34,11 @@ for (const width of [375, 1440]) {
     })
 
     await page.goto('/app/products')
-    // The shared dropdown also works outside a dialog.
-    const status = page.getByRole('button', { name: 'Product status', exact: true })
-    await status.click()
-    await page.getByRole('option', { name: 'Draft', exact: true }).click()
-    await expect(status).toHaveText('Draft')
-    await page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true }).click()
+    const draft = page.getByRole('group', { name: 'Product status' }).getByRole('button', { name: /^Draft/ })
+    await draft.click()
+    await expect(draft).toHaveAttribute('aria-pressed', 'true')
+    await expect(page).toHaveURL(/status=draft/)
+    await page.locator('.page-heading').getByRole('button', { name: 'New product', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await dialog.getByRole('textbox', { name: 'Product name', exact: true }).fill('Classic polo')
@@ -97,7 +96,8 @@ test('product editors save independent formatting and render it in the overview'
     const path = new URL(request.url()).pathname.replace('/api/v1', '')
     let data = { items: [], next: null }
     if (path === '/organizations') data = { items: [{ id: org, name: 'Acme Studio', status: 'active' }] }
-    else if (path.endsWith('/permissions')) data = { owner: true, grants: ['products.view', 'products.add', 'products.edit'].map(key => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })) }
+    // Not the owner, so New product opens the draft form (owners get the one-step form).
+    else if (path.endsWith('/permissions')) data = { owner: false, grants: ['products.view', 'products.add', 'products.edit'].map(key => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })) }
     else if (path.endsWith('/access')) data = { writesAllowed: true, state: 'normal' }
     else if (path.endsWith('/supplier-options')) data = { items: [{ id: supplierId, name: 'Acme Supply' }], next: null }
     else if (path === productsRoot && request.method() === 'POST') {
@@ -108,7 +108,7 @@ test('product editors save independent formatting and render it in the overview'
     await route.fulfill({ json: { data } })
   })
   await page.goto('/app/products')
-  await page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true }).click()
+  await page.locator('.page-heading').getByRole('button', { name: 'New product', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: 'Product name', exact: true }).fill('Classic polo')
   await dialog.getByRole('button', { name: 'Supplier', exact: true }).click()
@@ -118,6 +118,7 @@ test('product editors save independent formatting and render it in the overview'
   await description.fill('Public description')
   await description.press('ControlOrMeta+a')
   const descriptionEditor = dialog.locator('.text-editor').filter({ has: page.getByRole('textbox', { name: 'Description', exact: true }) })
+  await descriptionEditor.getByRole('button', { name: 'More formatting', exact: true }).click()
   await descriptionEditor.getByRole('combobox', { name: 'Text style' }).selectOption('3')
   await notes.fill('Internal details')
   await notes.press('ControlOrMeta+a')
@@ -125,10 +126,10 @@ test('product editors save independent formatting and render it in the overview'
   await notesEditor.getByRole('button', { name: 'Underline', exact: true }).click()
   await expect(description.locator('u')).toHaveCount(0)
   await expect(notes.locator('u')).toHaveText('Internal details')
-  await dialog.getByRole('button', { name: 'Create Product', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Create product', exact: true }).click()
   await expect(page).toHaveURL(`/app/products/${productId}`)
-  await expect(page.locator('.detail-list .rich-text h3')).toHaveText('Public description')
-  await expect(page.locator('.detail-list .rich-text u')).toHaveText('Internal details')
+  await expect(page.getByRole('region', { name: 'Description' }).locator('.rich-text h3')).toHaveText('Public description')
+  await expect(page.getByRole('region', { name: 'Private notes' }).locator('.rich-text u')).toHaveText('Internal details')
   expect(writes).toHaveLength(1)
   expect(writes[0].description).toContain('<h3>Public description</h3>')
   expect(writes[0].privateNotes).toBe('<p><u>Internal details</u></p>')

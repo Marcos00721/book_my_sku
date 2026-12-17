@@ -24,6 +24,8 @@ import { useFileUpload } from './useFileUpload'
  * @param {import('react').ComponentType} [props.ListComponent] Optional custom presentation of the shared upload queue.
  * @param {import('react').ComponentType} [props.PreviewContent] Optional controls below the full image preview.
  * @param {import('react').ReactNode} [props.listToolbar] Optional controls beside the list view switch.
+ * @param {object} [props.listProps] Extra props for ListComponent, such as a note under its heading.
+ * @param {boolean} [props.showSummary] Show the "3 of 8 images uploaded" line. A list with its own count can hide it.
  */
 export function MultipleUploader({
   filePlaceholder,
@@ -42,6 +44,8 @@ export function MultipleUploader({
   ListComponent = FileList,
   PreviewContent,
   listToolbar,
+  listProps,
+  showSummary = true,
 }) {
   const {
     items,
@@ -101,12 +105,17 @@ export function MultipleUploader({
         onFiles={addFiles}
       />}
 
-      <p className="muted file-uploader-summary" aria-live="polite">
-        {remoteReady} of {maxFiles} images uploaded
-        {busy ? ' · Uploading…' : ''}
-      </p>
+      {showSummary ? (
+        <p className="muted file-uploader-summary" aria-live="polite">
+          {remoteReady} of {maxFiles} images uploaded
+          {busy ? ' · Uploading…' : ''}
+        </p>
+      ) : (
+        <p className="sr-only" aria-live="polite">{busy ? 'Uploading…' : ''}</p>
+      )}
 
       <ListComponent
+        {...listProps}
         items={items}
         toolbar={listToolbar}
         disabled={disabled}
@@ -114,7 +123,7 @@ export function MultipleUploader({
         empty={
           !items.length ? (
             <p className="muted file-uploader-empty">
-              No images yet. Drop photos above to get started.
+              {readOnly ? 'No images yet.' : 'No images yet. Upload photos above to get started.'}
             </p>
           ) : null
         }

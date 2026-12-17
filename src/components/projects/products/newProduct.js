@@ -1,8 +1,9 @@
-// "New product" inside a project: one short form that saves the product, its colors and
-// sizes, and its price, and makes it ready to sell. SAGE products use the same form,
-// filled in from the SAGE catalog.
+// "New product", inside a project and on the Products page: one short form that saves the
+// product, its colors and sizes, and its price, and makes it ready to sell. SAGE products
+// use the same form, filled in from the SAGE catalog.
 
 import { customProductPaths } from '../../../services/customProductApi'
+import { uploadProductImage } from '../../../services/productImageUpload'
 import { sageError, sagePath } from '../../../services/sage'
 import { mutate, readData } from '../../../services/workspace'
 import { buildPriceTables } from '../../../utils/priceTable'
@@ -11,7 +12,7 @@ import { QuoteProblem } from './quoteSaving'
 
 /**
  * Save everything on the form, one step after another:
- *   the product → its colors and sizes → its price → ready to sell.
+ *   the product → its colors and sizes → its photo, if any → its price → ready to sell.
  * `work` remembers the steps that are done, so "Try again" continues where it stopped
  * instead of creating the product twice.
  *   sage  the SAGE preview this product comes from, or null
@@ -32,6 +33,14 @@ export async function saveNewProduct({ base, values, sage, work, onProgress }) {
     onProgress('Saving colors and sizes…')
     await mutate('patch', path, { expectedRevision: product.revision, catalog })
     product = await readData(path)
+  }
+
+  // The uploaded photo is remembered, so "Try again" only has to make it the cover.
+  if (values.photo && !work.photoSaved) {
+    onProgress('Saving the photo…')
+    work.photoId ||= await uploadProductImage(path, values.photo)
+    await mutate('post', `${path}/media/association`, { expectedRevision: (await readData(path)).revision, assetId: work.photoId })
+    work.photoSaved = true
   }
 
   if (!work.priced) {

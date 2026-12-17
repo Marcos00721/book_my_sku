@@ -136,11 +136,6 @@ const ProductDetailPage = lazy(() =>
     default: page.CustomProductDetailPage,
   })),
 );
-const ProductEditPage = lazy(() =>
-  import("./pages/workspace/CustomProductEditPage").then((page) => ({
-    default: page.CustomProductEditPage,
-  })),
-);
 const DecorationMatricesPage = lazy(() =>
   import("./pages/workspace/DecorationMatricesPage").then((page) => ({
     default: page.DecorationMatricesPage,
@@ -233,10 +228,8 @@ export default function App() {
           <Route path="integrations/:provider" element={<IntegrationsPage />} />
           {/* Microsoft sign-in returns here: /app/integrations/email/complete#mail-connect=<handle> */}
           <Route path="integrations/:provider/complete" element={<IntegrationsPage />} />
-          <Route
-            path="products/:productId/edit"
-            element={<ProductEditPage />}
-          />
+          {/* Old edit links open the product; editing happens there in a window. */}
+          <Route path="products/:productId/edit" element={<ProductDetailPage />} />
           <Route path="products/:productId" element={<ProductDetailPage />} />
           <Route
             path="decoration-matrices"

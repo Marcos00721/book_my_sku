@@ -12,7 +12,7 @@ const contact = {
   email: 'saved@supplier.com', purposes: ['production'], status: 'active', revision: 2,
 }
 
-async function setup(page) {
+async function setup(page, { owner = true } = {}) {
   const writes = []
   await mockSignedIn(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -27,7 +27,7 @@ async function setup(page) {
       data = { items: [{ id: org, name: 'Acme Studio', status: 'active' }], next: null }
     } else if (path.endsWith('/permissions')) {
       data = {
-        owner: true,
+        owner,
         grants: ['suppliers.view', 'suppliers.add', 'suppliers.edit', 'products.view', 'products.add', 'products.edit', 'master_data.view'].map((key) => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })),
       }
     } else if (path.endsWith('/access')) {
@@ -155,9 +155,10 @@ test('Clear resets controlled reference fields and the next save uses the new dr
 })
 
 test('Clear resets a product image, rich text and supplier selection', async ({ page }) => {
-  const writes = await setup(page)
+  // Not the owner, so New product opens the draft form that has Clear.
+  const writes = await setup(page, { owner: false })
   await page.goto('/app/products')
-  await page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true }).click()
+  await page.locator('.page-heading').getByRole('button', { name: 'New product', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: 'Product name', exact: true }).fill('Draft product')
   await dialog.getByRole('textbox', { name: 'Description', exact: true }).fill('Draft description')

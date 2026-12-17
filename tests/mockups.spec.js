@@ -94,7 +94,10 @@ async function setupProduct(page, { cors = true } = {}) {
     return reply({ items: [], next: null })
   })
   await page.goto(`/app/products/${productId}`)
-  await page.getByRole('tab', { name: 'Mockups', exact: true }).click()
+  // Mockups open from a small button on the Images tab, in place of the photos.
+  await page.getByRole('tab', { name: 'Images', exact: true }).click()
+  await page.getByRole('button', { name: /^Mockups/ }).click()
+  await expect(page.getByRole('heading', { name: 'Catalog images' })).toHaveCount(0)
   return writes
 }
 
@@ -231,6 +234,22 @@ test('a library photo the browser cannot read explains how to continue', async (
   // Uploading the photo from the computer still works.
   await start.getByLabel('Product photo file').setInputFiles({ name: 'tee.png', mimeType: 'image/png', buffer: photo })
   await expect(page.getByRole('dialog', { name: 'New mockup' }).locator('.mockup-canvas canvas').first()).toBeVisible()
+})
+
+test('mockups open from the Images tab and Back to images returns to the photos', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await setupProduct(page)
+  await expect(page.getByRole('heading', { name: 'Mockups', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('product-mockups.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Back to images' }).click()
+  await expect(page.getByRole('heading', { name: 'Catalog images' })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('product-images.png'), fullPage: true })
+  await expect(page.getByRole('heading', { name: 'Mockups', exact: true })).toHaveCount(0)
+  // Leaving the tab and coming back shows the photos first.
+  await page.getByRole('button', { name: /^Mockups/ }).click()
+  await page.getByRole('tab', { name: 'Details', exact: true }).click()
+  await page.getByRole('tab', { name: 'Images', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Catalog images' })).toBeVisible()
 })
 
 // ---------- Projects ----------

@@ -29,7 +29,7 @@ export function CustomProductCopy({ productsBase, product, close, saved }) {
   return (
     <Dialog
       title="Copy product draft"
-      description="The original stays unchanged. The copy gets a new product code and history. Private notes are copied."
+      description="The original stays unchanged. The copy keeps the name, description, private notes and category, and starts as a draft without colors, sizes, prices or images."
       close={close}
       locked={mutation.pending || mutation.uncertain}
       className="product-form-dialog"

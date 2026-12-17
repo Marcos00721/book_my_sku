@@ -1,8 +1,15 @@
-import { useState } from 'react'
-import { X } from 'lucide-react'
-import { Action, ErrorNotice, Field, Loading } from '../workspace/Elements'
+import { useRef, useState } from 'react'
+import { Layers, Palette, Plus, Ruler, Tag, X } from 'lucide-react'
+import {
+  Action,
+  ErrorNotice,
+  Field,
+  Loading,
+  SectionHeading,
+} from '../workspace/Elements'
 import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
+import { colorSwatch } from './colorSwatch'
 import {
   ITEM_UNITS,
   optionKey,
@@ -131,6 +138,8 @@ function buildPlan({ groups, live, initial, draft }) {
   return {
     changed,
     stale,
+    added: adds.length,
+    total: kept.length + adds.length,
     first: stale.length
       ? {
           specifications: stale.map((variant) => ({
@@ -266,33 +275,36 @@ function Editor({ path, product, draft, savedVariants, saved }) {
       saved()
   }
 
-  const footer = (draft || plan.catalog || locked) && (
+  const footer = (
     <div className="color-size-footer">
-      {untouched && !plan.changed && plan.catalog && (
-        <p className="color-size-hint" role="status">
-          Some saved variants need updating. Save to finish.
-        </p>
+      <VariantSummary groups={draft ? groups : initial.dimensions} plan={plan}>
+        {untouched && !plan.changed && plan.catalog
+          ? 'Some saved variants need updating. Save to finish.'
+          : null}
+      </VariantSummary>
+      {(draft || plan.catalog || locked) && (
+        <Action
+          type="submit"
+          disabled={mutation.pending || (!dirty && !mutation.uncertain)}
+        >
+          {mutation.pending
+            ? 'Saving…'
+            : mutation.uncertain
+              ? 'Retry same request'
+              : 'Save variants'}
+        </Action>
       )}
-      <Action
-        type="submit"
-        disabled={mutation.pending || (!dirty && !mutation.uncertain)}
-      >
-        {mutation.pending
-          ? 'Saving…'
-          : mutation.uncertain
-            ? 'Retry same request'
-            : 'Save variants'}
-      </Action>
     </div>
   )
 
   if (!draft)
     return (
       <form className="color-size-form" onSubmit={submit}>
-        <ColorSizeSummary configuration={product.configuration} />
-        <p className="color-size-hint">
-          Colors and sizes can be changed while the product is a draft.
-        </p>
+        {/* The server only changes colors and sizes on drafts, so say why and what to do instead. */}
+        <ColorSizeSummary
+          configuration={product.configuration}
+          description="Colors and sizes are locked while the product is active, so quotes stay correct. To change them, archive the product and restore it as a draft, or make a copy."
+        />
         {footer}
         <ErrorNotice error={mutation.error} />
       </form>
@@ -300,59 +312,37 @@ function Editor({ path, product, draft, savedVariants, saved }) {
 
   return (
     <form className="color-size-form" onSubmit={submit}>
+      <SectionHeading
+        title="Colors and sizes"
+        description="Type a name and press Enter. Use commas to add several at once."
+      />
       <fieldset disabled={locked} className="color-size-grid">
         {[
           [color, 'Color', 'e.g. Red, Navy'],
           [size, 'Size', 'e.g. S, M, L'],
         ].map(([group, name, placeholder]) => (
-          <section className="color-size-option" key={name} aria-label={name}>
-            <div className="color-size-input">
-              <Field
-                label={name}
-                placeholder={placeholder}
-                value={inputs[group.id] || ''}
-                aria-invalid={errors[group.id] ? true : undefined}
-                onChange={(event) => {
-                  setInputs((current) => ({
-                    ...current,
-                    [group.id]: event.target.value,
-                  }))
-                  setErrors((current) => ({ ...current, [group.id]: '' }))
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                    event.preventDefault()
-                    add(group)
-                  }
-                }}
-              />
-              <Action
-                variant="secondary"
-                aria-label={`Add ${name.toLowerCase()}`}
-                disabled={!inputs[group.id]?.trim()}
-                onClick={() => add(group)}
-              >
-                Add
-              </Action>
-            </div>
-            {errors[group.id] && (
-              <p className="color-size-error" role="alert">
-                {errors[group.id]}
-              </p>
-            )}
-            <Values group={group} name={name} remove={remove} />
-          </section>
+          <OptionCard key={name} group={group} name={name} remove={remove}>
+            <OptionInput
+              name={name}
+              placeholder={placeholder}
+              value={inputs[group.id] || ''}
+              error={errors[group.id]}
+              onChange={(value) => {
+                setInputs((current) => ({ ...current, [group.id]: value }))
+                setErrors((current) => ({ ...current, [group.id]: '' }))
+              }}
+              onAdd={() => add(group)}
+            />
+          </OptionCard>
         ))}
         {/* Options saved before only colors and sizes were offered. */}
         {others.map((group) => (
-          <section
-            className="color-size-option"
+          <OptionCard
             key={group.id}
-            aria-label={group.label}
-          >
-            <strong>{group.label}</strong>
-            <Values group={group} name={group.label} remove={remove} />
-          </section>
+            group={group}
+            name={group.label}
+            remove={remove}
+          />
         ))}
       </fieldset>
       {footer}
@@ -361,50 +351,155 @@ function Editor({ path, product, draft, savedVariants, saved }) {
   )
 }
 
-function Values({ group, name, remove }) {
+function OptionInput({ name, placeholder, value, error, onChange, onAdd }) {
+  const input = useRef(null)
   return (
-    <ul className="color-size-values" aria-label={`${name} values`}>
-      {group.values.map((value) => (
-        <li key={value.id}>
-          <span>{value.label}</span>
-          {remove && (
-            <button
-              type="button"
-              aria-label={`Remove ${name.toLowerCase()} ${value.label}`}
-              onClick={() => remove(group, value)}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
+    <div className="color-size-input">
+      <Field
+        ref={input}
+        aria-label={name}
+        placeholder={placeholder}
+        autoComplete="off"
+        value={value}
+        error={error}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            onAdd()
+          }
+        }}
+      />
+      <Action
+        variant="secondary"
+        aria-label={`Add ${name.toLowerCase()}`}
+        disabled={!value.trim()}
+        onClick={() => {
+          onAdd()
+          // Adding disables this button, so typing carries on in the box.
+          input.current?.focus()
+        }}
+      >
+        <Plus size={16} aria-hidden="true" />
+        Add
+      </Action>
+    </div>
+  )
+}
+
+/** One option and its values. Read-only when `remove` is not given. */
+function OptionCard({ group, name, remove, children }) {
+  const isColorCard = isColor(group.label)
+  const Icon = isColorCard ? Palette : isSize(group.label) ? Ruler : Tag
+  return (
+    <section className="color-size-option" aria-label={name}>
+      <div className="color-size-head">
+        <span className="color-size-icon">
+          <Icon size={18} aria-hidden="true" />
+        </span>
+        <h3>{name}</h3>
+        {group.values.length > 0 && (
+          <span className="color-size-count">{group.values.length}</span>
+        )}
+      </div>
+      {children}
+      {group.values.length ? (
+        <ul className="color-size-values" aria-label={`${name} values`}>
+          {group.values.map((value) => (
+            <li key={value.id}>
+              {isColorCard && <Swatch label={value.label} />}
+              <span>{value.label}</span>
+              {remove && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${name.toLowerCase()} ${value.label}`}
+                  onClick={() => remove(group, value)}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="color-size-empty">
+          {remove ? 'None added yet' : 'None'}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function Swatch({ label }) {
+  const color = colorSwatch(label)
+  return (
+    <span
+      className={color ? 'color-size-swatch' : 'color-size-swatch is-unknown'}
+      style={color ? { '--swatch': color } : undefined}
+      aria-hidden="true"
+    />
+  )
+}
+
+const count = (total, noun) => `${total} ${noun}${total === 1 ? '' : 's'}`
+
+/** How many variants the options make, and what saving will change. */
+function VariantSummary({ groups, plan, children }) {
+  const parts = groups
+    .filter((group) => group.values.length)
+    .map((group) =>
+      count(
+        group.values.length,
+        isColor(group.label)
+          ? 'color'
+          : isSize(group.label)
+            ? 'size'
+            : `${group.label.toLowerCase()} option`,
+      ),
+    )
+  const changes = [
+    plan.added && `adds ${plan.added}`,
+    plan.stale.length && `removes ${plan.stale.length}`,
+  ].filter(Boolean)
+  return (
+    <div className="color-size-summary" role="status">
+      <span className="color-size-icon">
+        <Layers size={18} aria-hidden="true" />
+      </span>
+      <div>
+        <strong>{count(plan.total, 'variant')}</strong>
+        <p>
+          {parts.length > 1
+            ? parts.join(' × ')
+            : parts[0] || 'No colors or sizes, so it is one standard item'}
+        </p>
+        {children ? (
+          <p>{children}</p>
+        ) : (
+          changes.length > 0 && <p>Saving {changes.join(' and ')}</p>
+        )}
+      </div>
+    </div>
   )
 }
 
 /** Read-only colors and sizes, for products that cannot be changed here. */
-export function ColorSizeSummary({ configuration }) {
+export function ColorSizeSummary({ configuration, description }) {
   const groups = startGroups(savedConfiguration({ configuration }))
   const color = groups.find((group) => isColor(group.label))
   const size = groups.find((group) => isSize(group.label))
   return (
-    <div className="color-size-grid">
-      {[
-        [color, 'Color'],
-        [size, 'Size'],
-        ...groups
+    <div className="color-size-form">
+      <SectionHeading title="Colors and sizes" description={description} />
+      <div className="color-size-grid">
+        <OptionCard group={color} name="Color" />
+        <OptionCard group={size} name="Size" />
+        {groups
           .filter((group) => group !== color && group !== size)
-          .map((group) => [group, group.label]),
-      ].map(([group, name]) => (
-        <section className="color-size-option" key={group.id} aria-label={name}>
-          <strong>{name}</strong>
-          {group.values.length ? (
-            <Values group={group} name={name} />
-          ) : (
-            <p className="color-size-empty">None</p>
-          )}
-        </section>
-      ))}
+          .map((group) => (
+            <OptionCard key={group.id} group={group} name={group.label} />
+          ))}
+      </div>
     </div>
   )
 }

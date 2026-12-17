@@ -1,7 +1,7 @@
 import { useFormContext } from 'react-hook-form'
 import { Button } from '../common/Button'
 
-export function ClearFormButton({ disabled = false, onClear }) {
+export function ClearFormButton({ disabled = false, onClear, label = 'Clear' }) {
   const form = useFormContext()
   const locked = disabled || form?.formState.isSubmitting || form?.formState.disabled
 
@@ -28,7 +28,7 @@ export function ClearFormButton({ disabled = false, onClear }) {
       disabled={locked}
       onClick={clear}
     >
-      Clear
+      {label}
     </Button>
   )
 }

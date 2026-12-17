@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { LoaderCircle } from 'lucide-react'
 import { useWatch } from 'react-hook-form'
 import { useMutation } from '../../hooks/useMutation'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
@@ -16,8 +17,8 @@ import { FormApiAlert } from '../forms/FormApiAlert'
 import { useAppForm } from '../forms/useAppForm'
 import { SupplierEditor } from '../suppliers/SupplierEditor'
 import { ConflictReview } from '../workspace/RecordTools'
+import { askBeforeClose } from '../common/dialogEvents'
 import { Action, Dialog, ErrorNotice } from '../workspace/Elements'
-import { askConfirm } from '../common/confirm'
 import { CustomProductFormFields } from './CustomProductFormFields'
 import { CustomProductImageField } from './CustomProductImageField'
 
@@ -45,30 +46,25 @@ function ProductConflictReview({ error, path, onReview }) {
   )
 }
 
-async function allowDirtyClose(event, close) {
-  const dirty =
-    event.currentTarget.closest('dialog')?.dataset.dirty === 'true'
-  if (!dirty) {
-    close()
-    return
-  }
-  if (
-    await askConfirm({
-      title: 'Discard changes?',
-      message: 'Discard unsaved changes? Choose Cancel to keep editing.',
-      confirmLabel: 'Discard',
-      cancelLabel: 'Keep editing',
-      tone: 'danger',
-    })
-  ) {
-    close()
-  }
+/** Shown while the fields still hold what they held when "Save changes" found nothing to save. */
+function UnchangedNote({ snapshot }) {
+  const values = useWatch({ name: FIELD_NAMES })
+  if (!snapshot || JSON.stringify(values) !== snapshot) return null
+  return (
+    <p className="custom-product-form-unchanged" role="status">
+      Nothing has changed yet.
+    </p>
+  )
 }
 
-/** Shared create/edit dialog. Edit page also reuses CustomProductFormFields. */
+const startValues = (product, name) =>
+  product ? productToFormValues(product) : { ...productToFormValues(null), name }
+
+/** Shared create/edit dialog. `initialName` starts a new product with a name. */
 export function CustomProductForm({
   productsBase,
   product = null,
+  initialName = '',
   close,
   saved,
 }) {
@@ -84,6 +80,8 @@ export function CustomProductForm({
   const [uploadingImage, setUploadingImage] = useState(false)
   const [imageProgress, setImageProgress] = useState(0)
   const [imageError, setImageError] = useState(null)
+  // "Save changes" pressed with nothing changed: a note by the buttons, not an error on a field.
+  const [unchangedSnapshot, setUnchangedSnapshot] = useState(null)
   const imageUpload = useRef(null)
   const uploadController = useRef(null)
   const locked = mutation.pending || mutation.uncertain || uploadingImage
@@ -92,12 +90,12 @@ export function CustomProductForm({
   useEffect(() => () => uploadController.current?.abort(), [])
 
   const form = useAppForm(customProductFormSchema, {
-    defaultValues: productToFormValues(product),
+    defaultValues: startValues(product, initialName),
   })
 
   useEffect(() => {
-    form.reset(productToFormValues(product))
-  }, [product, form])
+    form.reset(startValues(product, initialName))
+  }, [product, initialName, form])
 
   useEffect(() => {
     const fields = mutation.error?.fields
@@ -187,12 +185,10 @@ export function CustomProductForm({
     })
 
     if (isEdit && !Object.keys(payload).length) {
-      form.setError('name', {
-        type: 'manual',
-        message: 'Change at least one field before saving.',
-      })
+      setUnchangedSnapshot(JSON.stringify(FIELD_NAMES.map((name) => values[name])))
       return
     }
+    setUnchangedSnapshot(null)
 
     const result = await mutation.run(
       isEdit ? 'patch' : 'post',
@@ -215,8 +211,9 @@ export function CustomProductForm({
     if (createdProduct) return 'Retry image upload'
     if (mutation.pending) return isEdit ? 'Saving…' : 'Creating…'
     if (mutation.uncertain) return 'Retry same request'
-    return isEdit ? 'Save changes' : 'Create Product'
+    return isEdit ? 'Save changes' : 'Create product'
   })()
+  const working = mutation.pending || uploadingImage
 
   return (
     <Dialog
@@ -224,10 +221,10 @@ export function CustomProductForm({
       title={isEdit ? 'Edit custom product' : 'Create custom product'}
       description={
         isEdit
-          ? 'Update the draft profile. Supplier stays fixed — copy the product to change it.'
+          ? 'Change the name, item code, category and notes. Colors, sizes and prices have their own tabs.'
           : createdProduct
             ? 'Your product is saved. Retry the image upload or continue to the product.'
-            : 'Add product details and an optional cover image. Variants and pricing can come later.'
+            : 'Start with the basics and an optional cover image. Colors, sizes and prices can be added after.'
       }
       close={createdProduct ? () => saved(createdProduct) : close}
       locked={locked}
@@ -297,15 +294,19 @@ export function CustomProductForm({
           />
         </div>
         <div className="dialog-footer custom-product-form-footer">
+          <UnchangedNote snapshot={unchangedSnapshot} />
           {!createdProduct ? (
             <ClearFormButton
               disabled={locked}
+              // In edit mode this puts the saved values back, so say that.
+              label={isEdit ? 'Undo changes' : 'Clear'}
               onClear={() => {
                 mutation.reset()
                 setImageFile(null)
                 setImageResetKey((value) => value + 1)
                 setImageError(null)
                 setImageProgress(0)
+                setUnchangedSnapshot(null)
                 imageUpload.current = null
                 setNewSupplier(null)
               }}
@@ -316,7 +317,7 @@ export function CustomProductForm({
             disabled={locked}
             onClick={(event) => createdProduct
               ? saved(createdProduct)
-              : allowDirtyClose(event, close)}
+              : askBeforeClose(event, close)}
           >
             {createdProduct ? 'Continue to product' : 'Cancel'}
           </Action>
@@ -327,7 +328,10 @@ export function CustomProductForm({
               ? () => saveImage(createdProduct)
               : mutation.uncertain ? onSubmit : undefined}
           >
-            {submitLabel}
+            {working ? (
+              <LoaderCircle aria-hidden="true" className="size-icon motion-safe:animate-spin" />
+            ) : null}
+            <span aria-live="polite">{submitLabel}</span>
           </Action>
         </div>
       </AppFormProvider>

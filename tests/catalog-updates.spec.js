@@ -439,6 +439,10 @@ for (const width of [375, 1440]) {
       }
     }
     await expect(panel.getByRole('list', { name: 'Size values' })).toHaveText(/M.*L/)
+    const summary = panel.getByRole('status')
+    await expect(summary).toContainText('4 variants')
+    await expect(summary).toContainText('2 colors × 2 sizes')
+    await expect(summary).toContainText('Saving adds 4')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: test.info().outputPath('variant-setup.png'), fullPage: true })
     await panel.getByRole('button', { name: 'Save variants', exact: true }).click()
@@ -512,6 +516,9 @@ test('removing a color retires its variants first and adding a size replaces col
   const save = panel.getByRole('button', { name: 'Save variants', exact: true })
   await expect(save).toBeDisabled()
   await panel.getByRole('button', { name: 'Remove color Blue', exact: true }).click()
+  // Removing a saved color says what will go before anything is saved.
+  await expect(panel.getByRole('status')).toContainText('1 variant')
+  await expect(panel.getByRole('status')).toContainText('Saving removes 1')
   await save.click()
   await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
   expect(writes).toEqual([
@@ -613,9 +620,12 @@ test('older options can only be removed and active products show colors and size
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
   panel = page.getByRole('tabpanel')
   await expect(panel.getByRole('list', { name: 'Color values' })).toHaveText('Red')
-  await expect(panel.getByText('Colors and sizes can be changed while the product is a draft.')).toBeVisible()
+  await expect(panel.getByText(/Colors and sizes are locked while the product is active/)).toBeVisible()
   await expect(panel.getByRole('textbox')).toHaveCount(0)
+  // The Variants tab offers no buttons; a copy, which starts as a draft, opens from the page header.
   await expect(panel.getByRole('button')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Copy product', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Copy product draft' })).toBeVisible()
 })
 
 test('purchase-unit costs survive editing with inclusive quantity limits and exact decimals', async ({

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
@@ -7,7 +8,6 @@ import { uploadBytes } from '../../services/api'
 import {
   Action,
   ErrorNotice,
-  Loading,
 } from '../../components/workspace/Elements'
 import { VariantSelect } from '../../components/workspace/VariantSelect'
 import {
@@ -19,11 +19,13 @@ import { MultipleUploader } from '../../components/common/uploader'
 import { Button } from '../../components/common'
 import { askConfirm } from '../../components/common/confirm'
 import { ProductImageList, ProductImagePreviewContent } from '../../components/customProducts/ProductImageList'
+import { Skeleton } from '../../components/ui/Skeleton'
+import '../../styles/product-media.css'
 
 const IMAGE_PLACEHOLDER = {
   label: 'Upload product images',
   accept: ['image/jpeg', 'image/png', 'image/webp'],
-  hint: 'JPG, PNG or WEBP · max 10 MB each · up to 20 images',
+  hint: 'JPG, PNG or WebP · up to 10 MB each · up to 20 images · a white background works best',
 }
 
 const MAX_FILES = 20
@@ -36,10 +38,12 @@ async function sha256Hex(bytes) {
     .join('')
 }
 
-function sourceLabel(source) {
-  if (source === 'variant') return 'Variant image'
-  if (source === 'primary') return 'Product cover image'
-  return 'No catalog image'
+/** One plain line under the library heading: which cover is in use, or how to see a photo bigger. */
+function coverNote(media, variantId, editable) {
+  if (!media.items?.length) return null
+  if (!media.source) return editable ? 'No cover yet. Pick a photo and press Set as cover.' : 'No cover yet.'
+  if (variantId) return media.source === 'variant' ? 'This variant has its own cover.' : 'This variant uses the product cover.'
+  return 'Click a photo to see it full size.'
 }
 
 /** Short-lived private access URLs for ready assets. */
@@ -98,7 +102,8 @@ function useAssetAccessUrls(path, assets) {
   return urls
 }
 
-export function ProductMedia({ path, product, changed }) {
+// `actions` adds buttons to the heading, such as the one that opens the mockups.
+export function ProductMedia({ path, product, changed, actions }) {
   const workspace = useWorkspace()
   const [variantId, setVariant] = useState('')
   const resource = useResource(queryPath(`${path}/media`, { variantId }))
@@ -117,7 +122,11 @@ export function ProductMedia({ path, product, changed }) {
 
   useDraftGuard(busyUpload)
 
-  const media = resource.data
+  // While another "Cover for" choice loads, keep the last photos on screen (with actions off)
+  // so the upload box and library don't vanish and uploads in progress keep going.
+  const [lastMedia, setLastMedia] = useState(null)
+  if (resource.data && resource.data !== lastMedia) setLastMedia(resource.data)
+  const media = resource.data ?? (resource.loading ? lastMedia : null)
   const accessUrls = useAssetAccessUrls(path, media?.items)
   const revision = revisionDraft ?? media?.revision ?? product.revision
   const actionsDisabled = !editable || busyUpload || resource.loading ||
@@ -152,9 +161,9 @@ export function ProductMedia({ path, product, changed }) {
         inherited: isCover && Boolean(variantId) && media.source === 'primary',
         canRemove: editable && isCover && (!variantId || media.source === 'variant'),
         actionsDisabled,
-        removeLabel: variantId ? 'Clear override' : 'Clear cover',
+        removeLabel: variantId ? 'Clear variant cover' : 'Clear cover',
         error: failed
-          ? 'Processing failed. Upload a new file to replace it.'
+          ? 'This file couldn’t be used. Upload it again.'
           : undefined,
       }
     })
@@ -231,10 +240,10 @@ export function ProductMedia({ path, product, changed }) {
   async function removeRemote(item) {
     if (actionsDisabled || !item.canRemove) return
     const ok = await askConfirm({
-      title: variantId ? 'Clear variant override?' : 'Clear cover image?',
+      title: variantId ? 'Clear variant cover?' : 'Clear cover image?',
       message: variantId
-        ? 'Clear this variant override and inherit the product cover? The image stays in the library.'
-        : 'Clear the cover image for this product? The image stays in the library.',
+        ? 'This variant will use the product cover again. The photo stays in the library.'
+        : 'This product will have no cover. The photo stays in the library.',
       confirmLabel: 'Clear',
       cancelLabel: 'Cancel',
       tone: 'danger',
@@ -245,9 +254,11 @@ export function ProductMedia({ path, product, changed }) {
 
   function finishCleanup(data) {
     const removed = data?.removed ?? 0
+    const failed = data?.failed ?? 0
+    const kept = 'Images still in use, or not old enough yet, were kept.'
     setCleanupResult(data
-      ? `${removed} image${removed === 1 ? '' : 's'} removed. ${data.failed ?? 0} could not be removed. Images still in use or awaiting expiry are retained.`
-      : 'Cleanup completed. Images still in use or awaiting expiry are retained.')
+      ? `${removed} image${removed === 1 ? '' : 's'} removed.${failed ? ` ${failed} couldn’t be removed.` : ''} ${kept}`
+      : `Cleanup completed. ${kept}`)
     resource.reload()
   }
 
@@ -257,26 +268,24 @@ export function ProductMedia({ path, product, changed }) {
     <div className="product-media">
       <div className="section-heading">
         <h2>Catalog images</h2>
-        <Action variant="secondary" onClick={() => resource.reload()}>
-          Refresh images
-        </Action>
+        <div className="actions product-media-actions">
+          {actions}
+          <Action variant="icon-button" aria-label="Refresh images" title="Refresh images" onClick={() => resource.reload()}>
+            <RefreshCw size={16} aria-hidden="true" className={resource.loading ? 'motion-safe:animate-spin' : undefined} />
+          </Action>
+        </div>
       </div>
 
       <p className="product-media-lead">
-        Add clear photos. Use <strong>Set as cover</strong> for the primary
-        catalog image. Variants inherit the product cover until you set an
-        override.
-      </p>
-      <p className="muted product-media-tips">
-        JPG, PNG or WebP · max 10 MB · longest edge resized to 2048 px · prefer
-        a white background.
+        The <strong>cover</strong> is the main photo of this product. Variants
+        use it unless they have their own.
       </p>
 
       <ErrorNotice error={resource.error} retry={resource.reload} />
       {mediaDisabled && (
         <p className="notice">
-          Private image storage is not enabled for this environment. Upload
-          actions are hidden.
+          Image uploads aren’t turned on for this workspace yet, so photos
+          can’t be added here.
         </p>
       )}
       <ErrorNotice
@@ -295,20 +304,17 @@ export function ProductMedia({ path, product, changed }) {
       />
 
       {resource.loading && !media ? (
-        <div className="product-media-skeleton" aria-busy="true">
-          <Loading />
-          <div className="product-media-skeleton-card" />
-          <div className="product-media-skeleton-card" />
-          <div className="product-media-skeleton-card" />
+        <div className="product-media-skeleton" role="status" aria-busy="true">
+          <span className="sr-only">Loading images…</span>
+          <Skeleton className="product-media-skeleton-drop" />
+          <div className="product-image-grid">
+            {[0, 1, 2, 3].map((index) => <Skeleton key={index} className="product-media-skeleton-card" />)}
+          </div>
         </div>
       ) : null}
 
       {media && !mediaDisabled ? (
         <>
-          <p className="product-media-source">
-            Image source: {sourceLabel(media.source)}
-          </p>
-
           <MultipleUploader
             readOnly={!editable}
             filePlaceholder={IMAGE_PLACEHOLDER}
@@ -317,9 +323,12 @@ export function ProductMedia({ path, product, changed }) {
             disabled={!editable || association.pending || association.uncertain || cleanup.pending || cleanup.uncertain}
             ListComponent={ProductImageList}
             PreviewContent={ProductImagePreviewContent}
+            showSummary={false}
+            listProps={{ note: resource.loading ? 'Loading…' : coverNote(media, variantId, editable) }}
             listToolbar={
               <div className="product-image-target">
-                <VariantSelect path={path} label="Image target" value={variantId} change={setVariant} />
+                <VariantSelect path={path} label="Cover for" emptyLabel="Whole product" hideWhenNone
+                  disabled={busyUpload} value={variantId} change={setVariant} />
               </div>
             }
             existing={existingItems}
@@ -338,7 +347,7 @@ export function ProductMedia({ path, product, changed }) {
 
           {editable && (
             <div className="product-media-cleanup">
-              <p className="muted">Cleanup removes expired images that are no longer in use. Clearing a cover keeps the image in the library until it is eligible for cleanup.</p>
+              <p className="muted">Remove old photos that no cover or sent document uses.</p>
               <Button
                 variant="secondary"
                 disabled={actionsDisabled}
@@ -346,7 +355,7 @@ export function ProductMedia({ path, product, changed }) {
                   const ok = await askConfirm({
                     title: 'Clean up unused images?',
                     message:
-                      'Remove expired, unreferenced images from this product library? Images still used as product or variant covers, or in issued documents, are retained.',
+                      'Remove old photos that no cover or sent document uses? Photos still in use are kept.',
                     confirmLabel: 'Clean up',
                     cancelLabel: 'Cancel',
                   })

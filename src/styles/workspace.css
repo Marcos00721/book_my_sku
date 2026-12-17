@@ -1873,20 +1873,48 @@
   position: absolute;
   top: 0;
   right: 0;
+  gap: var(--space-micro);
   min-height: 1.5rem;
   padding: 0;
   font-size: var(--font-size-xs);
   line-height: var(--line-height-normal);
 }
-.custom-product-form-lead {
+/* Name and supplier, then item code and category: two even columns. */
+.custom-product-form-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-md);
+  min-width: 0;
+}
+/* A value that can't be edited here (the supplier when editing): field-sized, clearly not a box to type in. */
+.custom-product-form-fixed-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--size-control);
   margin: 0;
-  padding: var(--space-sm) var(--space-md);
-  border: var(--border-width) solid rgb(var(--color-border-subtle));
+  padding: var(--space-xs) var(--space-md);
+  border: var(--border-width) dashed rgb(var(--color-border-subtle));
   border-radius: var(--radius-control);
   background: rgb(var(--color-surface-muted));
+  color: rgb(var(--color-text-base));
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.custom-product-form-fixed-value > svg {
+  flex-shrink: 0;
+  color: rgb(var(--color-text-muted));
+}
+/* "Nothing has changed yet." sits on its own line above the buttons. */
+.custom-product-form-unchanged {
+  flex: 1 0 100%;
+  margin: 0;
   color: rgb(var(--color-text-muted));
   font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
+}
+.custom-product-form-footer > button[type='submit'] {
+  min-width: 9rem;
 }
 .custom-product-form-grid {
   display: flex;
@@ -1905,6 +1933,18 @@
 .custom-product-form-notes .text-editor-toolbar,
 .custom-product-form-notes .text-editor-toolbar-actions {
   flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .custom-product-form-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Room for three buttons on one line. */
+  .custom-product-form-footer > button[type='submit'] {
+    min-width: 0;
+  }
+  .custom-product-form-footer > button {
+    padding-inline: var(--space-sm);
+  }
 }
 .client-edit-page {
   width: min(720px, 100%);
@@ -3647,50 +3687,6 @@
   max-width: 100%;
   max-height: 400px;
   object-fit: contain;
-}
-
-/* Products Image tab — roomy vertical rhythm */
-.product-media {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-ml);
-}
-.product-media .section-heading {
-  margin-bottom: var(--space-micro);
-}
-.product-media-lead {
-  margin: 0;
-  max-width: 42rem;
-  line-height: var(--line-height-normal);
-}
-.product-media-tips {
-  margin: calc(-1 * var(--space-tiny)) 0 0;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
-}
-.product-media .field,
-.product-media .notice,
-.product-media .actions {
-  margin-top: var(--space-micro);
-}
-.product-media .file-uploader {
-  margin-top: var(--space-xs);
-}
-.product-media-skeleton {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-ml);
-  margin-top: var(--space-xs);
-}
-@media (min-width: 720px) {
-  .product-media-skeleton {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-.product-media-skeleton-card {
-  aspect-ratio: 1;
-  border-radius: var(--radius-control);
-  background: rgb(var(--color-surface-muted));
 }
 
 /* Shared file uploader (SingleUploader / MultipleUploader) */

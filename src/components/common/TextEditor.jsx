@@ -111,7 +111,7 @@ function readState(editor) {
  */
 export function TextEditor({
   label, hint, error, required = false, id, name, className = '', disabled = false,
-  rows = 5, placeholder = 'Start typing…', value = '', onChange, onBlur, compactToolbar = false,
+  rows = 5, placeholder = 'Start typing…', value = '', onChange, onBlur, compactToolbar = true,
   profile,
 }) {
   const autoId = useId()
@@ -364,7 +364,7 @@ export function TextEditor({
                 </ToolbarButton>
               </>}
             </div>
-            {showAllTools && <div className="text-editor-tool-group" role="group" aria-label="Alignment">
+            {(showAllTools || (state?.image && !descriptionProfile)) && <div className="text-editor-tool-group" role="group" aria-label="Alignment">
               {alignments.filter(({ value }) => !state?.image || value !== 'justify').map(({ value, label: actionLabel, icon: Icon }) => (
                 <ToolbarButton key={value} label={state?.image ? `${actionLabel.replace('Align', 'Align image')}` : actionLabel}
                   active={state?.align === value} disabled={locked} onClick={() => align(value)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
@@ -410,7 +410,7 @@ export function TextEditor({
               {canFullscreen && <ToolbarButton label={fullscreen ? 'Exit full screen' : 'Full screen'} active={fullscreen} disabled={!editor}
                 onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</ToolbarButton>}
             </div>}
-            {compactToolbar && !fullscreen && <ToolbarButton label={expandedToolbar ? 'Less formatting' : 'More formatting'} active={expandedToolbar}
+            {compactToolbar && !fullscreen && !descriptionProfile && <ToolbarButton label={expandedToolbar ? 'Less formatting' : 'More formatting'} active={expandedToolbar}
               disabled={locked} onClick={() => setExpandedToolbar((open) => !open)}><MoreHorizontal size={16} /></ToolbarButton>}
             {state?.image && !locked && <div className="text-editor-tool-group text-editor-context-tools" role="group" aria-label="Image">
               <ToolbarButton label="Image description" active={panel?.type === 'alt'} onClick={() => togglePanel('alt')}><Captions size={16} /></ToolbarButton>

@@ -10,6 +10,10 @@ export function VariantSelect({
   value,
   change,
   required = false,
+  emptyLabel = 'Product primary image',
+  disabled = false,
+  // Shows nothing while the variants load, and nothing when the product has none.
+  hideWhenNone = false,
 }) {
   const [pages, setPages] = useState([])
   const resource = useResource(
@@ -20,6 +24,7 @@ export function VariantSelect({
     }),
   )
   const items = resource.data?.items || []
+  if (hideWhenNone && !value && !resource.error && !pages.length && (resource.loading || !items.length)) return null
   return (
     <>
       <ErrorNotice error={resource.error} retry={resource.reload} />
@@ -27,14 +32,14 @@ export function VariantSelect({
         label={label}
         required={required}
         value={value || ''}
-        disabled={resource.loading || Boolean(resource.error)}
+        disabled={disabled || resource.loading || Boolean(resource.error)}
         onChange={(event) => change(event.target.value)}
       >
         <option value="">
-          {required ? 'Choose a variant' : 'Product primary image'}
+          {required ? 'Choose a variant' : emptyLabel}
         </option>
         {value && !items.some((item) => item.id === value) && (
-          <option value={value}>Selected variant: {value}</option>
+          <option value={value}>Selected variant</option>
         )}
         {items.map((variant) => (
           <option key={variant.id} value={variant.id}>
@@ -42,8 +47,7 @@ export function VariantSelect({
               variant.selections
                 ?.map((selection) => selection.valueLabel)
                 .join(' / ') ||
-              'Default specification'}{' '}
-            · {variant.id}
+              'Default specification'}
           </option>
         ))}
       </Field>

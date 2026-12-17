@@ -1,16 +1,38 @@
-import { useState } from 'react'
-import { Info, Plus, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowLeft, Info, Plus, Sparkles } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { Action, Empty, ErrorNotice, Loading } from '../../components/workspace/Elements'
 import { askConfirm } from '../../components/common/confirm'
 import { MockupFlow } from '../../components/mockups/MockupFlow'
 import { MockupGallery } from '../../components/mockups/MockupGallery'
 import { useMockups } from '../../components/mockups/useMockups'
-import { mockupScope } from '../../services/mockupStore'
+import { listMockups, mockupScope } from '../../services/mockupStore'
 import { uploadProductImage } from '../../services/productImageUpload'
 
-/** Products › Mockups tab: logo mockups on product photos or 3D products. */
-export function ProductMockups({ path, product }) {
+/** The small "Mockups" button on the Images tab, with how many are saved in this browser. */
+export function MockupsButton({ product, onClick }) {
+  const workspace = useWorkspace()
+  const scope = mockupScope(workspace.base, 'product', product.id)
+  const [saved, setSaved] = useState({ scope: null, count: 0 })
+  useEffect(() => {
+    let live = true
+    listMockups(scope).then((items) => live && setSaved({ scope, count: items.length })).catch(() => {})
+    return () => { live = false }
+  }, [scope])
+  const count = saved.scope === scope ? saved.count : 0
+  return (
+    <Action variant="secondary" className="mockups-button" onClick={onClick}>
+      <Sparkles size={16} aria-hidden="true" />Mockups
+      {count > 0 && <span className="mockups-button-count">{count}</span>}
+    </Action>
+  )
+}
+
+/**
+ * Logo mockups on product photos or 3D products. They open from the Images tab,
+ * in place of the photos; `back` returns to the photos.
+ */
+export function ProductMockups({ path, product, back }) {
   const workspace = useWorkspace()
   const mockups = useMockups(mockupScope(workspace.base, 'product', product.id))
   const [request, setRequest] = useState(null)
@@ -62,13 +84,22 @@ export function ProductMockups({ path, product }) {
     }
   }
 
+  // With nothing saved yet, the empty message holds the only "New mockup" button.
+  const empty = !mockups.loading && !mockups.items.length
+  const newMockup = (
+    <Action onClick={startNew}>
+      <Plus size={16} aria-hidden="true" />New mockup
+    </Action>
+  )
+
   return (
     <div className="product-mockups">
+      <Action variant="text-button" className="product-mockups-back" onClick={back}>
+        <ArrowLeft size={16} aria-hidden="true" />Back to images
+      </Action>
       <div className="section-heading">
         <h2>Mockups</h2>
-        <Action onClick={startNew}>
-          <Plus size={16} aria-hidden="true" />New mockup
-        </Action>
+        {!empty && newMockup}
       </div>
       <p className="product-media-lead">
         Put a logo on a product photo, or on a 3D mug, tumbler or bottle, to show a customer how it will look.
@@ -96,7 +127,7 @@ export function ProductMockups({ path, product }) {
         <Empty
           title="No mockups yet"
           icon={<Sparkles size={22} aria-hidden="true" />}
-          action={<Action variant="secondary" onClick={startNew}><Plus size={16} aria-hidden="true" />New mockup</Action>}
+          action={newMockup}
         >
           Start from a product photo or a 3D product, then add a logo or text.
         </Empty>
