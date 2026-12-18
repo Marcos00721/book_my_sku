@@ -4,7 +4,7 @@ import { isSafeImageSrc, isSafeLinkUrl } from '../../utils/richText'
 const ALLOWED_TAGS = new Set([
   'p', 'br', 'strong', 'b', 'em', 'i', 's', 'strike', 'del', 'u', 'mark', 'sub', 'sup',
   'ul', 'ol', 'li', 'code', 'pre', 'blockquote', 'h1', 'h2', 'h3',
-  'h4', 'h5', 'h6', 'div', 'span', 'hr',
+  'h4', 'h5', 'h6', 'div', 'span', 'hr', 'img',
   'table', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
 ])
 const DESCRIPTION_TAGS = new Set([

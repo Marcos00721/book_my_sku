@@ -86,7 +86,7 @@ test('client profiles save optional fields and use client-specific industry opti
   await page.goto('/app/clients')
   await page
     .locator('.page-heading')
-    .getByRole('button', { name: 'Create', exact: true })
+    .getByRole('button', { name: 'Add client', exact: true })
     .click()
   const dialog = page.getByRole('dialog')
   await dialog

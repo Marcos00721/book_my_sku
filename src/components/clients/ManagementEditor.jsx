@@ -10,7 +10,34 @@ import { FormTextField } from '../forms/FormTextField'
 import { useAppForm } from '../forms/useAppForm'
 import { ConflictReview, ReferenceSelect } from '../workspace/RecordTools'
 import { Dialog, SaveFooter } from '../workspace/Elements'
+import { managerNote, relationships } from './clientText'
+import '../../styles/clients.css'
 
+const copy = {
+  management: {
+    title: 'Change relationship',
+    description: 'Where this client stands with you, and who looks after them.',
+    reasonLabel: 'Why the change?',
+    reasonHint: 'Saved in the activity history, e.g. “First order placed”.',
+    save: 'Save',
+  },
+  archive: {
+    title: 'Archive client',
+    description: 'Archive a client you no longer work with. Their projects, quotes and history stay. Nobody can change the client until it is restored, and its default contacts and addresses are cleared.',
+    reasonLabel: 'Why archive?',
+    reasonHint: 'Saved in the activity history, e.g. “Company closed”.',
+    save: 'Archive client',
+  },
+  restore: {
+    title: 'Restore client',
+    description: 'The client can be changed and used for new projects again. Default contacts and addresses are not brought back; choose them again on the client page.',
+    reasonLabel: 'Why restore?',
+    reasonHint: 'Saved in the activity history, e.g. “New order coming”.',
+    save: 'Restore client',
+  },
+}
+
+/** Change the relationship and account manager, or archive or restore the client. */
 export function ManagementEditor({
   command,
   path,
@@ -21,11 +48,11 @@ export function ManagementEditor({
 }) {
   const mutation = useMutation()
   const [version, setVersion] = useState(management.clientVersion)
-  const [accountManagerId, setManager] = useState(
-    management.accountManagerId || '',
-  )
+  const [accountManagerId, setManager] = useState(management.accountManagerId || '')
   const locked = mutation.pending || mutation.uncertain
   const isManagement = command === 'management'
+  const text = copy[command]
+  const note = isManagement ? managerNote(management.assignmentState) : ''
   const form = useAppForm(
     isManagement ? managementFormSchema : archiveRestoreFormSchema,
     {
@@ -74,18 +101,11 @@ export function ManagementEditor({
   return (
     <Dialog
       className="client-form-dialog"
-      title={
-        isManagement
-          ? 'Edit relationship'
-          : `${command === 'archive' ? 'Archive' : 'Restore'} client`
-      }
+      title={text.title}
+      description={text.description}
       close={close}
       locked={locked}
     >
-      <p className="muted">
-        History and existing obligations remain. Archiving clears defaults;
-        restoring does not reinstate them.
-      </p>
       <AppFormProvider
         form={form}
         onSubmit={onSubmit}
@@ -94,37 +114,36 @@ export function ManagementEditor({
       >
         <div className="client-form-fields">
           {isManagement ? (
-            <>
-              <FormSelectField
-                name="relationshipStatus"
-                label="Relationship"
-                disabled={locked}
-              >
-                {['prospect', 'customer', 'dormant'].map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
+            <div className="form-grid">
+              <FormSelectField name="relationshipStatus" label="Relationship" disabled={locked}>
+                {Object.entries(relationships).map(([value, { label, help }]) => (
+                  <option key={value} value={value}>{`${label} · ${help}`}</option>
                 ))}
               </FormSelectField>
-              <ReferenceSelect
-                path={`${path}/manager-options`}
-                label="Account manager"
-                value={accountManagerId}
-                selectedLabel={management.accountManager?.label}
-                labelFor={(item) => item.actor?.label || 'Member unavailable'}
-                disabled={locked}
-                onChange={(value) => {
-                  setManager(value)
-                  form.setValue('accountManagerId', value, {
-                    shouldDirty: true,
-                  })
-                }}
-              />
-            </>
+              <div>
+                <ReferenceSelect
+                  path={`${path}/manager-options`}
+                  label="Account manager"
+                  emptyLabel="Not assigned"
+                  value={accountManagerId}
+                  selectedLabel={management.accountManager?.label}
+                  labelFor={(item) => item.actor?.label || 'Former team member'}
+                  disabled={locked}
+                  onChange={(value) => {
+                    setManager(value)
+                    form.setValue('accountManagerId', value, { shouldDirty: true })
+                  }}
+                />
+                {note && accountManagerId === (management.accountManagerId || '') && (
+                  <p className="client-fact-warning">{note}</p>
+                )}
+              </div>
+            </div>
           ) : null}
           <FormTextField
             name="reason"
-            label="Reason"
+            label={text.reasonLabel}
+            hint={text.reasonHint}
             required
             maxLength={250}
             disabled={locked}
@@ -142,7 +161,7 @@ export function ManagementEditor({
         <SaveFooter
           mutation={mutation}
           close={close}
-          label="Confirm change"
+          label={text.save}
           onClear={() => setManager(management.accountManagerId || '')}
         />
       </AppFormProvider>

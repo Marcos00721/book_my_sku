@@ -25,7 +25,7 @@ async function mockWorkspace(page, respond) {
 }
 
 const listings = [
-  { url: '/app/clients', endpoint: `${base}/clients`, label: 'Loading clients…', columns: 4, empty: 'No clients yet' },
+  { url: '/app/clients', endpoint: `${base}/clients`, label: 'Loading clients…', columns: 2, empty: 'No clients yet' },
   { url: '/app/suppliers', endpoint: `${base}/suppliers`, label: 'Loading suppliers…', columns: 5, empty: 'No suppliers yet' },
   { url: '/app/products', endpoint: `${base}/products`, label: 'Loading products…', columns: 6, empty: 'No products yet' },
   { url: '/app/master-data', endpoint: `${base}/master-data/industry`, label: 'Loading reference lists…', columns: 5 },
@@ -76,7 +76,7 @@ for (const listing of listings) {
   })
 }
 
-test('client refresh shows skeletons, then exposes a failed request without an empty state', async ({ page }) => {
+test('client refresh keeps the list in place, then exposes a failed request without an empty state', async ({ page }) => {
   let release
   let requests = 0
   const pending = new Promise((resolve) => { release = resolve })
@@ -94,12 +94,16 @@ test('client refresh shows skeletons, then exposes a failed request without an e
   try {
     await page.goto('/app/clients')
     await expect(page.getByRole('link', { name: 'Existing client', exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Refresh clients' }).click()
-    const skeleton = page.locator('.list-skeleton').filter({ hasText: 'Loading clients…' })
-    await expect(skeleton).toBeVisible()
+    const refresh = page.getByRole('button', { name: 'Refresh clients' })
+    await refresh.click()
+    // Refreshing keeps the rows on screen, so nothing jumps while it loads.
+    await expect(refresh).toBeDisabled()
+    await expect(page.getByRole('link', { name: 'Existing client', exact: true })).toBeVisible()
+    await expect(page.locator('.list-skeleton')).toHaveCount(0)
     release()
-    await expect(skeleton).toHaveCount(0)
     await expect(page.getByRole('alert')).toContainText('Could not load clients.')
+    await expect(refresh).toBeEnabled()
+    await expect(page.getByRole('link', { name: 'Existing client', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'No clients yet', exact: true })).toHaveCount(0)
   } finally {
     release()
@@ -177,35 +181,31 @@ for (const mode of ['light', 'dark']) {
   }
 }
 
-for (const { collection, label } of [{ collection: 'clients', label: 'client' }]) {
-  test(`${label} edit shows field placeholders and replaces them with a failed request`, async ({ page }) => {
-    const recordId = '507f1f77bcf86cd799439021'
-    let release
-    const pending = new Promise((resolve) => { release = resolve })
-    await mockWorkspace(page, async ({ path, route }) => {
-      if (path !== `${base}/${collection}`) return false
-      await pending
-      await route.fulfill({ status: 500, json: { error: { message: `Could not load ${label}.`, code: 'INTERNAL_ERROR' } } })
-      return true
-    })
-    try {
-      const requested = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/v1${base}/${collection}`)
-      await page.goto(`/app/${collection}/${recordId}/edit`)
-      await requested
-      const skeleton = page.locator('.loading-state--form').filter({ hasText: `Loading ${label}…` })
-      await expect(skeleton).toBeVisible()
-      await expect(skeleton.locator('.loading-placeholder-input')).toHaveCount(6)
-      await expect(skeleton.getByRole('textbox')).toHaveCount(0)
-      await expect(skeleton.getByRole('link', { name: `Back to ${collection}` })).toBeVisible()
-      release()
-      await expect(skeleton).toHaveCount(0)
-      await expect(page.getByRole('alert')).toContainText(`Could not load ${label}.`)
-      await expect(page.getByRole('button', { name: 'Reload latest data' })).toBeVisible()
-    } finally {
-      release()
-    }
+// Clients are edited in a window on their page, so the old edit address opens that page.
+test('an old client edit address opens the client page, and a failed load offers a way back', async ({ page }) => {
+  const recordId = '507f1f77bcf86cd799439021'
+  let release
+  const pending = new Promise((resolve) => { release = resolve })
+  await mockWorkspace(page, async ({ path, route }) => {
+    if (path !== `${base}/clients/${recordId}`) return false
+    await pending
+    await route.fulfill({ status: 500, json: { error: { message: 'Could not load client.', code: 'INTERNAL_ERROR' } } })
+    return true
   })
-}
+  try {
+    await page.goto(`/app/clients/${recordId}/edit`)
+    await expect(page).toHaveURL(`/app/clients/${recordId}?edit=1`)
+    const skeleton = page.locator('.loading-state--detail').filter({ hasText: 'Loading client…' })
+    await expect(skeleton).toBeVisible()
+    release()
+    await expect(skeleton).toHaveCount(0)
+    await expect(page.getByRole('alert')).toContainText('Could not load client.')
+    await expect(page.getByRole('button', { name: 'Reload latest data' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Back to clients' })).toBeVisible()
+  } finally {
+    release()
+  }
+})
 
 // Products are edited in a window on their own page, so the old edit address opens that page.
 test('an old product edit address opens the product page', async ({ page }) => {

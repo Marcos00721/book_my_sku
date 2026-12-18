@@ -343,8 +343,8 @@ function QuoteForm({
               <AlertTriangle size={16} aria-hidden="true" />
               <p>
                 This client has no billing address yet.{" "}
-                <TextLink to={`/app/clients/${project.clientId}`}>
-                  Add one on the client page
+                <TextLink to={`/app/clients/${project.clientId}?tab=addresses&add=billing`}>
+                  Add a billing address
                 </TextLink>
                 , then come back.
               </p>

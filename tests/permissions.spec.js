@@ -61,8 +61,8 @@ test('Clients View exposes history but hides create, edit, archive and Contacts'
   await expect(page.getByRole('heading', { name: state.name, exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Activity', exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Contacts', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /Archive client|Edit relationship/ })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /Edit profile|Edit client/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Archive client|Change relationship/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Edit( notes)?$/ })).toHaveCount(0)
   expect(state.requests.some(path => path.includes('/contacts'))).toBe(false)
 })
 
@@ -71,10 +71,11 @@ for (const action of ['add', 'edit', 'delete']) {
     await setup(page, ['clients.view', `clients.${action}`])
     await page.goto('/app/clients')
     await expect(page.getByRole('heading', { name: 'Clients', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(action === 'add' ? 1 : 0)
+    await expect(page.getByRole('button', { name: 'Add client', exact: true })).toHaveCount(action === 'add' ? 1 : 0)
     await page.getByRole('link', { name: 'Permitted client', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Client overview' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Edit relationship', exact: true })).toHaveCount(action === 'edit' ? 1 : 0)
+    await expect(page.getByRole('tabpanel', { name: 'Overview', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Change relationship', exact: true })).toHaveCount(action === 'edit' ? 1 : 0)
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(action === 'edit' ? 1 : 0)
     await expect(page.getByRole('button', { name: 'Archive client', exact: true })).toHaveCount(action === 'delete' ? 1 : 0)
   })
 }
@@ -82,7 +83,7 @@ for (const action of ['add', 'edit', 'delete']) {
 test('restoring a client uses Edit rather than Delete', async ({ page }) => {
   const state = await setup(page, ['clients.view', 'clients.delete'], { archived: true })
   await page.goto(`/app/clients/${id}`)
-  await expect(page.getByRole('heading', { name: 'Client overview' })).toBeVisible()
+  await expect(page.getByRole('tabpanel', { name: 'Overview', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Restore client', exact: true })).toHaveCount(0)
   state.grants = ['clients.view', 'clients.edit']
   await page.evaluate(() => window.dispatchEvent(new Event('workspace-access-changed')))
@@ -107,7 +108,7 @@ for (const action of ['add', 'edit', 'delete']) {
 test('revocation closes open forms and removes cached records; regrant reads fresh data', async ({ page }) => {
   const state = await setup(page, ['clients.view', 'clients.add'])
   await page.goto('/app/clients')
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'Add client', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   state.grants = []
   await page.evaluate(() => window.dispatchEvent(new Event('workspace-access-changed')))
@@ -119,15 +120,15 @@ test('revocation closes open forms and removes cached records; regrant reads fre
   await page.evaluate(() => window.dispatchEvent(new Event('workspace-access-changed')))
   await expect(page.getByRole('link', { name: state.name, exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Permitted client', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add client', exact: true })).toHaveCount(0)
 })
 
 test('billing restrictions preserve permitted reads and hide write actions', async ({ page }) => {
   await setup(page, ['clients.view', 'clients.add', 'clients.edit', 'clients.delete'], { writesAllowed: false })
   await page.goto(`/app/clients/${id}`)
-  await expect(page.getByRole('heading', { name: 'Client overview' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Archive client|Edit relationship|Quick create/ })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /Edit client|Edit profile/ })).toHaveCount(0)
+  await expect(page.getByRole('tabpanel', { name: 'Overview', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Archive client|Change relationship|Quick create/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Edit( notes)?$/ })).toHaveCount(0)
 })
 
 test('owner demotion clears open Product costs even when an obsolete cost grant remains', async ({ page }) => {
@@ -154,7 +155,7 @@ test('a revoked save removes its dialog and pending error popup without browser 
     return route.fulfill({ status: 403, json: { error: { code: 'PERMISSION_DENIED', message: 'Client access was removed.' } } })
   })
   await page.goto('/app/clients')
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'Add client', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Client name').fill('Blocked client')
   await dialog.getByRole('button', { name: 'Add client', exact: true }).click()

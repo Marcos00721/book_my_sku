@@ -1,152 +1,247 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Building2, Download, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useClients } from '../../hooks/useClients'
+import { dateLabel } from '../../utils/format'
+import { Badge } from '../../components/common/Badge'
+import { TextLink } from '../../components/common/TextLink'
 import { ClientForm } from '../../components/clients/ClientForm'
-import { ClientSearch } from '../../components/clients/ClientSearch'
-import { ClientTable } from '../../components/clients/ClientTable'
+import { useIndustryOptions } from '../../components/clients/useIndustryOptions'
+import { clientMatches, clientsCsv, downloadText } from '../../components/clients/clientText'
 import { OffsetPager } from '../../components/workspace/OffsetPager'
 import {
   Action,
   Empty,
+  EntityDataTable,
   ErrorNotice,
+  Field,
   ListSkeleton,
   PageHeader,
   PermissionDenied,
 } from '../../components/workspace/Elements'
+import '../../styles/clients.css'
 
 const PAGE_SIZE = 25
+const statuses = { active: 'Active', archived: 'Archived', all: 'All' }
+const sorts = { name: 'Name A–Z', newest: 'Newest first' }
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
-function matchesSearch(client, search) {
-  if (!search) return true
-  const needle = search.trim().toLowerCase()
-  if (!needle) return true
+function sortClients(clients, sort) {
+  const list = [...clients]
+  if (sort === 'newest') return list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  return list.sort((a, b) => collator.compare(a.name || '', b.name || ''))
+}
+
+// The link carries the list's filters, so "Back to clients" returns to the same view.
+function ClientLink({ client }) {
+  const location = useLocation()
+  const details = [client.clientCode, client.accountLabel].filter(Boolean).join(' · ')
   return (
-    client.name?.toLowerCase().startsWith(needle) ||
-    client.clientCode?.toLowerCase().includes(needle) ||
-    client.accountLabel?.toLowerCase().includes(needle)
+    <div className="client-list-name">
+      <TextLink to={`/app/clients/${client._id}`} state={{ clientsSearch: location.search }} className="entity-link">
+        <span className="entity-icon"><Building2 size={17} aria-hidden="true" /></span>
+        <span>{client.name}</span>
+      </TextLink>
+      {(details || client.status === 'archived') && (
+        <span className="client-list-details">
+          {client.status === 'archived' && <Badge>Archived</Badge>}
+          {details && <small>{details}</small>}
+        </span>
+      )}
+    </div>
   )
 }
 
 export function ClientsPage() {
   const workspace = useWorkspace()
   const navigate = useNavigate()
+  const location = useLocation()
   const canView = workspace.can('clients.view')
-  const { clients, loading, loaded, error, refetch, saveClient } = useClients({
-    autoFetch: canView,
-  })
+  const { clients, loading, loaded, error, refetch, saveClient } = useClients({ autoFetch: canView })
+  const industries = useIndustryOptions(canView)
   const [creating, setCreating] = useState(false)
-  const [status, setStatus] = useState('active')
-  const [draft, setDraft] = useState('')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(0)
 
-  const filtered = useMemo(() => {
-    return clients.filter((client) => {
-      const statusOk =
-        status === 'all' ? true : (client.status || 'active') === status
-      return statusOk && matchesSearch(client, search)
-    })
-  }, [clients, search, status])
+  // Search, status, sort and page live in the URL, so refresh, Back and shared links keep them.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const search = (searchParams.get('q') || '').slice(0, 80)
+  const status = Object.hasOwn(statuses, searchParams.get('status') || '') ? searchParams.get('status') : 'active'
+  const sort = Object.hasOwn(sorts, searchParams.get('sort') || '') ? searchParams.get('sort') : 'name'
+  const requestedPage = Math.max(1, Number.parseInt(searchParams.get('page') || '1', 10) || 1)
+  const [draft, setDraft] = useState(search)
+  const [syncedSearch, setSyncedSearch] = useState(search)
+  // The URL changed from outside (for example the Clients link in the menu): show its search.
+  if (syncedSearch !== search) {
+    setSyncedSearch(search)
+    if (draft !== search) setDraft(search)
+  }
+  const updateParams = changes => setSearchParams(current => {
+    const next = new URLSearchParams(current)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    return next
+  }, { replace: true })
+  const latestUpdate = useRef(updateParams)
+  useEffect(() => { latestUpdate.current = updateParams })
+  const searchTimer = useRef(null)
+  useEffect(() => () => clearTimeout(searchTimer.current), [])
 
+  // The list filters as you type; the URL catches up a moment later.
+  const filtered = useMemo(() => sortClients(
+    clients.filter(client => (status === 'all' || (client.status || 'active') === status) && clientMatches(client, draft)),
+    sort,
+  ), [clients, draft, status, sort])
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const safePage = Math.min(page, pageCount - 1)
-  const pageItems = filtered.slice(
-    safePage * PAGE_SIZE,
-    safePage * PAGE_SIZE + PAGE_SIZE,
-  )
+  const page = Math.min(requestedPage, pageCount) - 1
+  const pageItems = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
+
+  const industryItems = industries.data?.items || []
+  const industryName = id => {
+    const match = industryItems.find(item => String(item.id || item._id) === String(id))
+    return match ? match.label || match.name : ''
+  }
+  const showIndustry = pageItems.some(client => client.industryId) && industryItems.length > 0
 
   if (!canView) return <PermissionDenied />
 
-  const create = workspace.canWrite('clients.add') && (
+  const canAdd = workspace.canWrite('clients.add')
+  const searching = Boolean(draft.trim())
+  const narrowed = searching || status !== 'active'
+  const activeFilterCount = [searching, status !== 'active', sort !== 'name'].filter(Boolean).length
+
+  function resetFilters() {
+    clearTimeout(searchTimer.current)
+    setDraft('')
+    updateParams({ q: '', status: '', sort: '', page: '' })
+  }
+
+  function exportList() {
+    const day = new Date().toISOString().slice(0, 10)
+    downloadText(`clients-${day}.csv`, clientsCsv(filtered, industryName))
+  }
+
+  const columns = [
+    { key: 'client', label: 'Client', render: client => <ClientLink client={client} /> },
+    ...(showIndustry ? [{ key: 'industry', label: 'Industry', className: 'client-list-muted', render: client => industryName(client.industryId) || '—' }] : []),
+    { key: 'added', label: 'Added', className: 'client-list-muted client-list-date', render: client => dateLabel(client.createdAt) },
+  ]
+
+  const addButton = canAdd && (
     <Action onClick={() => setCreating(true)}>
-      <Plus size={17} />
-      Create
+      <Plus size={16} aria-hidden="true" />
+      Add client
     </Action>
   )
 
   return (
-    <>
+    <div className="clients-page">
       <PageHeader
         title="Clients"
-        description="Companies you work with, and the people behind them."
-        actions={create}
+        description="Companies you sell to, and the people you deal with there."
+        actions={<>
+          <Action variant="secondary" onClick={exportList} disabled={!filtered.length}
+            title="Download the clients in this list as a spreadsheet (CSV).">
+            <Download size={16} aria-hidden="true" />
+            Export
+          </Action>
+          {addButton}
+        </>}
       />
-      <section className="panel">
-        <ClientSearch
-          draft={draft}
-          onDraftChange={setDraft}
-          activeSearch={Boolean(search)}
-          status={status}
-          refreshing={loading}
-          onRefresh={() => refetch()}
-          onStatusChange={(value) => {
-            setStatus(value)
-            setPage(0)
-          }}
-          onSubmit={() => {
-            setSearch(draft.trim())
-            setPage(0)
-          }}
-          onClear={() => {
-            setDraft('')
-            setSearch('')
-            setPage(0)
-          }}
-        />
-        <ErrorNotice
-          error={
-            error
-              ? { message: error || 'Something went wrong. Please try again.' }
-              : null
-          }
-          retry={() => refetch()}
-        />
-        {loading || (!loaded && !error) ? (
-          <ListSkeleton label="Loading clients…" columns={['Client name', 'Status', 'Added', '']} />
-        ) : pageItems.length ? (
-          <>
-            <ClientTable clients={pageItems} />
-            <OffsetPager
-              total={filtered.length}
-              page={safePage}
-              pageCount={pageCount}
-              onPageChange={setPage}
-              label="client"
-              matchingLabel={search ? ' matching search' : ''}
-            />
-          </>
-        ) : (
-          !error && (
+      <section className="panel client-directory" aria-label="Client list">
+        <div className="client-filters" role="search" aria-label="Filter clients">
+          <Field
+            className="client-search"
+            type="search"
+            label="Search clients"
+            icon={<Search size={17} aria-hidden="true" />}
+            placeholder="Name, client code or account label"
+            maxLength={80}
+            value={draft}
+            onChange={(event) => {
+              const value = event.target.value
+              setDraft(value)
+              clearTimeout(searchTimer.current)
+              searchTimer.current = setTimeout(() => latestUpdate.current({ q: value.trim().slice(0, 80), page: '' }), 300)
+            }}
+          />
+          <Field label="Status" value={status} searchable={false}
+            onChange={(event) => updateParams({ status: event.target.value === 'active' ? '' : event.target.value, page: '' })}>
+            {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Field>
+          <Field label="Sort by" value={sort} searchable={false}
+            onChange={(event) => updateParams({ sort: event.target.value === 'name' ? '' : event.target.value, page: '' })}>
+            {Object.entries(sorts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Field>
+        </div>
+        <div className="client-results-heading">
+          <h2>
+            {searching ? 'Search results' : `${statuses[status]} clients`}
+            {loaded && <span className="client-results-count">{filtered.length}</span>}
+          </h2>
+          <div className="client-results-actions">
+            {activeFilterCount > 0 && (
+              <Action variant="text-button" onClick={resetFilters}>
+                <RotateCcw size={14} aria-hidden="true" />
+                Clear filters
+              </Action>
+            )}
+            <Action variant="secondary" aria-label="Refresh clients" onClick={() => refetch()} disabled={loading}>
+              <RefreshCw size={15} aria-hidden="true" className={loading && loaded ? 'client-spin' : undefined} />
+              Refresh
+            </Action>
+          </div>
+        </div>
+        <div className="client-results">
+          <ErrorNotice error={error ? { message: error } : null} retry={() => refetch()} />
+          {!loaded ? (
+            !error && <ListSkeleton label="Loading clients…" columns={['Client', 'Added']} />
+          ) : pageItems.length ? (
+            <>
+              <EntityDataTable columns={columns} rows={pageItems} rowKey={client => client._id} />
+              <OffsetPager
+                total={filtered.length}
+                page={page}
+                pageCount={pageCount}
+                onPageChange={next => updateParams({ page: next > 0 ? String(next + 1) : '' })}
+                label="client"
+                matchingLabel={searching ? ' found' : ''}
+              />
+            </>
+          ) : (
             <Empty
-              title={
-                search || status !== 'active'
-                  ? 'No matching clients'
-                  : 'No clients yet'
-              }
-              action={search || status !== 'active' ? null : create}
+              icon={<Building2 size={24} aria-hidden="true" />}
+              title={searching ? `No clients match “${draft.trim()}”` : narrowed ? `No ${statuses[status].toLowerCase()} clients` : 'No clients yet'}
+              action={narrowed ? (
+                <Action variant="secondary" onClick={resetFilters}>Clear filters</Action>
+              ) : addButton ? (
+                <Action onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Add your first client</Action>
+              ) : null}
             >
-              {search || status !== 'active'
-                ? 'Try another name prefix or status filter.'
-                : 'Add the first client to keep relationships in one place.'}
+              {searching
+                ? 'Check the spelling, or search by client code.'
+                : narrowed
+                  ? 'Try another status.'
+                  : 'Add the companies you sell to. Each client keeps its contacts, addresses and projects together.'}
             </Empty>
-          )
-        )}
+          )}
+        </div>
       </section>
       {creating && (
         <ClientForm
           path={`${workspace.base}/clients`}
+          initialName={filtered.length ? '' : draft.trim()}
           close={() => setCreating(false)}
-          saved={(client) => {
+          saved={(client, { warning } = {}) => {
             saveClient(client)
             setCreating(false)
-            navigate(`/app/clients/${client._id}`)
+            navigate(`/app/clients/${client._id}`, {
+              state: { flash: 'Client added.', warning, clientsSearch: location.search },
+            })
           }}
         />
       )}
-    </>
+    </div>
   )
 }
-
-export { ClientForm as ClientNameDialog } from '../../components/clients/ClientForm'

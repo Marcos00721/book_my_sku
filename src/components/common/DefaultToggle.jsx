@@ -1,16 +1,20 @@
 import { Star } from 'lucide-react'
+import { Tooltip } from './Tooltip'
 
 /**
  * Pill that marks a record as the default for one purpose (e.g. "Primary",
  * "Billing"). Pressed = this record is the default; clicking toggles it.
+ * `title` replaces the hint, for example to say why the pill is disabled.
  */
-export function DefaultToggle({ label, active, setLabel, clearLabel, ...props }) {
+export function DefaultToggle({ label, active, setLabel, clearLabel, title, ...props }) {
   const name = active ? clearLabel : setLabel
   return (
-    <button type="button" className="default-toggle" aria-pressed={active} aria-label={name} title={props.title || name} {...props}>
-      <Star size={14} aria-hidden="true" fill={active ? 'currentColor' : 'none'} />
-      {label}
-    </button>
+    <Tooltip content={title || name}>
+      <button type="button" className="default-toggle" aria-pressed={active} aria-label={name} {...props}>
+        <Star size={14} aria-hidden="true" fill={active ? 'currentColor' : 'none'} />
+        {label}
+      </button>
+    </Tooltip>
   )
 }
 

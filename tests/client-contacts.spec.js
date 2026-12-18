@@ -8,7 +8,7 @@ const path = `${base}/contacts`
 const firstId = '507f1f77bcf86cd799439031'
 const otherId = '507f1f77bcf86cd799439033'
 
-async function setup(page, { editable = true, archived = false, view = true } = {}) {
+async function setup(page, { editable = true, archived = false, view = true, search = '' } = {}) {
   await mockSignedIn(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('https://fonts.googleapis.com/**', route => route.abort())
@@ -65,19 +65,25 @@ async function setup(page, { editable = true, archived = false, view = true } = 
     }
     await route.fulfill({ json: { data } })
   })
-  await page.goto(`/app/clients/${clientId}`)
-  if (view) await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
+  await page.goto(`/app/clients/${clientId}${search}`)
+  if (view && !search) await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
   return { writes, queries, reads, contacts }
 }
+
+const jordanId = '507f1f77bcf86cd799439032'
+const panelOf = page => page.getByRole('tabpanel', { name: 'Contacts', exact: true })
 
 for (const width of [320, 1440]) {
   test(`client contacts use compact layouts and preserve create, edit and default flows at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 })
     const { writes } = await setup(page)
-    const panel = page.getByRole('tabpanel', { name: 'Contacts', exact: true })
-    await expect(panel.getByRole('button', { name: 'Set Alex Smith as primary contact' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(page).toHaveURL(`/app/clients/${clientId}?tab=contacts`)
+    const panel = panelOf(page)
+    await expect(panel.getByRole('button', { name: 'Make Alex Smith the primary contact' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(panel.getByRole('button', { name: 'Remove Robin Patel as the primary contact' })).toHaveAttribute('aria-pressed', 'true')
     await expect(panel).not.toContainText(otherId)
     await expect(panel.getByRole('link', { name: 'alex@example.com' })).toHaveAttribute('href', 'mailto:alex@example.com')
+    await expect(panel.getByRole('link', { name: '555-123-4567' })).toHaveAttribute('href', 'tel:+15551234567')
     await page.screenshot({ path: testInfo.outputPath(`contacts-${width}.png`), fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
@@ -85,42 +91,50 @@ for (const width of [320, 1440]) {
     const add = page.getByRole('dialog', { name: 'Add contact', exact: true })
     await expect(add.getByRole('textbox', { name: 'Full name' })).toBeFocused()
     await expect(add.getByRole('alert')).toHaveCount(0)
-    await expect(add.getByText('Person details')).toHaveCount(0)
+    // Robin is already the primary contact, so a new contact doesn't take the role.
+    await expect(add.getByRole('checkbox', { name: /Primary contact/ })).not.toBeChecked()
     await page.screenshot({ path: testInfo.outputPath(`add-contact-${width}.png`) })
     const box = await add.boundingBox()
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(width)
     expect(await add.locator('.dialog-footer > button').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().y)).size)).toBe(1)
     await add.getByRole('button', { name: 'Add contact', exact: true }).click()
-    await expect(add.getByRole('alert')).toHaveText('Name is required')
+    await expect(add.getByRole('textbox', { name: 'Full name' })).toHaveAttribute('aria-invalid', 'true')
+    // Each contact needs a way to reach them.
+    await expect(add.getByText('Add an email or a phone number, so your team can reach this person.')).toBeVisible()
+    expect(writes).toHaveLength(0)
     await add.getByRole('textbox', { name: 'Full name' }).fill('Draft')
-    await add.getByRole('textbox', { name: 'Email address' }).fill('alex@example.com')
+    await add.getByRole('textbox', { name: 'Email', exact: true }).fill('alex@example.com')
     await expect(add.getByRole('complementary', { name: 'Possible duplicates' })).toContainText('Alex Smith')
     await add.getByRole('button', { name: 'Clear', exact: true }).click()
     await expect(add.getByRole('textbox', { name: 'Full name' })).toHaveValue('')
     await expect(add.getByRole('complementary')).toHaveCount(0)
     await add.getByRole('textbox', { name: 'Full name' }).fill('Casey Brown')
-    await add.getByRole('textbox', { name: 'Email address' }).fill('casey@example.com')
+    await add.getByRole('textbox', { name: 'Email', exact: true }).fill('casey@example.com')
     await add.getByRole('textbox', { name: 'Phone', exact: true }).fill('5559876543')
     await add.getByRole('button', { name: 'Add contact', exact: true }).click()
     await expect(add).toHaveCount(0)
     expect(writes[0].body).toEqual({ name: 'Casey Brown', email: 'casey@example.com', phone: '555-987-6543', jobTitle: null })
+    await expect(panel.getByRole('status')).toHaveText('Casey Brown added.')
     await expect(panel.getByRole('button', { name: 'Edit Casey Brown' })).toBeVisible()
 
     await panel.getByRole('button', { name: 'Edit Alex Smith' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit contact' })
-    await edit.getByRole('textbox', { name: 'Email address' }).fill('')
-    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+    await edit.getByRole('textbox', { name: 'Email', exact: true }).fill('')
+    await edit.getByRole('button', { name: 'Save contact', exact: true }).click()
     await expect(edit).toHaveCount(0)
     expect(writes[1].body).toEqual({ name: 'Alex Smith', email: null, phone: '555-123-4567', jobTitle: 'Purchasing manager', expectedVersion: 7 })
+    expect(writes).toHaveLength(2)
+    // Quotes and invoices go by email, so a contact without one can't be the billing contact.
+    await expect(panel.getByRole('button', { name: 'Make Alex Smith the billing contact' })).toBeDisabled()
 
-    // Billing contact is set and cleared straight from the contact itself.
-    await panel.getByRole('button', { name: 'Set Alex Smith as billing contact' }).click()
-    const clear = panel.getByRole('button', { name: 'Clear Alex Smith as billing contact' })
+    // The billing contact is set and cleared straight from the contact itself.
+    await panel.getByRole('button', { name: 'Make Jordan Lee the billing contact' }).click()
+    const clear = panel.getByRole('button', { name: 'Remove Jordan Lee as the billing contact' })
     await expect(clear).toHaveAttribute('aria-pressed', 'true')
-    expect(writes[2].body).toEqual({ expectedClientVersion: 4, billing: { contactId: firstId, expectedVersion: 8 } })
+    expect(writes[2].body).toEqual({ expectedClientVersion: 4, billing: { contactId: jordanId, expectedVersion: 2 } })
     await clear.click()
-    await expect(panel.getByRole('button', { name: 'Set Alex Smith as billing contact' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Make Jordan Lee the billing contact' })).toBeVisible()
     expect(writes[3].body).toEqual({ expectedClientVersion: 5, billing: null })
   })
 }
@@ -128,11 +142,11 @@ for (const width of [320, 1440]) {
 for (const editing of [false, true]) {
   test(`contact ${editing ? 'editing' : 'creation'} waits for explicit save while entering email and phone`, async ({ page }) => {
     const { writes } = await setup(page)
-    await page.getByRole('button', { name: editing ? 'Edit Alex Smith' : 'Add contact', exact: true }).click()
+    await panelOf(page).getByRole('button', { name: editing ? 'Edit Alex Smith' : 'Add contact', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: editing ? 'Edit contact' : 'Add contact', exact: true })
     await dialog.getByRole('textbox', { name: 'Full name' }).fill('Casey Brown')
     await dialog.getByRole('textbox', { name: 'Job title' }).fill('Buyer')
-    const email = dialog.getByRole('textbox', { name: 'Email address' })
+    const email = dialog.getByRole('textbox', { name: 'Email', exact: true })
     await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`${path}/duplicate-candidates`) && response.request().method() === 'GET'),
       email.fill('casey@example.com'),
@@ -146,13 +160,13 @@ for (const editing of [false, true]) {
     await expect(dialog).toBeVisible()
     expect(writes).toHaveLength(0)
 
-    for (const name of ['Full name', 'Job title', 'Email address', 'Phone']) {
+    for (const name of ['Full name', 'Job title', 'Email', 'Phone']) {
       await dialog.getByRole('textbox', { name, exact: true }).press('Enter')
       await expect(dialog).toBeVisible()
       expect(writes).toHaveLength(0)
     }
 
-    const save = dialog.getByRole('button', { name: editing ? 'Save' : 'Add contact', exact: true })
+    const save = dialog.getByRole('button', { name: editing ? 'Save contact' : 'Add contact', exact: true })
     if (editing) {
       await save.focus()
       await save.press('Enter')
@@ -166,74 +180,89 @@ for (const editing of [false, true]) {
   })
 }
 
-test('contact search waits 500ms after typing and cancels pending searches on clear or tab change', async ({ page }) => {
-  await page.clock.install({ time: new Date() })
-  const { queries } = await setup(page)
-  const panel = page.getByRole('tabpanel', { name: 'Contacts' })
-  await panel.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(panel.getByText('Robin Patel', { exact: true }).last()).toBeVisible()
-  await page.clock.pauseAt(Date.now() + 60_000)
-  const before = queries.length
-  const search = panel.getByRole('searchbox', { name: 'Search contacts' })
-
-  await search.fill('Al')
-  await page.clock.runFor(400)
-  expect(queries).toHaveLength(before)
-  await search.fill('Alex')
-  await page.clock.runFor(499)
-  expect(queries).toHaveLength(before)
-  await page.clock.runFor(1)
-  await expect(panel.getByRole('button', { name: 'Edit Alex Smith' })).toBeVisible()
-  expect(queries).toHaveLength(before + 1)
-  expect(queries.at(-1)).toMatchObject({ search: 'Alex', state: 'active' })
-  expect(queries.at(-1).after).toBeUndefined()
-
-  await search.fill('Jordan')
-  await page.clock.runFor(200)
-  await panel.getByRole('button', { name: 'Clear search' }).click()
-  await expect(search).toHaveValue('')
-  await expect(panel.getByText('Jordan Lee', { exact: true })).toBeVisible()
-  await page.clock.runFor(1000)
-  expect(queries).toHaveLength(before + 2)
-  expect(queries.at(-1).search).toBeUndefined()
-
-  await search.fill('Robin')
-  await page.getByRole('tab', { name: 'Overview', exact: true }).click()
-  await page.clock.runFor(1000)
-  expect(queries).toHaveLength(before + 2)
+test('phone numbers from other countries are kept as typed', async ({ page }) => {
+  const { writes } = await setup(page)
+  await panelOf(page).getByRole('button', { name: 'Add contact', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add contact', exact: true })
+  await dialog.getByRole('textbox', { name: 'Full name' }).fill('Priya Shah')
+  const phone = dialog.getByRole('textbox', { name: 'Phone', exact: true })
+  await phone.fill('12345')
+  await dialog.getByRole('button', { name: 'Add contact', exact: true }).click()
+  await expect(phone).toHaveAttribute('aria-invalid', 'true')
+  expect(writes).toHaveLength(0)
+  await phone.fill('+91 98765 43210')
+  await dialog.getByRole('button', { name: 'Add contact', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes[0].body).toMatchObject({ name: 'Priya Shah', email: null })
+  expect(writes[0].body.phone.replace(/[^\d+]/g, '')).toBe('+919876543210')
 })
 
-test('contact search and filters reset cursors; archive and restore use the saved revision', async ({ page }) => {
-  const { queries, writes } = await setup(page)
-  const panel = page.getByRole('tabpanel', { name: 'Contacts' })
-  await panel.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(panel.getByText('Robin Patel', { exact: true }).last()).toBeVisible()
-  expect(queries.at(-1).after).toBe('second-page')
-  await panel.getByRole('searchbox', { name: 'Search contacts' }).fill('Alex')
-  await expect(panel.getByRole('button', { name: 'Archive Alex Smith' })).toBeVisible()
-  expect(queries.at(-1)).toMatchObject({ search: 'Alex', state: 'active' })
-  expect(queries.at(-1).after).toBeUndefined()
+test('contact search matches any part of a name, email or phone at once, without new requests', async ({ page }) => {
+  const { queries } = await setup(page)
+  const panel = panelOf(page)
+  // All pages load up front, so Robin from the second page is already here.
+  await expect(panel.getByText('Robin Patel', { exact: true })).toBeVisible()
+  expect(queries.filter(query => query.state === 'all').map(query => query.after)).toEqual([undefined, 'second-page'])
+  const before = queries.length
+  const search = panel.getByRole('searchbox', { name: 'Search contacts' })
+  const names = () => panel.locator('.client-contact-name strong, .client-contact-identity h3').allTextContents()
+
+  await search.fill('SMITH')
+  await expect.poll(names).toEqual(['Alex Smith'])
+  await search.fill('jordan@')
+  await expect.poll(names).toEqual(['Jordan Lee'])
+  await search.fill('pat')
+  await expect.poll(names).toEqual(['Robin Patel'])
+  // However the number is typed.
+  await search.fill('(555) 123-45')
+  await expect.poll(names).toEqual(['Alex Smith'])
+  await search.fill('zzz')
+  await expect(panel.getByRole('heading', { name: 'No contacts match “zzz”' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Show active contacts', exact: true }).click()
+  await expect(search).toHaveValue('')
+  await expect.poll(names).toEqual(['Robin Patel', 'Alex Smith', 'Jordan Lee'])
+  expect(queries).toHaveLength(before)
+})
+
+test('archive and restore use the saved revision and the status filter', async ({ page }) => {
+  const { writes } = await setup(page)
+  const panel = panelOf(page)
   await panel.getByRole('button', { name: 'Archive Alex Smith' }).click()
   await page.getByRole('dialog', { name: 'Archive contact?' }).getByRole('button', { name: 'Archive', exact: true }).click()
-  await expect(panel.getByRole('heading', { name: 'No matching contacts' })).toBeVisible()
+  await expect(panel.getByRole('status')).toHaveText('Alex Smith archived.')
+  await expect(panel.getByRole('button', { name: 'Archive Alex Smith' })).toHaveCount(0)
   expect(writes[0]).toEqual({ path: `${path}/${firstId}/archive`, method: 'POST', body: { expectedVersion: 7 } })
-  await panel.getByRole('button', { name: 'Status', exact: true }).click()
+  await panel.getByRole('button', { name: 'Contact status', exact: true }).click()
   await page.getByRole('option', { name: 'Archived', exact: true }).click()
   await panel.getByRole('button', { name: 'Restore Alex Smith' }).click()
   await page.getByRole('dialog', { name: 'Restore contact?' }).getByRole('button', { name: 'Restore', exact: true }).click()
-  await expect(panel.getByRole('heading', { name: 'No matching contacts' })).toBeVisible()
-  expect(writes[1].body).toEqual({ expectedVersion: 8 })
-  expect(queries.at(-1).state).toBe('inactive')
-  expect(queries.at(-1).after).toBeUndefined()
+  await expect(panel.getByRole('heading', { name: 'No archived contacts' })).toBeVisible()
+  expect(writes[1]).toEqual({ path: `${path}/${firstId}/restore`, method: 'POST', body: { expectedVersion: 8 } })
+})
+
+test('an "add a billing contact" link opens the form with the billing role ticked', async ({ page }) => {
+  const { writes } = await setup(page, { search: '?tab=contacts&add=billing' })
+  const dialog = page.getByRole('dialog', { name: 'Add contact', exact: true })
+  await expect(dialog.getByRole('checkbox', { name: /Billing contact/ })).toBeChecked()
+  await dialog.getByRole('textbox', { name: 'Full name' }).fill('Casey Brown')
+  await dialog.getByRole('textbox', { name: 'Phone', exact: true }).fill('5559876543')
+  await dialog.getByRole('button', { name: 'Add contact', exact: true }).click()
+  await expect(dialog.getByText('The billing contact needs an email. Quotes and invoices are sent by email.')).toBeVisible()
+  expect(writes).toHaveLength(0)
+  await dialog.getByRole('textbox', { name: 'Email', exact: true }).fill('casey@example.com')
+  await dialog.getByRole('button', { name: 'Add contact', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes[1]).toEqual({ path: `${path}/defaults`, method: 'PATCH', body: { expectedClientVersion: 4, billing: { contactId: 'created-contact', expectedVersion: 0 } } })
+  await expect(page).toHaveURL(`/app/clients/${clientId}?tab=contacts`)
+  await expect(panelOf(page).getByRole('button', { name: 'Remove Casey Brown as the billing contact' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 for (const options of [{ editable: false }, { archived: true }]) {
   test(`contacts stay read-only with ${JSON.stringify(options)}`, async ({ page }) => {
     await setup(page, options)
-    const panel = page.getByRole('tabpanel', { name: 'Contacts' })
+    const panel = panelOf(page)
     await expect(panel.getByText('Alex Smith', { exact: true })).toBeVisible()
     await expect(panel.getByRole('button', { name: /Add contact|Edit Alex|Archive Alex|primary contact|billing contact/ })).toHaveCount(0)
-    await panel.getByRole('button', { name: 'Next', exact: true }).click()
     await expect(panel.getByRole('row', { name: /Robin Patel/ }).getByRole('list', { name: 'Defaults' })).toHaveText('Primary')
   })
 }
@@ -255,11 +284,11 @@ test('an uncertain default change can be retried from the contact list', async (
     if (attempts.length === 1) return route.fulfill({ status: 500, json: { error: { code: 'TEMPORARY_ERROR', message: 'Please retry.' } } })
     return route.fallback()
   })
-  const panel = page.getByRole('tabpanel', { name: 'Contacts', exact: true })
-  await panel.getByRole('button', { name: 'Set Alex Smith as billing contact' }).click()
+  const panel = panelOf(page)
+  await panel.getByRole('button', { name: 'Make Alex Smith the billing contact' }).click()
   await expect(panel.getByRole('alert')).toContainText('TEMPORARY_ERROR')
   await panel.getByRole('button', { name: 'Retry last action' }).click()
-  await expect(panel.getByRole('button', { name: 'Clear Alex Smith as billing contact' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Remove Alex Smith as the billing contact' })).toBeVisible()
   expect(attempts).toHaveLength(2)
   expect(attempts[0].key).toBeTruthy()
   expect(attempts[1]).toEqual(attempts[0])

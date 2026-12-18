@@ -1,147 +1,101 @@
-import { Link } from 'react-router-dom'
 import { useWatch } from 'react-hook-form'
+import { Info } from 'lucide-react'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { useResource } from '../../hooks/useResource'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { queryPath } from '../../services/workspace'
+import { TextLink } from '../common/TextLink'
 import { FormSelectField } from '../forms/FormSelectField'
 import { FormTextField } from '../forms/FormTextField'
 import { FormTextEditor } from '../forms/FormTextEditor'
 import { ErrorNotice, Loading } from '../workspace/Elements'
+import { useIndustryOptions } from './useIndustryOptions'
 
-function IndustryField({ path, disabled }) {
-  const resource = useResource(queryPath(path, { limit: 50 }))
+function IndustryField({ disabled }) {
+  const resource = useIndustryOptions()
   const items = resource.data?.items || []
   const industryId = useWatch({ name: 'industryId' }) || ''
 
+  if (resource.loading && !items.length) return <Loading variant="field" label="Loading industries…" />
   return (
-    <>
+    <div>
       <ErrorNotice error={resource.error} retry={resource.reload} />
-      {resource.loading && !items.length ? (
-        <Loading variant="field" label="Loading industries…" />
-      ) : (
-        <FormSelectField
-          name="industryId"
-          label="Industry"
-          disabled={disabled || Boolean(resource.error)}
-        >
-          <option value="">Select industry</option>
-          {industryId &&
-            !items.some(
-              (item) => String(item.id || item._id) === String(industryId),
-            ) && <option value={industryId}>Current selection</option>}
-          {items.map((item) => (
-            <option key={item.id || item._id} value={item.id || item._id}>
-              {item.label || item.name}
-            </option>
-          ))}
-        </FormSelectField>
-      )}
-    </>
+      <FormSelectField name="industryId" label="Industry" disabled={disabled || Boolean(resource.error)}>
+        <option value="">Not set</option>
+        {industryId && !items.some(item => String(item.id || item._id) === String(industryId)) && (
+          <option value={industryId}>Current industry</option>
+        )}
+        {items.map(item => (
+          <option key={item.id || item._id} value={item.id || item._id}>{item.label || item.name}</option>
+        ))}
+      </FormSelectField>
+    </div>
   )
 }
 
-function ClientDuplicateHints() {
+// Similar names already in the workspace, so nobody adds the same company twice.
+function ClientDuplicateHints({ excludeId }) {
   const workspace = useWorkspace()
   const name = useWatch({ name: 'name' }) || ''
   const trimmed = name.trim()
   const debouncedName = useDebouncedValue(trimmed, 400)
   const waiting = Boolean(trimmed) && trimmed !== debouncedName
-  const resource = useResource(
-    debouncedName
-      ? queryPath(`${workspace.base}/clients/duplicate-candidates`, {
-          name: debouncedName,
-        })
-      : null,
-  )
-  const matches = resource.data?.items || []
+  const resource = useResource(debouncedName
+    ? queryPath(`${workspace.base}/clients/duplicate-candidates`, { name: debouncedName })
+    : null)
+  const matches = (resource.data?.items || []).filter(item => (item.id || item._id) !== excludeId)
   if (!trimmed) return null
-  if (waiting || resource.loading) {
-    return (
-      <p className="client-form-hint muted">Checking for similar clients…</p>
-    )
-  }
-  if (resource.error) {
-    return (
-      <p className="client-form-hint muted">
-        Could not check for duplicates. You can still save.
-      </p>
-    )
-  }
+  if (waiting || resource.loading) return <p className="client-form-hint muted">Checking for similar clients…</p>
+  if (resource.error) return <p className="client-form-hint muted">Could not check for similar clients. You can still save.</p>
   if (!matches.length) return null
   return (
     <aside className="client-form-duplicates" aria-label="Possible duplicates">
-      <p className="client-form-duplicates-title">Similar clients found</p>
-      <ul>
-        {matches.map((item) => {
-          const id = item.id || item._id
-          const label = [item.name, item.clientCode, item.accountLabel]
-            .filter(Boolean)
-            .join(' · ')
-          return (
-            <li key={id}>
-              <Link className="app-link" to={`/app/clients/${id}`}>
-                {label || 'Open client'}
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
+      <Info size={16} aria-hidden="true" />
+      <div>
+        <p className="client-form-duplicates-title">Already in your clients?</p>
+        <ul>
+          {matches.map(item => {
+            const id = item.id || item._id
+            return (
+              <li key={id}>
+                <TextLink to={`/app/clients/${id}`} target="_blank" rel="noreferrer">
+                  {[item.name, item.clientCode].filter(Boolean).join(' · ') || 'Open client'}
+                </TextLink>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
     </aside>
   )
 }
 
-/** Shared add/edit fields — must render inside AppFormProvider / FormProvider. */
-export function ClientFormFields({ disabled = false, autoFocusName = false, layout = 'dialog' }) {
-  const workspace = useWorkspace()
-  const isPage = layout === 'page'
-
+/** Name, industry, website and label. Must render inside an AppFormProvider. */
+export function ClientCompanyFields({ disabled = false, clientId }) {
   return (
-    <div className={`client-form-fields${isPage ? ' client-form-fields--page' : ''}`}>
-      {isPage && (
-        <header className="client-edit-section-heading">
-          <h2>Company details</h2>
-          <p>Keep the company profile up to date. Only the client name is required.</p>
-        </header>
-      )}
-      <fieldset className="form-grid client-profile-fields" disabled={disabled}>
-        <div className="client-form-name">
-          <FormTextField
-            name="name"
-            label="Client name"
-            required
-            maxLength={160}
-            autoFocus={autoFocusName}
-          />
-          <ClientDuplicateHints />
-        </div>
-        <FormTextField
-          name="accountLabel"
-          label="Account label"
-          maxLength={120}
-        />
-        <FormTextField
-          name="website"
-          label="Website"
-          type="url"
-          maxLength={300}
-          placeholder="https://example.com"
-        />
-        <div>
-          <IndustryField
-            path={`${workspace.base}/clients/industry-options`}
-          />
-        </div>
-      </fieldset>
-      <FormTextEditor
-        name="notesHtml"
-        label="Notes"
-        className={isPage ? 'client-edit-notes' : ''}
-        hint={isPage ? 'Add useful context and preferences for your team.' : undefined}
-        rows={5}
-        placeholder="Write a note…"
-        readOnly={disabled}
-      />
+    <div className="form-grid client-company-fields">
+      <div className="client-form-name">
+        <FormTextField name="name" label="Client name" required maxLength={160} disabled={disabled}
+          placeholder="Company or organization name" autoComplete="organization" />
+        <ClientDuplicateHints excludeId={clientId} />
+      </div>
+      <IndustryField disabled={disabled} />
+      <FormTextField name="website" label="Website" maxLength={300} disabled={disabled} placeholder="acme.com" inputMode="url" />
+      <FormTextField name="accountLabel" label="Account label" maxLength={120} disabled={disabled}
+        placeholder="e.g. Key account" hint="Optional tag your team uses." />
     </div>
+  )
+}
+
+export function ClientNotesField({ disabled = false, rows = 5 }) {
+  return (
+    <FormTextEditor
+      name="notesHtml"
+      label="Notes"
+      hint="Preferences and anything your team should know. Only your team sees these."
+      rows={rows}
+      placeholder="e.g. Prefers navy and white. Always send a proof first."
+      readOnly={disabled}
+    />
   )
 }

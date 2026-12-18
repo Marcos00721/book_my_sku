@@ -109,7 +109,7 @@ Products Images tab example: [`src/pages/workspace/ProductMedia.jsx`](src/pages/
 | `/admin` | AdminPage (+ `?section=`) |
 | `/app` | Workspace (Overview) |
 | `/app/leads` | Leads (backend Inquiries): company search, stage filters and cursor pagination |
-| `/app/clients`, `/app/clients/:id`, `/app/clients/:id/edit` | Clients |
+| `/app/clients`, `/app/clients/:id` | Clients (list keeps `q`, `status`, `sort`, `page` in the URL; client page keeps `tab`, `edit=1`, `add`; the old `/edit` address redirects to `?edit=1`) |
 | `/app/suppliers`, `/app/suppliers/:id` | Suppliers |
 | `/app/products`, `/app/products/:id`, `/app/products/:id/edit` | Products (Custom Product) |
 | `/app/decoration-matrices`, `.../:id` | Decoration |
@@ -139,14 +139,16 @@ Products Images tab example: [`src/pages/workspace/ProductMedia.jsx`](src/pages/
 - Client list API lives only in `fetchClients` thunk (pages through `state=all`)
 
 ## Client section components
-- `src/pages/workspace/ClientsPage.jsx` — list page
-- `src/pages/workspace/ClientDetailPage.jsx` — detail + contacts tabs
-- `src/components/clients/ClientTable.jsx` / `ClientRow.jsx` / `ClientSearch.jsx` / `ClientForm.jsx` / `ClientFormFields.jsx`
-- Add = dialog `ClientForm`; Edit = page `ClientEditPage` (`/app/clients/:id/edit`); shared fields in `ClientFormFields`
-- Tab editors (RHF): `ContactEditor`, `AddressEditor`, `ManagementEditor`, `NoteEditor`
+- `src/pages/workspace/ClientsPage.jsx`: list. Search runs in the browser over the whole list (any part of name, code or label) and updates as you type. CSV export of the filtered list.
+- `src/pages/workspace/ClientDetailPage.jsx`: client page with tabs Overview, Projects, Contacts, Addresses, Shipping accounts, Activity. Edit opens `ClientForm` in a window (`?edit=1`).
+- Tabs: `ClientOverview.jsx` ("Get ready to quote" checklist, account, main contacts, default addresses, notes), `ClientProjects.jsx`, `ClientContacts.jsx`, `ClientAddresses.jsx`, `ClientShippingAccounts.jsx` (`/shipping-account-owners` API), `ClientActivity.jsx`
+- Contacts and addresses load every page at once (`readAllPages`), then search and filter in the browser.
+- `src/components/clients/ClientForm.jsx`: Add client (optional first contact and billing address, made the defaults after the client is saved) and Edit client. Fields in `ClientFormFields.jsx`, address fields in `AddressFields.jsx`.
+- Window editors (RHF): `ContactEditor` (can set primary/billing role), `AddressEditor` (can set default billing/shipping), `ManagementEditor` (relationship, archive, restore)
+- Shared words and helpers: `src/components/clients/clientText.js` (relationship labels, search matching, phone links, CSV)
+- Styles: `src/styles/clients.css`
 - Activity: `src/utils/activityDisplay.js` formats labels and hides MongoDB ids
 - Forms: `useAppForm` + client/contact/tab schemas
-- Related: `ClientManagement.jsx`, `ClientAddresses.jsx`, `ClientActivity.jsx`, `ClientContactDefaults.jsx`
 
 ## Redux — custom products (Products)
 - Slice: `src/store/customProductSlice.ts` — `products`, `loading`, `error`, `loaded`, `organizationId`

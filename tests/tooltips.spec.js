@@ -22,6 +22,7 @@ async function setup(page, mode) {
     }
     else if (path.endsWith('/access')) data = { writesAllowed: true, state: 'normal' }
     else if (path === base) data = { _id: clientId, name: 'Acme Client', status: 'active', __v: 1 }
+    else if (path === `${base}/contacts`) data = { items: [{ _id: 'contact', name: 'Alex Smith', email: 'alex@example.com', active: true, __v: 1 }], next: null }
     else if (path === `${base}/addresses`) data = { items: [{
       id: 'incomplete', label: 'Warehouse', active: true, usage: 'shipping',
       readiness: { complete: false, missingFields: ['address.line1'] }, address: {},
@@ -56,25 +57,30 @@ for (const mode of ['light', 'dark']) {
       await expect(scope).toBeFocused()
 
       await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
-      const search = page.getByRole('searchbox', { name: 'Search contacts', exact: true })
-      await search.focus()
-      await expect(visibleTip).toHaveText('Name search is case-sensitive.')
-      await expect(search).not.toHaveAttribute('title')
+      const refresh = page.getByRole('button', { name: 'Refresh contacts', exact: true })
+      // Hints show on keyboard focus, so reach the button with the keyboard.
+      await refresh.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(refresh).toBeFocused()
+      // The hint of the control just left fades out a moment later, so name the one expected.
+      const refreshTip = page.getByRole('tooltip', { name: 'Refresh contacts' })
+      await expect(refreshTip).toBeVisible()
+      await expect(refresh).not.toHaveAttribute('title')
       await page.keyboard.press('Escape')
       await expect(visibleTip).toHaveCount(0)
-      const searchAction = page.getByRole('button', { name: 'Search contacts', exact: true })
-      await searchAction.hover()
-      await expect(visibleTip).toHaveText('Search contacts')
+      await refresh.hover()
+      await expect(visibleTip).toHaveText('Refresh contacts')
       // Moving onto the hint keeps it visible, so it can be read at high zoom.
       await visibleTip.hover()
-      await expect(visibleTip).toHaveText('Search contacts')
+      await expect(visibleTip).toHaveText('Refresh contacts')
       await page.keyboard.press('Escape')
 
-      await page.getByRole('tab', { name: 'Saved addresses', exact: true }).click()
-      const disabled = page.getByRole('button', { name: 'Use for shipping', exact: true })
+      await page.getByRole('tab', { name: 'Addresses', exact: true }).click()
+      const disabled = page.getByRole('button', { name: 'Make Warehouse the default shipping address', exact: true })
       await expect(disabled).toBeDisabled()
       await disabled.hover()
-      await expect(visibleTip).toHaveText('Complete this address before setting it as a default.')
+      await expect(visibleTip).toHaveText('Complete this address before making it a default.')
       await expect(disabled).not.toHaveAttribute('title')
       expect(errors).toEqual([])
     })

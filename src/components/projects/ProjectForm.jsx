@@ -21,11 +21,13 @@ import '../../styles/projects.css'
  * Only the client and the name are needed; everything else is optional and clearly marked.
  * `saved(receipt)` runs after a successful save.
  */
-export function ProjectForm({ project, close, saved }) {
+export function ProjectForm({ project, clientId: presetClientId = '', close, saved }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const clientPanel = useRef(null)
   const isEdit = Boolean(project)
+  // Started from a client's page: that client is fixed, like when editing.
+  const clientFixed = isEdit || Boolean(presetClientId)
 
   const initialAssignments = isEdit ? savedAssignments(project) : {}
   const [contactId, setContactId] = useState(project?.contactId || '')
@@ -38,7 +40,7 @@ export function ProjectForm({ project, close, saved }) {
       name: project?.name || '',
       brief: project?.brief || '',
       requestedInHandsDate: project?.requestedInHandsDate || '',
-      clientId: project?.clientId || '',
+      clientId: project?.clientId || presetClientId,
     },
   })
   const clientId = form.watch('clientId')
@@ -104,8 +106,8 @@ export function ProjectForm({ project, close, saved }) {
       <div className="project-create-body">
         <section ref={clientPanel} className="project-create-section" aria-labelledby="project-form-who">
           <h3 id="project-form-who"><span className="project-form-number" aria-hidden="true">1</span>Who is it for?</h3>
-          {isEdit
-            ? <div className="project-locked-client"><span className="muted">Client</span><ProjectClient clientId={project.clientId} /></div>
+          {clientFixed
+            ? <div className="project-locked-client"><span className="muted">Client</span><ProjectClient clientId={clientId} /></div>
             : <ReferenceSelect path={`${workspace.base}/clients`} label="Client" required compact value={clientId}
                 query={{ state: 'active' }} disabled={locked} error={form.formState.errors.clientId?.message}
                 labelFor={item => [item.name, item.clientCode].filter(Boolean).join(' · ')}

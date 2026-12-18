@@ -143,11 +143,11 @@ test('client mutations recover an uncertain response with the same UUID and body
       : route.fulfill({ status: 201, json: { data: client } })
   })
   await page.goto('/app/clients')
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'Add client', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Client name').fill('Acme Promotions')
   await dialog
-    .getByRole('button', { name: 'Create', exact: true })
+    .getByRole('button', { name: 'Add client', exact: true })
     .click()
   await expect(dialog.getByLabel('Client name')).toBeDisabled()
   await dialog.getByRole('button', { name: 'Dismiss error', exact: true }).click()
@@ -188,15 +188,14 @@ test('restricted billing preserves reads while hiding client writes', async ({
     page.getByRole('link', { name: 'Acme Promotions', exact: true }),
   ).toBeVisible()
   await expect(
-    page.getByRole('button', { name: 'Create', exact: true }),
+    page.getByRole('button', { name: 'Add client', exact: true }),
   ).toHaveCount(0)
   await expect(
     page.getByText('Workspace changes are paused.', { exact: false }),
   ).toBeVisible()
   await page.getByRole('link', { name: 'Acme Promotions', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Rename client' })).toHaveCount(
-    0,
-  )
+  await expect(page.getByRole('heading', { name: 'Acme Promotions', level: 1 })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Edit|Start a project)$/ })).toHaveCount(0)
 })
 
 test('background billing verification keeps Create and the current draft mounted', async ({ page }) => {
@@ -221,7 +220,7 @@ test('background billing verification keeps Create and the current draft mounted
     await route.fulfill({ json: { data: { billingEligible: true } } })
   })
   await page.goto('/app/clients')
-  const create = page.getByRole('button', { name: 'Create', exact: true })
+  const create = page.locator('.page-heading').getByRole('button', { name: 'Add client', exact: true })
   await expect(create).toBeVisible()
   const createNode = await create.elementHandle()
   await create.click()
@@ -267,10 +266,10 @@ for (const outcome of ['restricted', 'unverified', 'failed']) {
       return route.fulfill({ json: { data: { billingEligible: false } } })
     })
     await page.goto('/app/clients')
-    await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add client', exact: true })).toBeVisible()
     access = { state: 'unverified', writesAllowed: false, nextAction: 'refresh_billing' }
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add client', exact: true })).toHaveCount(0)
     await expect(page.getByText('Workspace changes are paused.', { exact: false })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Acme Promotions', exact: true })).toBeVisible()
     expect(refreshes).toBe(1)
@@ -299,7 +298,7 @@ test('initial stale billing is verified before showing workspace write actions',
     return route.fulfill({ json: { data: { billingEligible: true } } })
   })
   await page.goto('/app/clients')
-  await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add client', exact: true })).toBeVisible()
   expect(refreshes).toBe(1)
 })
 
@@ -317,7 +316,7 @@ test('members with stale billing keep reads without attempting an owner billing 
   })
   await page.goto('/app/clients')
   await expect(page.getByRole('link', { name: 'Acme Promotions', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add client', exact: true })).toHaveCount(0)
   expect(refreshes).toBe(0)
 })
 
@@ -366,7 +365,7 @@ test('permission denial refreshes effective permissions without legacy role fall
   ).toBeVisible()
 })
 
-test('client prefix search keeps opaque cursors with the same search and resets them on a new search', async ({
+test('client search matches any part of the name as you type and stays in the address', async ({
   page,
 }) => {
   await workspace(page)
@@ -376,24 +375,35 @@ test('client prefix search keeps opaque cursors with the same search and resets 
     queries.push(Object.fromEntries(params))
     return route.fulfill({
       json: {
-        data: {
-          items: [client],
-          next: params.has('after') ? null : 'opaque-client-cursor',
-        },
+        data: params.has('after')
+          ? { items: [{ ...client, _id: '507f1f77bcf86cd799439022', name: 'Studio Supplies', clientCode: 'CL-0042' }], next: null }
+          : { items: [client], next: 'opaque-client-cursor' },
       },
     })
   })
   await page.goto('/app/clients')
-  await page.getByLabel('Search clients').fill('Ac')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect.poll(() => queries.at(-1)?.search).toBe('Ac')
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect.poll(() => queries.at(-1)?.after).toBe('opaque-client-cursor')
-  expect(queries.at(-1).search).toBe('Ac')
-  await page.getByLabel('Search clients').fill('Other')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect.poll(() => queries.at(-1)?.search).toBe('Other')
-  expect(queries.at(-1).after).toBeUndefined()
+  // Every page is read up front, following the server's cursor.
+  await expect(page.getByRole('link', { name: 'Studio Supplies', exact: true })).toBeVisible()
+  expect(queries.map((query) => query.after)).toEqual([undefined, 'opaque-client-cursor'])
+  const search = page.getByLabel('Search clients')
+  await search.fill('PROMO')
+  await expect(page.getByRole('link', { name: 'Acme Promotions', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Studio Supplies', exact: true })).toHaveCount(0)
+  await expect(page).toHaveURL(/[?&]q=PROMO(&|$)/)
+  await search.fill('0042')
+  await expect(page.getByRole('link', { name: 'Studio Supplies', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Acme Promotions', exact: true })).toHaveCount(0)
+  await expect(page).toHaveURL(/[?&]q=0042(&|$)/)
+  await page.reload()
+  await expect(page.getByLabel('Search clients')).toHaveValue('0042')
+  await expect(page.getByRole('link', { name: 'Studio Supplies', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Acme Promotions', exact: true })).toHaveCount(0)
+  await page.getByLabel('Search clients').fill('nothing like this')
+  await expect(page.getByRole('heading', { name: 'No clients match “nothing like this”' })).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).first().click()
+  await expect(page.getByRole('link', { name: 'Acme Promotions', exact: true })).toBeVisible()
+  await expect(page).toHaveURL('/app/clients')
+  expect(queries.every((query) => !query.search)).toBe(true)
 })
 
 test('contact edits use server revisions and clear optional fields explicitly', async ({
@@ -430,8 +440,8 @@ test('contact edits use server revisions and clear optional fields explicitly', 
   await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
   await page.getByRole('button', { name: 'Edit Alex Smith', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Email address').fill('')
-  await dialog.getByRole('button', { name: 'Save' }).click()
+  await dialog.getByLabel('Email', { exact: true }).fill('')
+  await dialog.getByRole('button', { name: 'Save contact' }).click()
   await expect(dialog.getByRole('alert')).toContainText('VERSION_CONFLICT')
   expect(submitted).toEqual({
     name: contact.name,
@@ -442,7 +452,7 @@ test('contact edits use server revisions and clear optional fields explicitly', 
   })
 })
 
-test('address creation selects supported geography and can become both defaults', async ({
+test('address creation selects supported geography and becomes both defaults in the same step', async ({
   page,
 }) => {
   await workspace(page)
@@ -476,14 +486,14 @@ test('address creation selects supported geography and can become both defaults'
     return route.fulfill({ json: { data: { ...client, __v: 3 } } })
   })
   await page.goto(`/app/clients/${clientId}`)
-  await page.getByRole('tab', { name: 'Saved addresses' }).click()
-  await page.getByRole('button', { name: 'Add address' }).click()
+  await page.getByRole('tab', { name: 'Addresses', exact: true }).click()
+  await page.getByRole('button', { name: 'Add address' }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog
-    .getByLabel('Label', { exact: true })
+    .getByLabel('Address name', { exact: true })
     .fill('QA Billing and Shipping')
-  await dialog.getByLabel('Company name', { exact: true }).fill('Acme Promotions')
-  await dialog.getByRole('button', { name: 'Address type', exact: true }).click()
+  await expect(dialog.getByLabel('Company name', { exact: true })).toHaveValue('Acme Promotions')
+  await dialog.getByRole('button', { name: 'Used for', exact: true }).click()
   await dialog.getByRole('option', { name: 'Billing & shipping', exact: true }).click()
   await dialog
     .getByLabel('Address line 1', { exact: true })
@@ -503,8 +513,11 @@ test('address creation selects supported geography and can become both defaults'
   await dialog.getByRole('option', { name: 'United States', exact: true }).click()
   await dialog.getByRole('button', { name: 'State', exact: true }).click()
   await dialog.getByRole('option', { name: 'Texas', exact: true }).click()
+  // The client has no defaults yet, so the new address offers to be both.
+  await expect(dialog.getByRole('checkbox', { name: 'Make this the default billing address' })).toBeChecked()
+  await expect(dialog.getByRole('checkbox', { name: 'Make this the default shipping address' })).toBeChecked()
   await dialog
-    .getByRole('button', { name: 'Save', exact: true })
+    .getByRole('button', { name: 'Add address', exact: true })
     .click()
   await expect(dialog).toHaveCount(0)
   expect(submitted.address).toMatchObject({
@@ -514,12 +527,6 @@ test('address creation selects supported geography and can become both defaults'
     postalCode: '78701',
   })
   expect(submitted.address).not.toHaveProperty('region')
-  await page.getByRole('button', { name: 'Use for both' }).click()
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Confirm', exact: true })
-    .click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(defaults).toEqual({
     expectedVersion: 2,
     billing: { addressId, expectedRevision: 0 },
@@ -557,15 +564,12 @@ test('shared address defaults send the exact client and address revisions', asyn
     })
   })
   await page.goto(`/app/clients/${clientId}`)
-  await page.getByRole('tab', { name: 'Saved addresses' }).click()
+  await page.getByRole('tab', { name: 'Addresses', exact: true }).click()
   await expect(
     page.getByText('Billing & shipping', { exact: true }),
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Use for both' }).click()
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Confirm', exact: true })
-    .click()
+  // No confirmation: the change is easy to undo from the same buttons.
+  await page.getByRole('button', { name: 'Use Main office for billing and shipping' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(submitted).toEqual({
     expectedVersion: 2,
@@ -753,7 +757,7 @@ test('dark workspace action and theme icons stay visible before hover', async ({
   await workspace(page)
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
   await page.goto('/app/clients')
-  const action = page.locator('.data-table .icon-button').first()
+  const action = page.getByRole('button', { name: 'Refresh clients' })
   await expect(action).toBeVisible()
   await expect(action).toHaveCSS('opacity', '1')
   expect(await contrastRatio(action.locator('svg'), 'stroke')).toBeGreaterThanOrEqual(3)

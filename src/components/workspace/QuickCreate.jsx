@@ -79,7 +79,7 @@ export function QuickCreate() {
     requestAnimationFrame(() => trigger.current?.focus())
   }
 
-  function saved(record) {
+  function saved(record, extra = {}) {
     close()
     if (!workspace.can(`${selected.area}.view`)) return
     if (selected.refresh) dispatch(selected.refresh({ base: workspace.base, force: true }))
@@ -87,6 +87,8 @@ export function QuickCreate() {
       navigate(`/app/projects/${record.reference}`, { state: { createdProject: true } })
     } else if (selected.key === 'lead') {
       navigate('/app/leads', { state: { createdLead: record.targetId || record._id || record.id || crypto.randomUUID() } })
+    } else if (selected.key === 'client') {
+      navigate(`/app/clients/${record._id}`, { state: { flash: 'Client added.', warning: extra?.warning } })
     } else {
       navigate(`/app/${selected.route}/${record._id || record.id}`)
     }
