@@ -15,7 +15,7 @@
 }
 .leads-filters-heading { justify-content: space-between; gap: var(--space-xs); margin-bottom: var(--space-sm); }
 .leads-filter-title { flex-wrap: wrap; gap: var(--space-xs); color: rgb(var(--color-text-muted)); }
-.leads-filter-title h2, .leads-results-title h2 { margin: 0; color: rgb(var(--color-text-base)); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.leads-filter-title h2 { margin: 0; color: rgb(var(--color-text-base)); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
 .leads-filter-count {
   padding: var(--space-micro) var(--space-xs);
   border-radius: var(--radius-pill);
@@ -28,11 +28,11 @@
 .leads-clear-filters.crm-button { flex-shrink: 0; padding-inline: var(--space-xs); }
 .leads-filter-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(10rem, 13rem);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
   align-items: end;
 }
-.leads-filter-fields--with-owner { grid-template-columns: minmax(0, 1fr) minmax(10rem, 12rem) minmax(12rem, 15rem); }
+.leads-filter-fields--with-owner { grid-template-columns: minmax(0, 1fr) minmax(12rem, 15rem); }
 .leads-filter-fields > *, .lead-owner-picker--filter { min-width: 0; }
 .leads-search-hint {
   margin: var(--space-sm) 0 0;
@@ -41,8 +41,7 @@
   line-height: var(--line-height-normal);
 }
 .leads-results-heading { justify-content: space-between; padding: var(--space-md) var(--space-lg); }
-.leads-results-title { flex-wrap: wrap; gap: var(--space-xs) var(--space-md); }
-.leads-results-title h2 { font-size: var(--font-size-base); }
+.leads-results-title { flex-wrap: wrap; gap: var(--space-xs) var(--space-md); min-width: 0; }
 .leads-sort-label { gap: var(--space-tiny); color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); white-space: nowrap; }
 .leads-results { padding: 0 var(--space-lg) var(--space-md); }
 .leads-results .data-table th { padding: var(--space-sm) var(--space-md); font-size: var(--font-size-sm); }
@@ -65,10 +64,6 @@
 .lead-created {
   white-space: nowrap;
 }
-@media (max-width: 1100px) {
-  .leads-filter-fields--with-owner { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .leads-filter-fields--with-owner .leads-search { grid-column: 1 / -1; }
-}
 @media (max-width: 600px) {
   .leads-page > .page-heading > .actions { width: 100%; }
   .leads-page > .page-heading > .actions > button { flex: 1; }
@@ -78,7 +73,11 @@
   .leads-filters-heading { align-items: flex-start; }
   .leads-filter-title { min-height: var(--size-control); align-content: center; }
   .leads-results-heading { padding: var(--space-md); }
-  .leads-results-title { flex-direction: column; align-items: flex-start; }
+  /* Phones: the stage pills take the whole width; "Newest first" and Refresh share the row under them. */
+  .leads-results-heading { flex-wrap: wrap; }
+  .leads-results-title { display: contents; }
+  .leads-results-heading > .status-pills { flex: 1 1 100%; }
+  .leads-results-heading > button { margin-left: auto; }
   .leads-results { padding-inline: var(--space-md); }
   .leads-results .data-table td, .leads-results .data-table th { padding: var(--space-sm); }
   .leads-results .table-bottom { flex-wrap: wrap; gap: var(--space-sm); }

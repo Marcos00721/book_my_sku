@@ -8,7 +8,7 @@
 .client-directory.panel { padding: 0; }
 .client-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(9rem, 11rem) minmax(10rem, 12rem);
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 12rem);
   gap: var(--space-md);
   align-items: end;
   padding: var(--space-md) var(--space-lg);
@@ -26,23 +26,7 @@
   gap: var(--space-sm);
   padding: var(--space-md) var(--space-lg);
 }
-.client-results-heading h2 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin: 0;
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
-}
-.client-results-count {
-  padding: var(--space-micro) var(--space-xs);
-  border-radius: var(--radius-pill);
-  background: rgb(var(--color-surface-muted));
-  color: rgb(var(--color-text-muted));
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
-}
-.client-results-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.client-results-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-left: auto; }
 .client-results { padding: 0 var(--space-lg) var(--space-md); }
 .client-results .data-table th { padding: var(--space-sm) var(--space-md); font-size: var(--font-size-sm); }
 .client-results .data-table td { padding: var(--space-sm) var(--space-md); vertical-align: middle; }
@@ -91,14 +75,10 @@
 @container (max-width: 860px) {
   .client-results .data-table .client-col-wide { display: none; }
 }
-@media (max-width: 760px) {
-  .client-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .client-filters .client-search { grid-column: 1 / -1; }
-}
 @media (max-width: 600px) {
   .clients-page > .page-heading > .actions { width: 100%; }
   .clients-page > .page-heading > .actions > button { flex: 1; }
-  .client-filters { gap: var(--space-sm); padding: var(--space-sm) var(--space-md) var(--space-md); }
+  .client-filters { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-sm) var(--space-md) var(--space-md); }
   .client-results-heading { padding: var(--space-md); }
   .client-results { padding-inline: var(--space-md); }
   .client-results .data-table td, .client-results .data-table th { padding: var(--space-sm); }

@@ -10,6 +10,7 @@ import { ClientForm } from '../../components/clients/ClientForm'
 import { useIndustryOptions } from '../../components/clients/useIndustryOptions'
 import { clientMatches, clientsCsv, downloadText } from '../../components/clients/clientText'
 import { OffsetPager } from '../../components/workspace/OffsetPager'
+import { StatusPills } from '../../components/workspace/StatusPills'
 import {
   Action,
   Empty,
@@ -23,7 +24,8 @@ import {
 import '../../styles/clients.css'
 
 const PAGE_SIZE = 25
-const statuses = { active: 'Active', archived: 'Archived', all: 'All' }
+// The pills read like the product list's; the list opens on Active.
+const statuses = { all: 'All', active: 'Active', archived: 'Archived' }
 const sorts = { name: 'Name A–Z', newest: 'Newest first' }
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
@@ -114,10 +116,19 @@ export function ClientsPage() {
   useEffect(() => () => clearTimeout(searchTimer.current), [])
 
   // The list filters as you type; the URL catches up a moment later.
-  const filtered = useMemo(() => sortClients(
-    clients.filter(client => (status === 'all' || (client.status || 'active') === status) && clientMatches(client, draft)),
-    sort,
-  ), [clients, draft, status, sort])
+  // Each pill counts the clients it would show for the current search.
+  const { filtered, counts } = useMemo(() => {
+    const counts = { all: 0, active: 0, archived: 0 }
+    const matching = []
+    for (const client of clients) {
+      if (!clientMatches(client, draft)) continue
+      const state = client.status || 'active'
+      counts.all += 1
+      if (Object.hasOwn(counts, state)) counts[state] += 1
+      if (status === 'all' || state === status) matching.push(client)
+    }
+    return { filtered: sortClients(matching, sort), counts }
+  }, [clients, draft, status, sort])
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const page = Math.min(requestedPage, pageCount) - 1
   const pageItems = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
@@ -137,7 +148,7 @@ export function ClientsPage() {
 
   const canAdd = workspace.canWrite('clients.add')
   const searching = Boolean(draft.trim())
-  const narrowed = searching || status !== 'active'
+  const narrowed = searching || status === 'archived'
   const activeFilterCount = [searching, status !== 'active', sort !== 'name'].filter(Boolean).length
 
   function resetFilters() {
@@ -210,20 +221,18 @@ export function ClientsPage() {
               searchTimer.current = setTimeout(() => latestUpdate.current({ q: value.trim().slice(0, 80), page: '' }), 300)
             }}
           />
-          <Field label="Status" value={status} searchable={false}
-            onChange={(event) => updateParams({ status: event.target.value === 'active' ? '' : event.target.value, page: '' })}>
-            {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </Field>
           <Field label="Sort by" value={sort} searchable={false}
             onChange={(event) => updateParams({ sort: event.target.value === 'name' ? '' : event.target.value, page: '' })}>
             {Object.entries(sorts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Field>
         </div>
         <div className="client-results-heading">
-          <h2>
-            {searching ? 'Search results' : `${statuses[status]} clients`}
-            {loaded && <span className="client-results-count">{filtered.length}</span>}
-          </h2>
+          <StatusPills
+            label="Client status"
+            options={Object.entries(statuses).map(([value, label]) => ({ value, label, count: loaded ? counts[value] : undefined }))}
+            value={status}
+            onChange={value => updateParams({ status: value === 'active' ? '' : value, page: '' })}
+          />
           <div className="client-results-actions">
             {activeFilterCount > 0 && (
               <Action variant="text-button" onClick={resetFilters}>
@@ -256,7 +265,7 @@ export function ClientsPage() {
           ) : (
             <Empty
               icon={<Building2 size={24} aria-hidden="true" />}
-              title={searching ? `No clients match “${draft.trim()}”` : narrowed ? `No ${statuses[status].toLowerCase()} clients` : 'No clients yet'}
+              title={searching ? `No clients match “${draft.trim()}”` : narrowed ? 'No archived clients' : 'No clients yet'}
               action={narrowed ? (
                 <Action variant="secondary" onClick={resetFilters}>Clear filters</Action>
               ) : addButton ? (

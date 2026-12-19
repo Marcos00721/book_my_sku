@@ -1,13 +1,10 @@
 /* Supplier screens reuse the client layout (clients.css). These are the differences. */
 
-/* List: search, type, status and sort. */
-.client-filters.supplier-filters { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(8.5rem, 10.5rem)); }
-@media (max-width: 960px) {
-  .client-filters.supplier-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .client-filters.supplier-filters .client-search { grid-column: 1 / -1; }
-}
-@media (max-width: 600px) {
+/* List: search, type and sort (the status pills sit under them). */
+.client-filters.supplier-filters { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(9rem, 11rem)); }
+@media (max-width: 760px) {
   .client-filters.supplier-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .client-filters.supplier-filters .client-search { grid-column: 1 / -1; }
 }
 .supplier-list-types { display: flex; flex-wrap: wrap; gap: var(--space-micro); }
 .supplier-list-reach { display: grid; gap: var(--space-micro); min-width: 10rem; font-size: var(--font-size-sm); overflow-wrap: anywhere; }

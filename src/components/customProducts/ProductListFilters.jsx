@@ -1,9 +1,10 @@
 import { RefreshCw, RotateCcw, Search } from 'lucide-react'
 import { Action, Field } from '../workspace/Elements'
+import { StatusPills } from '../workspace/StatusPills'
 import { STATUSES } from './productFilters'
 
 /**
- * Search, supplier and category on one row; the status tabs, each with its count, under it.
+ * Search, supplier and category on one row; the status pills, each with its count, under it.
  *   filters   { search, status, supplier, category }
  *   change    (partial filters) => void
  *   counts    how many products each status tab would show
@@ -51,19 +52,12 @@ export function ProductListFilters({ filters, change, reset, suppliers, categori
         )}
       </div>
       <div className="product-statusbar">
-        <div className="product-status-tabs" role="group" aria-label="Product status">
-          {STATUSES.map(({ value, label }) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={filters.status === value}
-              onClick={() => change({ status: value })}
-            >
-              {label}
-              <span className="product-status-count">{counts[value] ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        <StatusPills
+          label="Product status"
+          options={STATUSES.map(({ value, label }) => ({ value, label, count: counts[value] ?? 0 }))}
+          value={filters.status}
+          onChange={(status) => change({ status })}
+        />
         <Action variant="icon-button" aria-label="Refresh products" title="Refresh" disabled={refreshing} onClick={refresh}>
           <RefreshCw size={16} aria-hidden="true" className={refreshing ? 'spin' : undefined} />
         </Action>

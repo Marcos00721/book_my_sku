@@ -311,6 +311,46 @@ test('the client CSV has the summary, payment terms and tax columns', async ({ p
   expect(rows).toContain('Blue Harbor,,,,,,,0,0,,Yes,Active,2026-11-02')
 })
 
+test('status pills count the clients for the search and keep the choice in the address', async ({ page }, testInfo) => {
+  const archived = {
+    _id: '507f1f77bcf86cd799439029', name: 'Cedar Old Office', status: 'archived', __v: 1, createdAt: '2026-09-01T00:00:00Z',
+    paymentTerms: null, taxExempt: false, summary: summary(),
+  }
+  await setup(page, { list: [...listClients, archived] })
+  await page.goto('/app/clients')
+  const pill = label => page.getByRole('group', { name: 'Client status' }).getByRole('button', { name: new RegExp(`^${label}`) })
+  // The list opens on Active, and each pill says how many it holds.
+  await expect(pill('Active')).toHaveAttribute('aria-pressed', 'true')
+  await expect(pill('All')).toContainText('4')
+  await expect(pill('Active')).toContainText('3')
+  await expect(pill('Archived')).toContainText('1')
+  await expect(page.getByRole('link', { name: 'Cedar Old Office', exact: true })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('client-list-1280.png') })
+  // On a phone the pills still fit without pushing the page sideways.
+  await page.setViewportSize({ width: 375, height: 800 })
+  await expect(pill('Archived')).toBeVisible()
+  expect(await noSideScroll(page)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('client-list-375.png'), fullPage: true })
+  await page.setViewportSize({ width: 1280, height: 720 })
+
+  // The counts follow the search.
+  await page.getByRole('searchbox', { name: 'Search clients' }).fill('cedar')
+  await expect(pill('All')).toContainText('2')
+  await expect(pill('Active')).toContainText('1')
+  await expect(pill('Archived')).toContainText('1')
+
+  await pill('Archived').click()
+  await expect(page).toHaveURL(/status=archived/)
+  await expect(page.getByRole('link', { name: 'Cedar Old Office', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Cedar Labs', exact: true })).toHaveCount(0)
+  await page.reload()
+  await expect(pill('Archived')).toHaveAttribute('aria-pressed', 'true')
+
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).first().click()
+  await expect(pill('Active')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('link', { name: 'Cedar Labs', exact: true })).toBeVisible()
+})
+
 test('counts the viewer cannot see stay hidden in the list', async ({ page }) => {
   const hidden = listClients.map(client => ({
     ...client,

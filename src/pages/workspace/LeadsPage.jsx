@@ -12,6 +12,7 @@ import { canAddLead, leadOwnerLabel, leadSourceLabel, leadStages as stages } fro
 import { LeadOwnerPicker } from '../../components/leads/LeadPickers'
 import { useLeadOwnerOptions } from '../../components/leads/useLeadOwnerOptions'
 import { LeadFormSettings } from '../../components/leads/LeadFormSettings'
+import { StatusPills } from '../../components/workspace/StatusPills'
 import {
   Action,
   CursorPager,
@@ -26,6 +27,8 @@ import {
 import '../../styles/leads.css'
 
 const objectId = /^[a-f\d]{24}$/i
+// No counts on the pills: leads come from the server a page at a time, so the totals aren't known.
+const stagePills = [{ value: '', label: 'All' }, ...Object.entries(stages).map(([value, { label }]) => ({ value, label }))]
 
 // The link carries the list's filters, so "Back to leads" returns to the same view.
 function LeadCompanyLink({ lead }) {
@@ -198,21 +201,6 @@ function LeadsDirectory({ path, onAdd }) {
               searchTimer.current = setTimeout(() => latestUpdate.current({ q: value.trim().slice(0, 80) }), 400)
             }}
           />
-          <Field
-            className="leads-stage"
-            label="Lead stage"
-            value={stage}
-            searchable={false}
-            onChange={(event) => {
-              updateParams({ stage: event.target.value })
-              setPagination({ filterKey: '', pages: [] })
-            }}
-          >
-            <option value="">All stages</option>
-            {Object.entries(stages).map(([value, { label }]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </Field>
           {canSeeOwners && (
             <LeadOwnerPicker label="Lead owner filter" emptyLabel="All owners" value={ownerId} resource={owners}
               onChange={value => updateParams({ owner: value })} filter />
@@ -222,7 +210,15 @@ function LeadsDirectory({ path, onAdd }) {
       </div>
       <div className="leads-results-heading">
         <div className="leads-results-title">
-          <h2>{filtered ? 'Filtered leads' : 'All leads'}</h2>
+          <StatusPills
+            label="Lead stage"
+            options={stagePills}
+            value={stage}
+            onChange={value => {
+              updateParams({ stage: value })
+              setPagination({ filterKey: '', pages: [] })
+            }}
+          />
           <span className="leads-sort-label"><ArrowDownWideNarrow size={14} aria-hidden="true" />Newest first</span>
         </div>
         <Action variant="secondary" aria-label="Refresh leads" onClick={resource.reload}>

@@ -95,6 +95,7 @@ async function setup(page) {
 }
 
 const supplierLink = (page, name) => page.getByRole('link', { name, exact: true })
+const statusPill = (page, label) => page.getByRole('group', { name: 'Supplier status' }).getByRole('button', { name: new RegExp(`^${label}`) })
 
 test('supplier list searches anywhere, keeps its filters in the URL and exports what it shows', async ({ page }) => {
   await setup(page)
@@ -102,7 +103,11 @@ test('supplier list searches anywhere, keeps its filters in the URL and exports 
   await expect(supplierLink(page, 'Acme Supply')).toBeVisible()
   await expect(supplierLink(page, 'Print Partner')).toBeVisible()
   await expect(supplierLink(page, 'Old Mills')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: /^Active suppliers/ })).toBeVisible()
+  // Each status pill counts its suppliers; the list opens on Active.
+  await expect(statusPill(page, 'Active')).toHaveAttribute('aria-pressed', 'true')
+  await expect(statusPill(page, 'All')).toContainText('3')
+  await expect(statusPill(page, 'Active')).toContainText('2')
+  await expect(statusPill(page, 'Archived')).toContainText('1')
 
   const search = page.getByRole('searchbox', { name: 'Search suppliers' })
   // The middle of a name, a website and phone digits all match.
@@ -123,7 +128,7 @@ test('supplier list searches anywhere, keeps its filters in the URL and exports 
   await page.getByRole('button', { name: 'Type', exact: true }).click()
   await page.getByRole('option', { name: 'Decorator', exact: true }).click()
   await expect(page).toHaveURL(/type=decorator/)
-  await expect(page.getByRole('heading', { name: /Active decorators/ })).toBeVisible()
+  await expect(statusPill(page, 'Active')).toContainText('1')
   await expect(supplierLink(page, 'Acme Supply')).toHaveCount(0)
 
   const download = page.waitForEvent('download')
@@ -141,8 +146,8 @@ test('supplier list searches anywhere, keeps its filters in the URL and exports 
   await expect(supplierLink(page, 'Acme Supply')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Clear filters', exact: true }).first().click()
-  await page.getByRole('button', { name: 'Status', exact: true }).click()
-  await page.getByRole('option', { name: 'All', exact: true }).click()
+  await statusPill(page, 'All').click()
+  await expect(page).toHaveURL(/status=all/)
   await expect(supplierLink(page, 'Old Mills')).toBeVisible()
 })
 
@@ -235,8 +240,7 @@ test('archiving updates the list without a refresh, and editing first never hide
   expect(state.writes.at(-1).body).toEqual({ website: 'https://printpartner.co.uk', expectedRevision: 2 })
   await expect(page.getByText('Changes saved.')).toBeVisible()
   await page.getByRole('link', { name: 'Back to suppliers', exact: true }).click()
-  await page.getByRole('button', { name: 'Status', exact: true }).click()
-  await page.getByRole('option', { name: 'All', exact: true }).click()
+  await statusPill(page, 'All').click()
   await expect(supplierLink(page, 'Old Mills')).toBeVisible()
   await expect(supplierLink(page, 'Print Partner')).toBeVisible()
 

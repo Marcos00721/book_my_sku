@@ -10,6 +10,7 @@ import { downloadText, phoneHref, phoneLabel } from '../../components/clients/cl
 import { SupplierEditor } from '../../components/suppliers/SupplierEditor'
 import { capabilityLabels, capabilityNames, supplierMatches, suppliersCsv } from '../../components/suppliers/supplierText'
 import { OffsetPager } from '../../components/workspace/OffsetPager'
+import { StatusPills } from '../../components/workspace/StatusPills'
 import {
   Action,
   Empty,
@@ -24,10 +25,10 @@ import '../../styles/clients.css'
 import '../../styles/suppliers.css'
 
 const PAGE_SIZE = 25
-const statuses = { active: 'Active', archived: 'Archived', all: 'All' }
+// The pills read like the product list's; the list opens on Active.
+const statuses = { all: 'All', active: 'Active', archived: 'Archived' }
 const types = { '': 'All types', ...capabilityLabels }
 const sorts = { name: 'Name A–Z', newest: 'Newest first' }
-const typePlurals = { '': 'suppliers', supplier: 'suppliers', decorator: 'decorators', fulfillment: 'fulfillment suppliers' }
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
 function sortSuppliers(suppliers, sort) {
@@ -105,13 +106,20 @@ export function SuppliersPage() {
   useEffect(() => () => clearTimeout(searchTimer.current), [])
 
   // The list filters as you type; the URL catches up a moment later.
-  const filtered = useMemo(() => sortSuppliers(
-    suppliers.filter(supplier =>
-      (status === 'all' || (supplier.status || 'active') === status) &&
-      (!type || (supplier.capabilities || []).includes(type)) &&
-      supplierMatches(supplier, draft)),
-    sort,
-  ), [suppliers, draft, status, type, sort])
+  // Each pill counts the suppliers it would show for the current search and type.
+  const { filtered, counts } = useMemo(() => {
+    const counts = { all: 0, active: 0, archived: 0 }
+    const matching = []
+    for (const supplier of suppliers) {
+      if (type && !(supplier.capabilities || []).includes(type)) continue
+      if (!supplierMatches(supplier, draft)) continue
+      const state = supplier.status || 'active'
+      counts.all += 1
+      if (Object.hasOwn(counts, state)) counts[state] += 1
+      if (status === 'all' || state === status) matching.push(supplier)
+    }
+    return { filtered: sortSuppliers(matching, sort), counts }
+  }, [suppliers, draft, status, type, sort])
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const page = Math.min(requestedPage, pageCount) - 1
   const pageItems = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
@@ -120,11 +128,8 @@ export function SuppliersPage() {
 
   const canAdd = workspace.canWrite('suppliers.add')
   const searching = Boolean(draft.trim())
-  const narrowed = searching || status !== 'active' || Boolean(type)
+  const narrowed = searching || status === 'archived' || Boolean(type)
   const activeFilterCount = [searching, status !== 'active', Boolean(type), sort !== 'name'].filter(Boolean).length
-  const heading = searching
-    ? 'Search results'
-    : `${statuses[status]} ${typePlurals[type]}`
 
   function resetFilters() {
     clearTimeout(searchTimer.current)
@@ -196,20 +201,18 @@ export function SuppliersPage() {
             onChange={(event) => updateParams({ type: event.target.value, page: '' })}>
             {Object.entries(types).map(([value, label]) => <option key={value || 'all'} value={value}>{label}</option>)}
           </Field>
-          <Field label="Status" value={status} searchable={false}
-            onChange={(event) => updateParams({ status: event.target.value === 'active' ? '' : event.target.value, page: '' })}>
-            {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </Field>
           <Field label="Sort by" value={sort} searchable={false}
             onChange={(event) => updateParams({ sort: event.target.value === 'name' ? '' : event.target.value, page: '' })}>
             {Object.entries(sorts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Field>
         </div>
         <div className="client-results-heading">
-          <h2>
-            {heading}
-            {loaded && <span className="client-results-count">{filtered.length}</span>}
-          </h2>
+          <StatusPills
+            label="Supplier status"
+            options={Object.entries(statuses).map(([value, label]) => ({ value, label, count: loaded ? counts[value] : undefined }))}
+            value={status}
+            onChange={value => updateParams({ status: value === 'active' ? '' : value, page: '' })}
+          />
           <div className="client-results-actions">
             {activeFilterCount > 0 && (
               <Action variant="text-button" onClick={resetFilters}>
