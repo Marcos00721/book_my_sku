@@ -60,7 +60,7 @@ const event = {
   ],
 }
 
-test('activity renders protected actor and changes as text, follows opaque cursors and clears on denial', async ({
+test('history opens in a window, renders protected actor and changes as text, follows opaque cursors and clears on denial', async ({
   page,
 }) => {
   await workspace(page)
@@ -107,31 +107,37 @@ test('activity renders protected actor and changes as text, follows opaque curso
     })
   })
   await page.goto(`/app/clients/${clientId}`)
-  await page.getByRole('tab', { name: 'Activity', exact: true }).click()
+  // History is a window, like on a product: there is no Activity tab.
+  await expect(page.getByRole('tab', { name: 'Activity', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'History' })
   await expect(
-    page.getByText('Detailed history unavailable before', { exact: false }),
+    history.getByText('Detailed history unavailable before', { exact: false }),
   ).toBeVisible()
+  // Each entry names the part that changed.
+  await expect(history.getByRole('heading', { name: 'Client renamed', exact: true })).toBeVisible()
   await expect(
-    page.getByText(/QA Tester.*actor-id/),
+    history.getByText(/QA Tester.*actor-id/),
   ).toBeVisible()
+  await history.getByText('View changes', { exact: true }).click()
   await expect(
-    page.getByText('<img src=x onerror=alert(1)>', { exact: true }),
+    history.getByText('<img src=x onerror=alert(1)>', { exact: true }),
   ).toBeVisible()
-  await expect(page.locator('article img')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Next activity' }).click()
+  await expect(history.locator('article img')).toHaveCount(0)
+  await history.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(
-    page.getByText(/Former member.*actor-id/),
+    history.getByText(/Former member.*actor-id/),
   ).toBeVisible()
   expect(seen.at(-1)).toEqual({ limit: '25', after: 'opaque_cursor_123' })
-  await page.getByRole('button', { name: 'Previous activity' }).click()
+  await history.getByRole('button', { name: 'Previous', exact: true }).click()
   await expect(
-    page.getByText(/QA Tester.*actor-id/),
+    history.getByText(/QA Tester.*actor-id/),
   ).toBeVisible()
   denied = true
-  await page.getByRole('button', { name: 'Refresh history' }).click()
+  await history.getByRole('button', { name: 'Refresh history' }).click()
   await expect(page.getByRole('alert')).toContainText('PERMISSION_DENIED')
   await expect(
-    page.getByText(/QA Tester.*actor-id/),
+    history.getByText(/QA Tester.*actor-id/),
   ).toHaveCount(0)
 })
 
@@ -149,7 +155,7 @@ test('members without Clients View do not request client details or activity', a
     page.getByRole('heading', { name: 'Access is limited', exact: true }),
   ).toBeVisible()
   await expect(
-    page.getByRole('tab', { name: 'Activity', exact: true }),
+    page.getByRole('button', { name: 'History', exact: true }),
   ).toHaveCount(0)
   expect(requests).toBe(0)
 })

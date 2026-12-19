@@ -4,7 +4,7 @@ import { useResource } from '../../hooks/useResource'
 import { queryPath } from '../../services/workspace'
 import { RichText } from '../common/RichText'
 import {
-  activityActorLabel, activityFieldLabel, formatActivityValue, historyActionLabel, readableKey,
+  activityActorLabel, activityEntityLabel, activityFieldLabel, formatActivityValue, historyActionLabel, readableKey,
 } from '../../utils/activityDisplay'
 import { Action, Empty, ErrorNotice, Field, ListSkeleton, Loading } from './Elements'
 import { Pagination } from './Pagination'
@@ -12,7 +12,7 @@ import { Pagination } from './Pagination'
 const valueText = (value, field) =>
   value == null || value === '' ? 'Not set' : formatActivityValue(value, field)
 
-const RICH_TEXT_FIELDS = new Set(['description', 'privateNotes', 'notesHtml'])
+const RICH_TEXT_FIELDS = new Set(['description', 'privateNotes', 'notesHtml', 'text'])
 const NAMED_FIELDS = new Set(['supplierId', 'categoryId'])
 
 /**
@@ -272,9 +272,18 @@ export function MutationRetry({ mutation, saved }) {
   ) : null
 }
 
+/** "Edited", or with the part of the record that changed: "Contact edited". */
+function eventTitle(event, showEntity) {
+  const action = historyActionLabel(event.action)
+  if (!showEntity || !event.entity?.type) return action
+  return `${activityEntityLabel(event.entity.type)} ${action.toLowerCase()}`
+}
+
 /**
  * A record's saved changes, newest first, in plain words.
  * `nameFor(field, id)` turns a saved supplier or category id into its name.
+ * `showEntity` names the part that changed, for records whose history also
+ * holds their contacts and addresses.
  */
 export function ActivityHistory({
   path,
@@ -283,6 +292,7 @@ export function ActivityHistory({
   actions = [],
   categoryOptions = [],
   nameFor,
+  showEntity = false,
 }) {
   const [pages, setPages] = useState([])
   const [action, setAction] = useState('')
@@ -371,7 +381,7 @@ export function ActivityHistory({
                 const rows = changeRows(event.changes, categoryName)
                 return (
                   <article className="panel activity-event" key={event.id}>
-                    <h3>{historyActionLabel(event.action)}</h3>
+                    <h3>{eventTitle(event, showEntity)}</h3>
                     <p>
                       {activityActorLabel(event.actor)}
                       {event.actor?.membershipStatus === 'former' && event.actor?.displayName ? ' (former member)' : ''}

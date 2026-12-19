@@ -59,7 +59,7 @@ test('Clients View exposes history but hides create, edit, archive and Contacts'
   const state = await setup(page, ['clients.view'])
   await page.goto(`/app/clients/${id}`)
   await expect(page.getByRole('heading', { name: state.name, exact: true })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Activity', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'History', exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Contacts', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Archive client|Change relationship/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Edit( notes)?$/ })).toHaveCount(0)

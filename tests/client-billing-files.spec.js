@@ -166,8 +166,8 @@ for (const width of [375, 1440]) {
       },
     })
     await expect(page.getByRole('heading', { name: 'Northwind Traders', level: 1 })).toBeVisible()
-    await expect(page.locator('.client-fact').filter({ hasText: 'Payment terms' })).toContainText('Net 45')
-    await expect(page.locator('.client-fact').filter({ hasText: 'Sales tax' })).toContainText('Tax exempt')
+    await expect(page.locator('.record-facts > div').filter({ hasText: 'Payment terms' })).toContainText('Net 45')
+    await expect(page.locator('.record-facts > div').filter({ hasText: 'Sales tax' })).toContainText('Tax exempt')
     expect(await noSideScroll(page)).toBe(true)
   })
 }
@@ -181,8 +181,8 @@ test('a plain new client sends only its name', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Add client', exact: true }).click()
   await expect(page).toHaveURL(`/app/clients/${newClientId}`)
   expect(writes.map(item => item.body)).toEqual([{ name: 'Plain Co' }])
-  await expect(page.locator('.client-fact').filter({ hasText: 'Payment terms' })).toContainText('Not set. Each quote and invoice gets its own terms.')
-  await expect(page.locator('.client-fact').filter({ hasText: 'Sales tax' })).toContainText('Charged as usual')
+  await expect(page.locator('.record-facts > div').filter({ hasText: 'Payment terms' })).toContainText('Not set. Each quote and invoice gets its own terms.')
+  await expect(page.locator('.record-facts > div').filter({ hasText: 'Sales tax' })).toContainText('Charged as usual')
 })
 
 test('without contact access, adding a client offers the billing address but not a contact', async ({ page }) => {
@@ -221,10 +221,10 @@ test('editing payment terms checks custom days and sends only what changed', asy
   expect(writes.map(item => item.body)).toEqual([
     { paymentTerms: { label: '50% deposit, balance net 30', days: 30 }, taxExempt: false, expectedVersion: 4 },
   ])
-  const terms = page.locator('.client-fact').filter({ hasText: 'Payment terms' })
+  const terms = page.locator('.record-facts > div').filter({ hasText: 'Payment terms' })
   await expect(terms).toContainText('50% deposit, balance net 30')
   await expect(terms).toContainText('Invoices are due 30 days after the invoice date.')
-  await expect(page.locator('.client-fact').filter({ hasText: 'Sales tax' })).toContainText('Charged as usual')
+  await expect(page.locator('.record-facts > div').filter({ hasText: 'Sales tax' })).toContainText('Charged as usual')
 
   // Clearing the terms sends null.
   await page.getByRole('button', { name: 'Edit', exact: true }).click()

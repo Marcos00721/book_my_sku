@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, Archive, ArrowLeft, CheckCircle2, Pencil, RotateCcw, X } from 'lucide-react'
+import { AlertTriangle, Archive, ArrowLeft, CheckCircle2, History, Pencil, RotateCcw, X } from 'lucide-react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useMutation } from '../../hooks/useMutation'
@@ -13,15 +13,16 @@ import { SupplierEditor } from '../../components/suppliers/SupplierEditor'
 import { capabilityNames } from '../../components/suppliers/supplierText'
 import {
   Action,
+  Dialog,
   ErrorNotice,
   Loading,
   PermissionDenied,
   StickyPageChrome,
 } from '../../components/workspace/Elements'
+import { ActivityHistory } from '../../components/workspace/RecordTools'
 import { SupplierOverview } from './SupplierOverview'
 import { SupplierContacts } from './SupplierContacts'
 import { SupplierAddresses } from './SupplierAddresses'
-import { SupplierActivity } from './SupplierActivity'
 import '../../styles/clients.css'
 import '../../styles/suppliers.css'
 
@@ -62,6 +63,7 @@ function SupplierRecord({ base }) {
   const { saveSupplier } = useSuppliers({ autoFetch: false })
   const lifecycle = useMutation()
   const [lastAction, setLastAction] = useState('')
+  const [showingHistory, setShowingHistory] = useState(false)
   const [flash, setFlash] = useState(() => location.state?.flash || '')
   const clearFlash = useCallback(() => setFlash(''), [])
   // The list's filters, so "Back to suppliers" returns to the same view.
@@ -116,7 +118,6 @@ function SupplierRecord({ base }) {
     { value: 'overview', label: 'Overview' },
     { value: 'contacts', label: 'Contacts' },
     { value: 'addresses', label: 'Addresses' },
-    { value: 'activity', label: 'Activity' },
   ]
   const requestedTab = searchParams.get('tab') || 'overview'
   const tab = tabItems.some(item => item.value === requestedTab) ? requestedTab : 'overview'
@@ -192,12 +193,21 @@ function SupplierRecord({ base }) {
           {facts.length > 0 && <span className="client-meta-facts">{facts.join(' · ')}</span>}
         </div>
       }
-      actions={canEdit && (
-        <Action variant="secondary" onClick={() => updateParams({ edit: '1' })}>
-          <Pencil size={15} aria-hidden="true" />
-          Edit details
-        </Action>
-      )}
+      // History is a window, like on a product, so there is one tab less.
+      actions={
+        <>
+          <Action variant="text-button" className="record-history-button" onClick={() => setShowingHistory(true)}>
+            <History size={16} aria-hidden="true" />
+            History
+          </Action>
+          {canEdit && (
+            <Action variant="secondary" onClick={() => updateParams({ edit: '1' })}>
+              <Pencil size={15} aria-hidden="true" />
+              Edit details
+            </Action>
+          )}
+        </>
+      }
       tabs={{ label: 'Supplier information', value: tab, onChange: value => openTab(value), items: tabItems }}
     >
       <div className="client-tab-panel" role="tabpanel" aria-label={tabLabel}>
@@ -210,17 +220,19 @@ function SupplierRecord({ base }) {
             openTab={openTab}
             onEdit={() => updateParams({ edit: '1' })}
             onArchive={() => changeStatus('archive')}
+            showHistory={() => setShowingHistory(true)}
           />
         ) : tab === 'contacts' ? (
           <SupplierContacts path={base} archived={archived} autoAdd={adding} doneAdding={doneAdding} />
-        ) : tab === 'addresses' ? (
-          <SupplierAddresses path={base} archived={archived} autoAdd={adding} doneAdding={doneAdding} />
         ) : (
-          <section className="panel">
-            <SupplierActivity path={base} />
-          </section>
+          <SupplierAddresses path={base} archived={archived} autoAdd={adding} doneAdding={doneAdding} />
         )}
       </div>
+      {showingHistory && (
+        <Dialog title="History" description={`Every saved change to ${supplier.name}, its contacts and addresses.`} size="lg" close={() => setShowingHistory(false)}>
+          <ActivityHistory title="Changes" path={`${base}/activity`} showEntity />
+        </Dialog>
+      )}
       {editing && (
         <SupplierEditor
           path={base}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Archive, ArrowLeft, CheckCircle2, FolderPlus, Pencil, RotateCcw, X } from 'lucide-react'
+import { AlertTriangle, Archive, ArrowLeft, CheckCircle2, FolderPlus, History, Pencil, RotateCcw, X } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useClients } from '../../hooks/useClients'
@@ -13,18 +13,19 @@ import { relationships } from '../../components/clients/clientText'
 import { ProjectForm } from '../../components/projects/ProjectForm'
 import {
   Action,
+  Dialog,
   ErrorNotice,
   Loading,
   PermissionDenied,
   StickyPageChrome,
 } from '../../components/workspace/Elements'
+import { ActivityHistory } from '../../components/workspace/RecordTools'
 import { ClientOverview } from './ClientOverview'
 import { ClientProjects } from './ClientProjects'
 import { ClientContacts } from './ClientContacts'
 import { ClientAddresses } from './ClientAddresses'
 import { ClientShippingAccounts } from './ClientShippingAccounts'
 import { ClientFiles } from './ClientFiles'
-import { ClientActivity } from './ClientActivity'
 import '../../styles/clients.css'
 
 export function ClientDetailPage() {
@@ -71,6 +72,7 @@ function ClientRecord({ path }) {
   const [listSearch] = useState(() => (typeof location.state?.clientsSearch === 'string' ? location.state.clientsSearch : ''))
   const [command, setCommand] = useState(null)
   const [startingProject, setStartingProject] = useState(false)
+  const [showingHistory, setShowingHistory] = useState(false)
 
   // The tab, the edit window and "add a billing address" links live in the URL.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -121,7 +123,6 @@ function ClientRecord({ path }) {
     { value: 'addresses', label: 'Addresses' },
     { value: 'shipping', label: 'Shipping accounts' },
     { value: 'files', label: 'Files' },
-    { value: 'activity', label: 'Activity' },
   ]
   const requestedTab = searchParams.get('tab') || 'overview'
   const tab = tabItems.some(item => item.value === requestedTab) ? requestedTab : 'overview'
@@ -173,8 +174,13 @@ function ClientRecord({ path }) {
           {facts.length > 0 && <span className="client-meta-facts">{facts.join(' · ')}</span>}
         </div>
       }
-      actions={(canEdit || canStartProject) && (
+      // History is a window, like on a product, so there is one tab less.
+      actions={
         <>
+          <Action variant="text-button" className="record-history-button" onClick={() => setShowingHistory(true)}>
+            <History size={16} aria-hidden="true" />
+            History
+          </Action>
           {canEdit && (
             <Action variant="secondary" onClick={() => updateParams({ edit: '1' })}>
               <Pencil size={15} aria-hidden="true" />
@@ -188,7 +194,7 @@ function ClientRecord({ path }) {
             </Action>
           )}
         </>
-      )}
+      }
       tabs={{ label: 'Client information', value: tab, onChange: value => openTab(value), items: tabItems }}
     >
       <div className="client-tab-panel" role="tabpanel" aria-label={tabLabel}>
@@ -204,6 +210,7 @@ function ClientRecord({ path }) {
             onEditRelationship={() => setCommand('management')}
             onArchive={() => setCommand('archive')}
             reloadClient={reloadClient}
+            showHistory={() => setShowingHistory(true)}
           />
         ) : tab === 'projects' ? (
           <ClientProjects clientId={client._id} onStart={canStartProject ? () => setStartingProject(true) : null} />
@@ -225,14 +232,16 @@ function ClientRecord({ path }) {
           />
         ) : tab === 'shipping' ? (
           <ClientShippingAccounts client={client} />
-        ) : tab === 'files' ? (
-          <ClientFiles path={`${path}/files`} archived={archived} />
         ) : (
-          <section className="panel">
-            <ClientActivity key={String(workspace.can('contacts.view'))} path={path} />
-          </section>
+          <ClientFiles path={`${path}/files`} archived={archived} />
         )}
       </div>
+      {showingHistory && (
+        <Dialog title="History" description={`Every saved change to ${client.name}, its contacts and addresses.`} size="lg" close={() => setShowingHistory(false)}>
+          {/* Contact changes are left out for people who can't see contacts, so a change of access loads it again. */}
+          <ActivityHistory key={String(workspace.can('contacts.view'))} title="Changes" path={`${path}/activity`} showEntity />
+        </Dialog>
+      )}
       {editing && (
         <ClientForm
           path={path}

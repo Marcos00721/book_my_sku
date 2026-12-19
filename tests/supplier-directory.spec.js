@@ -175,6 +175,11 @@ test('the overview says what orders still need, and the primary contact and defa
   await expect(readiness).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Primary contact' })).toContainText('dana@acme.com')
   await expect(page.getByRole('region', { name: 'Default addresses' })).toContainText('1 Main St')
+
+  // History opens in a window, like on a product: there is no Activity tab.
+  await expect(page.getByRole('tab', { name: 'Activity', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'View history', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'History' })).toContainText('No recorded activity')
 })
 
 test('a decorator also needs a receiving address, and "Add a contact" makes the first contact primary', async ({ page }) => {

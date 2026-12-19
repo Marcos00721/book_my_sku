@@ -7,7 +7,7 @@ const supplierPath = `/organizations/${org}/suppliers/${supplierId}`
 
 for (const mode of ['light', 'dark']) {
   for (const width of [375, 1440]) {
-    test(`scrolling activity stays hidden behind the header in ${mode} at ${width}px`, async ({ page }, testInfo) => {
+    test(`scrolling contacts stay hidden behind the header in ${mode} at ${width}px`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 })
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await mockSignedIn(page)
@@ -28,18 +28,18 @@ for (const mode of ['light', 'dark']) {
           data = { writesAllowed: true, state: 'normal' }
         } else if (path === supplierPath) {
           data = { _id: supplierId, name: 'Acme Supply', status: 'active', capabilities: ['supplier'], revision: 1 }
-        } else if (path === `${supplierPath}/activity`) {
+        } else if (path === `${supplierPath}/contacts`) {
+          // A long list of contacts (25 show per page), so the page scrolls well past the header.
           data = {
-            items: Array.from({ length: 12 }, (_, index) => ({
-              id: `event-${index}`,
-              action: 'supplier.updated',
-              occurredAt: '2026-11-16T08:00:00Z',
-              actor: { displayName: 'Alex', membershipStatus: 'current' },
-              entity: { type: 'supplier', id: supplierId },
-              changes: [
-                { field: 'name', before: `Previous supplier ${index}`, after: `Updated supplier ${index}` },
-                { field: 'email', before: 'old@example.com', after: 'orders@example.com' },
-              ],
+            items: Array.from({ length: 60 }, (_, index) => ({
+              _id: `507f1f77bcf86cd7994392${String(index).padStart(2, '0')}`,
+              name: `Contact ${index}`,
+              jobTitle: 'Account manager',
+              email: `contact${index}@example.com`,
+              phone: null,
+              purposes: ['ordering'],
+              status: 'active',
+              revision: 1,
             })),
             next: null,
           }
@@ -48,8 +48,8 @@ for (const mode of ['light', 'dark']) {
       })
 
       await page.goto(`/app/suppliers/${supplierId}`)
-      await page.getByRole('tab', { name: 'Activity', exact: true }).click()
-      await expect(page.locator('.activity-timeline-card')).toHaveCount(12)
+      await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
+      await expect(page.locator('.client-contact-card')).toHaveCount(25)
       await page.evaluate(() => document.fonts.ready)
       const region = page.locator('.app-topbar-region')
       const bar = page.getByRole('banner')
@@ -74,9 +74,9 @@ for (const mode of ['light', 'dark']) {
         expect(scrolled.equals(initial), 'The header and its surrounding gaps must not reveal scrolling content').toBe(true)
       }
 
-      await page.screenshot({ path: testInfo.outputPath('scrolled-activity.png') })
-      await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
-      await expect(page.getByRole('tabpanel', { name: 'Contacts', exact: true })).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('scrolled-contacts.png') })
+      await page.getByRole('tab', { name: 'Addresses', exact: true }).click()
+      await expect(page.getByRole('tabpanel', { name: 'Addresses', exact: true })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     })
   }

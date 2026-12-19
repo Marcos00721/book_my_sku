@@ -1,44 +1,14 @@
-import { Building2, Check, ChevronRight, Mail, MapPin, NotebookPen, Phone, UsersRound } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
 import { queryPath } from '../../services/workspace'
 import { Badge } from '../../components/common/Badge'
 import { RichText } from '../../components/common/RichText'
-import { canServe, managerNote, phoneHref, phoneLabel, postalLines, readAllPages, relationships, termsDueText } from '../../components/clients/clientText'
-import { Action, ErrorNotice } from '../../components/workspace/Elements'
-
-function Card({ icon: Icon, title, action, className = '', children }) {
-  return (
-    <section className={`panel client-card ${className}`.trim()}>
-      <header className="client-card-heading">
-        <h2><Icon size={17} aria-hidden="true" />{title}</h2>
-        {action}
-      </header>
-      {children}
-    </section>
-  )
-}
-
-function CardLink({ onClick, children }) {
-  return (
-    <Action variant="text-button" className="client-card-link" onClick={onClick}>
-      {children}
-      <ChevronRight size={15} aria-hidden="true" />
-    </Action>
-  )
-}
-
-function Fact({ label, children }) {
-  return (
-    <div className="client-fact">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  )
-}
-
-const notSet = <span className="muted">Not set</span>
+import { canServe, managerNote, readAllPages, relationships, termsDueText } from '../../components/clients/clientText'
+import {
+  Facts, OverviewFooter, OverviewSection, Person, Postal, Readiness, SectionLink, StepAction,
+} from '../../components/clients/OverviewParts'
+import { ErrorNotice } from '../../components/workspace/Elements'
 
 function websiteLabel(url) {
   try {
@@ -48,63 +18,11 @@ function websiteLabel(url) {
   }
 }
 
-function Person({ contact }) {
-  return (
-    <div className="client-person">
-      <strong>{contact.name}</strong>
-      {contact.jobTitle && <span className="muted">{contact.jobTitle}</span>}
-      {contact.email && <a className="app-link" href={`mailto:${contact.email}`}><Mail size={14} aria-hidden="true" />{contact.email}</a>}
-      {contact.phone && <a className="app-link" href={phoneHref(contact.phone)}><Phone size={14} aria-hidden="true" />{phoneLabel(contact.phone)}</a>}
-    </div>
-  )
-}
+const notSet = <span className="muted">Not set</span>
+const notChosen = <span className="muted">Not chosen yet</span>
+const loadingText = <span className="muted">Loading…</span>
 
-function Postal({ address, countries }) {
-  return (
-    <address className="client-postal">
-      {address.companyName && <strong>{address.companyName}</strong>}
-      {postalLines(address, countries).map(line => <span key={line}>{line}</span>)}
-    </address>
-  )
-}
-
-/**
- * What still blocks a quote or an order, each with the one action that fixes it.
- * Hidden once everything is in place.
- */
-function Readiness({ steps }) {
-  const done = steps.filter(step => step.done).length
-  if (!steps.length || done === steps.length) return null
-  return (
-    <section className="panel client-readiness" aria-labelledby="client-readiness-title">
-      <header className="client-readiness-heading">
-        <div>
-          <h2 id="client-readiness-title">Get ready to quote</h2>
-          <p>Quotes need a billing contact and a billing address. Orders also need a shipping address.</p>
-        </div>
-        <span className="client-readiness-count">{done} of {steps.length} done</span>
-      </header>
-      <div className="client-readiness-bar" aria-hidden="true">
-        <span style={{ width: `${(done / steps.length) * 100}%` }} />
-      </div>
-      <ol className="client-readiness-steps">
-        {steps.map(step => (
-          <li key={step.key} className={step.done ? 'is-done' : undefined}>
-            <span className="client-readiness-mark" aria-hidden="true">{step.done && <Check size={14} />}</span>
-            <div>
-              <strong>{step.title}</strong>
-              <span>{step.done ? step.doneText : step.todoText}</span>
-            </div>
-            {!step.done && step.action}
-            <span className="sr-only">{step.done ? 'Done' : 'To do'}</span>
-          </li>
-        ))}
-      </ol>
-    </section>
-  )
-}
-
-export function ClientOverview({ path, client, management, canEdit, canArchive, openTab, onEdit, onEditRelationship, onArchive, reloadClient }) {
+export function ClientOverview({ path, client, management, canEdit, canArchive, openTab, onEdit, onEditRelationship, onArchive, reloadClient, showHistory }) {
   const workspace = useWorkspace()
   const canSeeContacts = workspace.can('contacts.view')
   const defaults = useResource(canSeeContacts ? `${path}/contacts/defaults` : null)
@@ -150,10 +68,10 @@ export function ClientOverview({ path, client, management, canEdit, canArchive, 
         doneText: `${billing?.name} gets quotes and invoices.`,
         todoText: billing ? `${billing.name} has no email. Quotes and invoices are sent by email.` : 'The person who gets quotes and invoices by email.',
         action: billing && !billing.email && canSetContactRoles
-          ? <Action variant="secondary" size="sm" onClick={() => openTab('contacts')}>Add their email</Action>
+          ? <StepAction onClick={() => openTab('contacts')}>Add their email</StepAction>
           : withEmail && canSetContactRoles
-            ? <Action variant="secondary" size="sm" onClick={() => openTab('contacts')}>Choose a contact</Action>
-            : canAddContacts ? <Action variant="secondary" size="sm" onClick={() => openTab('contacts', 'billing')}>Add a contact</Action> : null,
+            ? <StepAction onClick={() => openTab('contacts')}>Choose a contact</StepAction>
+            : canAddContacts ? <StepAction onClick={() => openTab('contacts', 'billing')}>Add a contact</StepAction> : null,
       })
     }
     const billingCandidates = addressList.some(address => canServe(address, 'billing'))
@@ -164,8 +82,8 @@ export function ClientOverview({ path, client, management, canEdit, canArchive, 
       doneText: 'Printed on quotes and invoices.',
       todoText: 'Printed on quotes and invoices.',
       action: billingCandidates && canEdit
-        ? <Action variant="secondary" size="sm" onClick={() => openTab('addresses')}>Choose an address</Action>
-        : canAddAddresses ? <Action variant="secondary" size="sm" onClick={() => openTab('addresses', 'billing')}>Add an address</Action> : null,
+        ? <StepAction onClick={() => openTab('addresses')}>Choose an address</StepAction>
+        : canAddAddresses ? <StepAction onClick={() => openTab('addresses', 'billing')}>Add an address</StepAction> : null,
     })
     steps.push({
       key: 'shipping-address',
@@ -174,101 +92,95 @@ export function ClientOverview({ path, client, management, canEdit, canArchive, 
       doneText: 'Orders are delivered here unless you choose otherwise.',
       todoText: 'Where orders are delivered unless you choose otherwise.',
       action: billingAddress && canServe(billingAddress, 'shipping') && canEdit
-        ? <Action variant="secondary" size="sm" disabled={shippingDefault.pending} onClick={shipToBillingAddress}>Use the billing address</Action>
-        : canAddAddresses ? <Action variant="secondary" size="sm" onClick={() => openTab('addresses', 'shipping')}>Add an address</Action> : null,
+        ? <StepAction disabled={shippingDefault.pending} onClick={shipToBillingAddress}>Use the billing address</StepAction>
+        : canAddAddresses ? <StepAction onClick={() => openTab('addresses', 'shipping')}>Add an address</StepAction> : null,
     })
   }
 
   const relationship = relationships[management.data?.relationshipStatus]
   const note = managerNote(management.data?.assignmentState)
-  const loadingText = <span className="muted">Loading…</span>
+
+  // The code and label are already under the client's name, so they are not repeated here.
+  const accountFacts = [
+    ['Relationship', management.loading ? loadingText : relationship ? (
+      <span className="record-fact-inline"><Badge tone={relationship.tone}>{relationship.label}</Badge><span className="muted">{relationship.help}</span></span>
+    ) : notSet],
+    ['Account manager', management.loading ? loadingText : (
+      <>
+        {management.data?.accountManager?.label || <span className="muted">Not assigned</span>}
+        {note && <span className="record-fact-warning">{note}</span>}
+      </>
+    )],
+    ['Payment terms', client.paymentTerms ? (
+      <>
+        {client.paymentTerms.label}{' '}
+        <span className="record-fact-help">{termsDueText(client.paymentTerms.days)}</span>
+      </>
+    ) : (
+      <>
+        <span className="muted">Not set.</span>{' '}
+        <span className="record-fact-help">Each quote and invoice gets its own terms.</span>
+      </>
+    )],
+    ['Sales tax', client.taxExempt ? (
+      <>
+        <span className="record-fact-inline"><Badge tone="info">Tax exempt</Badge></span>{' '}
+        <span className="record-fact-help">New quotes start with no tax.</span>
+      </>
+    ) : 'Charged as usual'],
+    ['Industry', client.industryId ? (industry.loading ? loadingText : industry.data?.label || notSet) : notSet],
+    ['Website', client.website ? <a className="app-link" href={client.website} target="_blank" rel="noreferrer">{websiteLabel(client.website)}</a> : notSet],
+  ]
+
+  const contactFacts = primary && billing && primary._id === billing._id
+    ? [['Primary and billing', <Person contact={primary} />]]
+    : [['Primary', primary ? <Person contact={primary} /> : notChosen], ['Billing', billing ? <Person contact={billing} /> : notChosen]]
+
+  const postal = address => <Postal name={address.companyName} address={address} countries={countryList} />
+  const addressFacts = billingAddress && shippingAddress && billingAddress.id === shippingAddress.id
+    ? [['Billing and shipping', postal(billingAddress)]]
+    : [['Billing', billingAddress ? postal(billingAddress) : notChosen], ['Shipping', shippingAddress ? postal(shippingAddress) : notChosen]]
 
   return (
-    <div className="client-overview">
+    <div className="panel record-overview">
       <ErrorNotice error={shippingDefault.error} />
-      <Readiness steps={steps} />
-      <div className="client-overview-grid">
-        <Card icon={Building2} title="Account"
-          action={canEdit && management.data && <Action variant="text-button" className="client-card-link" onClick={onEditRelationship}>Change relationship</Action>}>
-          <ErrorNotice error={management.error} retry={management.reload} />
-          <dl className="client-facts">
-            <Fact label="Relationship">
-              {management.loading ? loadingText : relationship ? (
-                <span className="client-fact-inline"><Badge tone={relationship.tone}>{relationship.label}</Badge><span className="muted">{relationship.help}</span></span>
-              ) : notSet}
-            </Fact>
-            <Fact label="Account manager">
-              {management.loading ? loadingText : management.data?.accountManager?.label || <span className="muted">Not assigned</span>}
-              {note && <span className="client-fact-warning">{note}</span>}
-            </Fact>
-            <Fact label="Payment terms">
-              {client.paymentTerms ? (
-                <>
-                  <span>{client.paymentTerms.label}</span>
-                  <span className="muted client-fact-help">{termsDueText(client.paymentTerms.days)}</span>
-                </>
-              ) : <span className="muted">Not set. Each quote and invoice gets its own terms.</span>}
-            </Fact>
-            <Fact label="Sales tax">
-              {client.taxExempt ? (
-                <span className="client-fact-inline"><Badge tone="info">Tax exempt</Badge><span className="muted">New quotes start with no tax.</span></span>
-              ) : <span>Charged as usual</span>}
-            </Fact>
-            <Fact label="Industry">{client.industryId ? (industry.loading ? loadingText : industry.data?.label || notSet) : notSet}</Fact>
-            <Fact label="Website">
-              {client.website ? <a className="app-link" href={client.website} target="_blank" rel="noreferrer">{websiteLabel(client.website)}</a> : notSet}
-            </Fact>
-            {client.clientCode && <Fact label="Client code">{client.clientCode}</Fact>}
-            {client.accountLabel && <Fact label="Account label">{client.accountLabel}</Fact>}
-          </dl>
-        </Card>
+      <Readiness
+        title="Get ready to quote"
+        intro="Quotes need a billing contact and a billing address. Orders also need a shipping address."
+        steps={steps}
+      />
 
+      <OverviewSection title="Account"
+        action={canEdit && management.data && <SectionLink onClick={onEditRelationship}>Change relationship</SectionLink>}>
+        <ErrorNotice error={management.error} retry={management.reload} />
+        <Facts items={accountFacts} />
+      </OverviewSection>
+
+      <div className="record-overview-pair">
         {canSeeContacts && (
-          <Card icon={UsersRound} title="Main contacts" action={<CardLink onClick={() => openTab('contacts')}>All contacts</CardLink>}>
+          <OverviewSection title="Main contacts" action={<SectionLink arrow onClick={() => openTab('contacts')}>All contacts</SectionLink>}>
             <ErrorNotice error={defaults.error || contacts.error} retry={() => { defaults.reload(); contacts.reload() }} />
-            {defaults.loading || contacts.loading ? loadingText : (
-              <dl className="client-facts">
-                {primary && billing && primary._id === billing._id ? (
-                  <Fact label="Primary and billing"><Person contact={primary} /></Fact>
-                ) : (
-                  <>
-                    <Fact label="Primary">{primary ? <Person contact={primary} /> : <span className="muted">Not chosen yet</span>}</Fact>
-                    <Fact label="Billing">{billing ? <Person contact={billing} /> : <span className="muted">Not chosen yet</span>}</Fact>
-                  </>
-                )}
-              </dl>
-            )}
-          </Card>
+            {defaults.loading || contacts.loading ? loadingText : <Facts items={contactFacts} />}
+          </OverviewSection>
         )}
-
-        <Card icon={MapPin} title="Default addresses" action={<CardLink onClick={() => openTab('addresses')}>All addresses</CardLink>}>
+        <OverviewSection title="Default addresses" action={<SectionLink arrow onClick={() => openTab('addresses')}>All addresses</SectionLink>}>
           <ErrorNotice error={addresses.error} retry={addresses.reload} />
-          {addresses.loading ? loadingText : (
-            <dl className="client-facts">
-              {billingAddress && shippingAddress && billingAddress.id === shippingAddress.id ? (
-                <Fact label="Billing and shipping"><Postal address={billingAddress} countries={countryList} /></Fact>
-              ) : (
-                <>
-                  <Fact label="Billing">{billingAddress ? <Postal address={billingAddress} countries={countryList} /> : <span className="muted">Not chosen yet</span>}</Fact>
-                  <Fact label="Shipping">{shippingAddress ? <Postal address={shippingAddress} countries={countryList} /> : <span className="muted">Not chosen yet</span>}</Fact>
-                </>
-              )}
-            </dl>
-          )}
-        </Card>
-
-        <Card icon={NotebookPen} title="Notes" className="client-card--wide"
-          action={canEdit && <Action variant="text-button" className="client-card-link" aria-label="Edit notes" onClick={onEdit}>Edit</Action>}>
-          {client.notesHtml
-            ? <RichText value={client.notesHtml} />
-            : <p className="muted client-card-empty">No notes yet. Add preferences, brand colors, or anything the team should remember.</p>}
-        </Card>
+          {addresses.loading ? loadingText : <Facts items={addressFacts} />}
+        </OverviewSection>
       </div>
-      {canArchive && management.data && (
-        <footer className="client-overview-footer">
-          <Action variant="text-button" className="client-archive-button" onClick={onArchive}>Archive client</Action>
-        </footer>
-      )}
+
+      <OverviewSection title="Notes"
+        action={canEdit && <SectionLink aria-label="Edit notes" onClick={onEdit}>Edit</SectionLink>}>
+        {client.notesHtml
+          ? <div className="record-notes"><RichText value={client.notesHtml} /></div>
+          : <p className="muted record-empty">No notes yet. Add preferences, brand colors, or anything the team should remember.</p>}
+      </OverviewSection>
+
+      <OverviewFooter
+        showHistory={showHistory}
+        archiveLabel="Archive client"
+        onArchive={canArchive && management.data ? onArchive : null}
+      />
     </div>
   )
 }
