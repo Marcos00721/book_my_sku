@@ -222,3 +222,50 @@ for (const width of [375, 1440]) {
     expect(errors).toEqual([])
   })
 }
+
+test('a new quote starts with the client’s payment terms and tax exemption', async ({ page }) => {
+  const errors = trackConsoleErrors(page)
+  const { requests } = await openReadyProject(page, { client: { paymentTerms: { label: 'Net 45', days: 45 }, taxExempt: true } })
+  await openQuoteForm(page)
+
+  // Filled in from the client: the terms keep their days, and tax is exempt.
+  const terms = page.getByRole('textbox', { name: /Payment and delivery terms/ })
+  await expect(terms).toHaveValue('Net 45')
+  await expect(page.getByText(/The client’s payment terms\. Invoices are due 45 days after the invoice date/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Tax choice', exact: true })).toContainText('Tax exempt')
+  await expect(page.getByText('This client is tax exempt.')).toBeVisible()
+  const summary = page.getByRole('complementary', { name: 'Quote summary' })
+  await expect(summary.getByText('Tax exempt', { exact: true })).toBeVisible()
+  // Freight can't be exempt.
+  await page.getByRole('button', { name: 'Freight choice', exact: true }).click()
+  await expect(page.getByRole('option', { name: 'Tax exempt' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  const review = page.getByRole('dialog', { name: 'Preview your quote' })
+  await expect(review).toBeVisible()
+  expect(savedQuotes(requests).at(-1).preparation).toMatchObject({
+    tax: { kind: 'exempt', explanation: 'Tax exempt' },
+    customerTerms: 'Net 45',
+    paymentTerms: { label: 'Net 45', days: 45 },
+  })
+  await expect(review.getByText('Tax exempt', { exact: true })).toBeVisible()
+
+  // Typed terms have no days, so they are sent as text only.
+  await review.getByRole('button', { name: 'Back to edit' }).click()
+  await terms.fill('50% deposit, balance net 30')
+  await expect(page.getByText(/Changed from the client’s terms/)).toBeVisible()
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await expect(review).toBeVisible()
+  const typed = savedQuotes(requests).at(-1).preparation
+  expect(typed.customerTerms).toBe('50% deposit, balance net 30')
+  expect(typed).not.toHaveProperty('paymentTerms')
+
+  // Clearing the terms sends an empty text, so the client's terms don't come back.
+  await review.getByRole('button', { name: 'Back to edit' }).click()
+  await terms.fill('')
+  await page.getByRole('button', { name: 'Preview quote' }).click()
+  await expect(review).toBeVisible()
+  expect(savedQuotes(requests).at(-1).preparation.customerTerms).toBe('')
+  expect(errors).toEqual([])
+})

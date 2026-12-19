@@ -74,6 +74,26 @@ export async function uploadBytes(path, bytes, type, signal, onProgress) {
     .catch(handleError)
 }
 
+// A raw file upload (not JSON) with its own description headers, e.g. a client file.
+// Large files on slow connections need longer than the usual 30 seconds.
+export async function postBytes(path, bytes, { headers: extra = {}, idempotencyKey, signal, onProgress, timeout = 300000 } = {}) {
+  const headers = await authHeaders({ idempotencyKey })
+  for (const [name, value] of Object.entries(extra)) headers.set(name, value)
+  return client
+    .post(path, bytes, {
+      headers,
+      signal,
+      timeout,
+      transformRequest: [(data) => data],
+      onUploadProgress: (event) => {
+        if (!onProgress || !event.total) return
+        onProgress(Math.round((event.loaded / event.total) * 100))
+      },
+    })
+    .then((response) => ({ status: response.status, body: readResponse(response) }))
+    .catch(handleError)
+}
+
 // Authenticated binary download (e.g. a quote PDF). Tokens stay in headers,
 // never in the URL. Returns the file as a Blob.
 export async function downloadBytes(path, signal) {

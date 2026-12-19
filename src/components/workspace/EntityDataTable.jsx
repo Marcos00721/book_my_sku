@@ -10,7 +10,7 @@ export function EntityDataTable({ columns, rows, rowKey }) {
         <thead>
           <tr>
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={theme.tableHeader}>
+              <th key={column.key} scope="col" className={[theme.tableHeader, column.headerClassName].filter(Boolean).join(' ')}>
                 {column.srOnly ? (
                   <span className="sr-only">{column.label}</span>
                 ) : (

@@ -1,13 +1,17 @@
 // Plain helpers for the customer quote form (no React here).
 
-// Charge choices shown to the user for tax and freight.
+// Charge choices shown to the user for tax and freight. Only tax can be exempt.
 export const chargeChoices = [
   { value: 'unknown', label: 'Not decided yet' },
   { value: 'supplied_amount', label: 'Add an amount' },
+  { value: 'exempt', label: 'Tax exempt', taxOnly: true },
   { value: 'explicitly_excluded', label: 'Not included in this quote' },
 ]
 
+export const EXEMPT_NOTE = 'Tax exempt'
+
 // Turn a saved preparation into simple form values (all strings/booleans).
+// `paymentTerms` is the structured { label, days } the terms text came from (the client's terms), or null.
 export function formFromPreparation(preparation = {}) {
   return {
     billingAddressId: preparation.billingAddress?.id || '',
@@ -21,8 +25,27 @@ export function formFromPreparation(preparation = {}) {
     freightNote: preparation.freight?.explanation || '',
     validUntil: dateInputValue(preparation.validity?.validUntil),
     customerTerms: preparation.customerTerms || '',
+    paymentTerms: preparation.commercialSnapshot?.paymentTerms || null,
+    savedTerms: Boolean(preparation.customerTerms),
     productionChargesComplete: preparation.productionChargesComplete === true,
   }
+}
+
+/**
+ * A new quote starts with the client's payment terms and tax exemption.
+ * The terms keep their number of days, so the invoice due date can be worked out later.
+ */
+export function withClientDefaults(form, client) {
+  const next = { ...form }
+  if (client?.paymentTerms?.label) {
+    next.customerTerms = client.paymentTerms.label
+    next.paymentTerms = { label: client.paymentTerms.label, days: client.paymentTerms.days }
+  }
+  if (client?.taxExempt) {
+    next.taxKind = 'exempt'
+    next.taxNote = EXEMPT_NOTE
+  }
+  return next
 }
 
 // The current versions of your company details. The quote is saved with them, so it can't be
@@ -70,11 +93,25 @@ export function buildPreparation(form, context) {
   if (contact) preparation.contact = { id: contact._id, revision: contact.__v }
 
   preparation.tax = buildCharge(form.taxKind, form.taxAmount, form.taxNote)
-  preparation.freight = buildCharge(form.freightKind, form.freightAmount, form.freightNote)
-  if (form.customerTerms.trim()) preparation.customerTerms = form.customerTerms.trim()
+  preparation.freight = buildCharge(form.freightKind === 'exempt' ? 'unknown' : form.freightKind, form.freightAmount, form.freightNote)
+  Object.assign(preparation, buildTerms(form))
   if (form.validUntil) preparation.validity = validityFromDate(form.validUntil)
   preparation.productionChargesComplete = form.productionChargesComplete
   return preparation
+}
+
+/**
+ * The terms text, plus its number of days while the text is still the client's terms
+ * (so the invoice can work out its due date). Clearing the text clears saved terms.
+ */
+export function buildTerms(form) {
+  const text = form.customerTerms.trim()
+  if (text && form.paymentTerms && text === form.paymentTerms.label.trim()) {
+    return { customerTerms: text, paymentTerms: { label: form.paymentTerms.label.trim(), days: form.paymentTerms.days } }
+  }
+  // Typed terms have no days of their own; the server stores them without any.
+  if (text) return { customerTerms: text }
+  return form.savedTerms || form.paymentTerms ? { customerTerms: '' } : {}
 }
 
 function buildCharge(kind, amount, note) {
@@ -83,6 +120,7 @@ function buildCharge(kind, amount, note) {
     if (note.trim()) charge.explanation = note.trim()
     return charge
   }
+  if (kind === 'exempt') return { kind, explanation: note.trim() || EXEMPT_NOTE }
   if (kind === 'explicitly_excluded') return { kind, explanation: note.trim() }
   return { kind: 'unknown' }
 }

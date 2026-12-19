@@ -1,12 +1,11 @@
 import { Fragment, useEffect, useId, useState } from 'react'
 import { get, useFormContext, useWatch } from 'react-hook-form'
-import { AlertCircle, Building2, MapPin, NotebookPen, UserRound } from 'lucide-react'
+import { AlertCircle, Building2, MapPin, NotebookPen, Receipt, UserRound } from 'lucide-react'
 import { useMutation } from '../../hooks/useMutation'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
-import { mutate, readData } from '../../services/workspace'
 import {
   buildClientPayload,
-  buildCreateExtras,
+  buildCreateChildren,
   clientCreateDefaults,
   clientCreateSchema,
   clientFormSchema,
@@ -20,7 +19,7 @@ import { useAppForm } from '../forms/useAppForm'
 import { ConflictReview } from '../workspace/RecordTools'
 import { Dialog, SaveFooter } from '../workspace/Elements'
 import { AddressFields } from './AddressFields'
-import { ClientCompanyFields, ClientNotesField } from './ClientFormFields'
+import { ClientBillingFields, ClientCompanyFields, ClientNotesField } from './ClientFormFields'
 import '../../styles/clients.css'
 
 const FIELD_NAMES = ['name', 'website', 'accountLabel', 'industryId', 'notesHtml']
@@ -31,6 +30,8 @@ const fieldLabels = {
   accountLabel: 'Account label',
   industryId: 'Industry',
   notesHtml: 'Notes',
+  paymentTermsLabel: 'Terms as printed',
+  paymentTermsDays: 'Invoice due after (days)',
   'contact.name': 'Contact name',
   'contact.jobTitle': 'Job title',
   'contact.email': 'Email',
@@ -121,7 +122,7 @@ function FirstContactFields() {
         <FormPhoneField name="contact.phone" label="Phone" international maxLength={40} autoComplete="off"
           placeholder="555-123-4567" hint="Outside the US? Start with + and the country code." />
       </div>
-      <p className="client-form-note">Add at least an email or a phone number. With an email, they also get quotes and invoices.</p>
+      <p className="client-form-note">Add at least an email or a phone number. They become the billing contact too, and quotes and invoices go to their email.</p>
     </>
   )
 }
@@ -162,79 +163,35 @@ function ClientFormErrors() {
   )
 }
 
-/**
- * Add the first contact and billing address to a client that was just created, and make them
- * the defaults. The client already exists, so a problem here never undoes it: each problem is
- * returned as a sentence for the client page to show.
- */
-async function addExtras(clientPath, { contact, address }, { contactRoles = true, addressDefaults = true } = {}) {
-  const problems = []
-  if (contact) {
-    let saved = null
-    try {
-      saved = await mutate('post', `${clientPath}/contacts`, contact)
-    } catch (error) {
-      problems.push(`The contact wasn’t saved (${error.message || 'request failed'}). Add it on the Contacts tab.`)
-    }
-    if (saved && !contactRoles) {
-      problems.push('The contact was added. Someone who can edit contacts needs to make them the primary contact.')
-    } else if (saved) {
-      try {
-        const defaults = await readData(`${clientPath}/contacts/defaults`)
-        const pointer = { contactId: saved._id, expectedVersion: saved.__v }
-        await mutate('patch', `${clientPath}/contacts/defaults`, {
-          expectedClientVersion: defaults.clientVersion,
-          primary: pointer,
-          ...(saved.email ? { billing: pointer } : {}),
-        })
-      } catch {
-        problems.push('The contact was added, but not made the primary contact. Use the Primary button on the Contacts tab.')
-      }
-    }
+// The list row for a client that was just added, so it reads right without reloading the list.
+function newClientSummary(contact, workspace) {
+  const contacts = workspace.can('contacts.view')
+  const projects = workspace.can('projects.view')
+  return {
+    primaryContactName: contacts ? contact?.name ?? null : null,
+    activeContactCount: contacts ? (contact ? 1 : 0) : null,
+    contactsAvailability: contacts ? 'available' : 'unavailable',
+    openProjectCount: projects ? 0 : null,
+    projectsAvailability: projects ? 'available' : 'unavailable',
+    accountManagerLabel: null,
   }
-  if (address) {
-    let saved = null
-    try {
-      saved = await mutate('post', `${clientPath}/addresses`, address)
-    } catch (error) {
-      problems.push(`The billing address wasn’t saved (${error.message || 'request failed'}). Add it on the Addresses tab.`)
-    }
-    if (saved && !addressDefaults) {
-      problems.push('The address was added. Someone who can edit clients needs to make it the default billing address.')
-    } else if (saved) {
-      try {
-        const current = await readData(clientPath)
-        const pointer = { addressId: saved.id, expectedRevision: saved.revision }
-        await mutate('put', `${clientPath}/address-defaults`, {
-          expectedVersion: current.__v,
-          billing: pointer,
-          ...(saved.usage === 'both' ? { shipping: pointer } : {}),
-        })
-      } catch {
-        problems.push('The address was added, but not made the default. Use the Billing button on the Addresses tab.')
-      }
-    }
-  }
-  return problems
 }
 
 /**
  * Add client, or edit a client's details.
  * Adding can also take the first contact and billing address, so the client is ready to quote.
- * `saved(client, { warning })` runs after saving; `warning` says what still needs doing by hand.
+ * The server saves the client, contact and address together, or nothing at all.
+ * `saved(client)` runs after saving.
  */
 export function ClientForm({ path, client, close, saved, initialName = '' }) {
   const workspace = useWorkspace()
   const isNew = !client
-  const canAddContact = workspace.canWrite('contacts.add')
-  const permissions = {
-    contactRoles: ['contacts.edit', 'contacts.delete'].some(key => workspace.canWrite(key)) || workspace.canWrite('clients.edit'),
-    addressDefaults: workspace.canWrite('clients.edit'),
-  }
+  // The server checks these for the contact and address sent with a new client.
+  const canAddAddress = workspace.canWrite('clients.edit')
+  const canAddContact = canAddAddress && workspace.canWrite('contacts.add') && workspace.can('contacts.view')
   const [version, setVersion] = useState(client?.__v)
-  const [finishing, setFinishing] = useState(false)
   const mutation = useMutation()
-  const locked = mutation.pending || mutation.uncertain || finishing
+  const locked = mutation.pending || mutation.uncertain
 
   const form = useAppForm(isNew ? clientCreateSchema : clientFormSchema, {
     defaultValues: isNew ? clientCreateDefaults(initialName) : clientToFormValues(client),
@@ -262,15 +219,14 @@ export function ClientForm({ path, client, close, saved, initialName = '' }) {
     }
     const result = await mutation.run(isNew ? 'post' : 'patch', path, {
       ...payload,
-      ...(isNew ? {} : { expectedVersion: version }),
+      ...(isNew ? buildCreateChildren(values, { contact: canAddContact, address: canAddAddress }) : { expectedVersion: version }),
     })
     if (!result) return
-    const record = result.data
-    const extras = isNew ? buildCreateExtras(values) : {}
-    if (!extras.contact && !extras.address) return saved(record, {})
-    setFinishing(true)
-    const problems = await addExtras(`${path}/${record._id}`, extras, permissions)
-    saved(record, problems.length ? { warning: problems.join(' ') } : {})
+    // A new client comes back with its contact and address too; the client page loads those itself.
+    const record = { ...result.data }
+    for (const key of ['contact', 'billingAddress', 'contactDefaults']) delete record[key]
+    if (isNew) record.summary = newClientSummary(result.data.contact, workspace)
+    saved(record)
   }
 
   return (
@@ -278,7 +234,11 @@ export function ClientForm({ path, client, close, saved, initialName = '' }) {
       size="lg"
       className="client-dialog"
       title={isNew ? 'Add client' : 'Edit client'}
-      description={isNew ? 'Only the name is needed. Add the main contact and billing address now to be ready to quote.' : undefined}
+      description={isNew
+        ? canAddAddress
+          ? 'Only the name is needed. Add the main contact and billing address now to be ready to quote.'
+          : 'Only the name is needed. Someone who can edit clients adds their contacts and addresses.'
+        : undefined}
       close={close}
       locked={locked}
       hasUnsavedChanges={form.formState.isDirty}
@@ -290,21 +250,26 @@ export function ClientForm({ path, client, close, saved, initialName = '' }) {
             <Section icon={Building2} title="Company" description={isNew ? undefined : 'How the client appears across the app.'}>
               <ClientCompanyFields clientId={client?._id} />
             </Section>
+            {isNew && canAddContact && (
+              <OptionalSection name="addContact" icon={UserRound} title="Main contact" tag="Recommended"
+                description="The person you deal with. They become the primary contact." disabled={locked}>
+                <FirstContactFields />
+              </OptionalSection>
+            )}
+            {isNew && canAddAddress && (
+              <OptionalSection name="addAddress" icon={MapPin} title="Billing address" tag="Needed for quotes"
+                description="Where invoices go. You can add more addresses later." disabled={locked}>
+                <BillingAddressFields />
+              </OptionalSection>
+            )}
+            <Section icon={Receipt} title="Payment terms and tax" description="Filled in on new quotes and invoices. You can still change them on each quote.">
+              <ClientBillingFields disabled={locked} />
+            </Section>
             {isNew ? (
-              <>
-                {canAddContact && <OptionalSection name="addContact" icon={UserRound} title="Main contact" tag="Recommended"
-                  description="The person you deal with. They become the primary contact." disabled={locked}>
-                  <FirstContactFields />
-                </OptionalSection>}
-                <OptionalSection name="addAddress" icon={MapPin} title="Billing address" tag="Needed for quotes"
-                  description="Where invoices go. You can add more addresses later." disabled={locked}>
-                  <BillingAddressFields />
-                </OptionalSection>
-                <details className="client-form-more">
-                  <summary><NotebookPen size={16} aria-hidden="true" /> Add a note</summary>
-                  <ClientNotesField rows={4} disabled={locked} />
-                </details>
-              </>
+              <details className="client-form-more">
+                <summary><NotebookPen size={16} aria-hidden="true" /> Add a note</summary>
+                <ClientNotesField rows={4} disabled={locked} />
+              </details>
             ) : (
               <div className="client-form-section">
                 <ClientNotesField disabled={locked} />
@@ -321,9 +286,8 @@ export function ClientForm({ path, client, close, saved, initialName = '' }) {
               onReview={(current) => setVersion(current.__v)}
             />
           )}
-          {finishing && <p className="client-dialog-progress" role="status">Adding the contact and address…</p>}
           <SaveFooter
-            mutation={{ ...mutation, pending: mutation.pending || finishing }}
+            mutation={mutation}
             close={close}
             label={isNew ? 'Add client' : 'Save changes'}
           />

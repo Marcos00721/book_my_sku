@@ -169,6 +169,10 @@
 .invoice-chip[aria-pressed="true"] { background: rgb(var(--color-primary)); border-color: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
 .invoice-chip:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
 .invoice-chip:disabled { opacity: .5; cursor: default; }
+/* The client's own payment terms: a dashed ring tells it apart from the stock choices. */
+.invoice-chip.is-client { border-style: dashed; border-color: rgb(var(--color-primary) / .6); color: rgb(var(--color-text-base)); }
+.invoice-chip.is-client[aria-pressed="true"] { border-style: solid; }
+.invoice-terms-note { margin: var(--space-xs) 0 0; font-size: .8125rem; }
 .invoice-contact { margin: 0; font-size: .875rem; }
 @media (max-width: 760px) {
   .invoice-charge-inputs { grid-template-columns: minmax(0, 1fr); width: 100%; }
@@ -237,6 +241,7 @@
 .quote-form-summary { margin: 0; font-size: .875rem; }
 .quote-prepare-actions { justify-content: flex-end; padding-top: var(--space-sm); border-top: 1px solid rgb(var(--color-border-subtle)); }
 .quote-textarea small.field-error { font-weight: 400; }
+.quote-textarea small.quote-terms-source { font-size: .8125rem; font-weight: 400; }
 /* Sits below the pinned project header while the form scrolls. */
 .quote-summary-card { position: sticky; top: calc(var(--workspace-sticky-top, 52px) + var(--sticky-chrome-height, 0px) + var(--space-md)); display: grid; gap: var(--space-sm); padding: var(--space-md) var(--space-lg);
   border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-lg); background: rgb(var(--color-surface-muted) / .3); }

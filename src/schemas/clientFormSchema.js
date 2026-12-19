@@ -1,17 +1,38 @@
 import { z } from 'zod'
 import { hasRichTextContent, toEditorHtml } from '../utils/richText'
+import { isStandardTerms, standardTermsLabel } from '../components/clients/clientText'
 import { notesHtmlSchema } from './richTextSchemas'
 import { textField, validateAddressFields, websiteField } from './fieldSchemas'
 import { contactPhoneSchema, optionalEmailSchema } from './contactFormSchema'
 
-export const clientFormSchema = z.object({
+const MAX_TERM_DAYS = 365
+
+// Payment terms are a choice ("Net 30") or, with "Other", custom wording plus the days until an invoice is due.
+function checkPaymentTerms(values, context) {
+  if (values.paymentTermsChoice !== 'custom') return
+  if (!values.paymentTermsLabel) {
+    context.addIssue({ code: 'custom', path: ['paymentTermsLabel'], message: 'Enter the terms as they should appear on quotes.' })
+  }
+  const days = values.paymentTermsDays
+  if (!/^\d+$/.test(days) || Number(days) > MAX_TERM_DAYS) {
+    context.addIssue({ code: 'custom', path: ['paymentTermsDays'], message: `Enter a whole number of days from 0 to ${MAX_TERM_DAYS}.` })
+  }
+}
+
+const clientFields = z.object({
   name: textField(160, 'Enter the client’s name.'),
   accountLabel: textField(120).default(''),
   // "acme.com" is accepted and saved as "https://acme.com".
   website: websiteField(300, true),
   industryId: z.string().default(''),
   notesHtml: notesHtmlSchema,
+  paymentTermsChoice: z.string().default(''),
+  paymentTermsLabel: textField(120).default(''),
+  paymentTermsDays: z.string().trim().default(''),
+  taxExempt: z.boolean().default(false),
 })
+
+export const clientFormSchema = clientFields.superRefine(checkPaymentTerms)
 
 const NO_STATE = '__none__'
 
@@ -41,7 +62,7 @@ const firstAddressSchema = z.object({
 const looseText = z.string().trim().default('')
 
 /** Add client: the company, plus an optional first contact and billing address. */
-export const clientCreateSchema = clientFormSchema.extend({
+export const clientCreateSchema = clientFields.extend({
   addContact: z.boolean().default(false),
   contact: z.object({ name: looseText, jobTitle: looseText, email: looseText, phone: looseText }),
   addAddress: z.boolean().default(false),
@@ -50,6 +71,7 @@ export const clientCreateSchema = clientFormSchema.extend({
     country: looseText, stateCode: looseText, alsoShipping: z.boolean().default(true),
   }),
 }).superRefine((values, context) => {
+  checkPaymentTerms(values, context)
   const forward = (prefix, result) => {
     for (const issue of result.error?.issues || []) {
       context.addIssue({ code: 'custom', path: [prefix, ...issue.path], message: issue.message })
@@ -61,6 +83,23 @@ export const clientCreateSchema = clientFormSchema.extend({
 
 const emptyContact = { name: '', jobTitle: '', email: '', phone: '' }
 
+function termsToFormValues(terms) {
+  if (!terms) return { paymentTermsChoice: '', paymentTermsLabel: '', paymentTermsDays: '' }
+  if (isStandardTerms(terms)) return { paymentTermsChoice: String(terms.days), paymentTermsLabel: '', paymentTermsDays: '' }
+  return { paymentTermsChoice: 'custom', paymentTermsLabel: terms.label, paymentTermsDays: String(terms.days) }
+}
+
+/** The payment terms the form describes, as the API stores them: `{ label, days }` or null. */
+export function paymentTermsFromForm(values) {
+  const choice = values.paymentTermsChoice
+  if (!choice) return null
+  if (choice === 'custom') return { label: values.paymentTermsLabel.trim(), days: Number(values.paymentTermsDays) }
+  const days = Number(choice)
+  return { label: standardTermsLabel(days), days }
+}
+
+const sameTerms = (a, b) => (a?.label ?? null) === (b?.label ?? null) && (a?.days ?? null) === (b?.days ?? null)
+
 /** Map a Client record into RHF default values. */
 export function clientToFormValues(client) {
   return {
@@ -69,6 +108,8 @@ export function clientToFormValues(client) {
     website: client?.website || '',
     industryId: client?.industryId || '',
     notesHtml: toEditorHtml(client?.notesHtml || ''),
+    ...termsToFormValues(client?.paymentTerms),
+    taxExempt: client?.taxExempt === true,
   }
 }
 
@@ -95,10 +136,18 @@ export function buildClientPayload(values, { client, dirtyFields } = {}) {
     notesHtml: hasRichTextContent(values.notesHtml) ? values.notesHtml : '',
   }
 
+  const paymentTerms = paymentTermsFromForm(values)
+  const taxExempt = values.taxExempt === true
+
   if (!client) {
-    return Object.fromEntries(
-      Object.entries(next).filter(([key, value]) => value != null && (key !== 'notesHtml' || value !== '')),
-    )
+    return {
+      ...Object.fromEntries(
+        Object.entries(next).filter(([key, value]) => value != null && (key !== 'notesHtml' || value !== '')),
+      ),
+      // Sent only when set, so a plain new client stays a plain request.
+      ...(paymentTerms ? { paymentTerms } : {}),
+      ...(taxExempt ? { taxExempt } : {}),
+    }
   }
 
   const keys = dirtyFields
@@ -110,29 +159,39 @@ export function buildClientPayload(values, { client, dirtyFields } = {}) {
     const previous = key === 'notesHtml' ? toEditorHtml(client.notesHtml || '') : client[key] ?? null
     if (next[key] !== previous) payload[key] = next[key]
   }
+  if (!sameTerms(paymentTerms, client.paymentTerms)) payload.paymentTerms = paymentTerms
+  if (taxExempt !== (client.taxExempt === true)) payload.taxExempt = taxExempt
   return payload
 }
 
-/** The first contact and billing address from the Add client form, ready to send. */
-export function buildCreateExtras(values) {
-  const contact = values.addContact ? {
-    name: values.contact.name,
-    jobTitle: values.contact.jobTitle || null,
-    email: values.contact.email || null,
-    phone: values.contact.phone || null,
-  } : null
-  const address = values.addAddress ? {
-    label: 'Main office',
-    companyName: values.address.companyName,
-    usage: values.address.alsoShipping ? 'both' : 'billing',
-    address: {
-      line1: values.address.line1,
-      line2: values.address.line2 || null,
-      city: values.address.city,
-      postalCode: values.address.postalCode,
-      country: values.address.country,
-      stateCode: values.address.stateCode === NO_STATE ? null : values.address.stateCode,
-    },
-  } : null
-  return { contact, address }
+/**
+ * The first contact and billing address from the Add client form, sent with the client itself.
+ * The server saves all of it or none of it, and makes them the client's defaults.
+ */
+export function buildCreateChildren(values, { contact: allowContact = true, address: allowAddress = true } = {}) {
+  const children = {}
+  if (values.addContact && allowContact) {
+    children.contact = {
+      name: values.contact.name,
+      jobTitle: values.contact.jobTitle || null,
+      email: values.contact.email || null,
+      phone: values.contact.phone || null,
+    }
+  }
+  if (values.addAddress && allowAddress) {
+    children.billingAddress = {
+      label: 'Main office',
+      companyName: values.address.companyName,
+      usage: values.address.alsoShipping ? 'both' : 'billing',
+      address: {
+        line1: values.address.line1,
+        line2: values.address.line2 || null,
+        city: values.address.city,
+        postalCode: values.address.postalCode,
+        country: values.address.country,
+        stateCode: values.address.stateCode === NO_STATE ? null : values.address.stateCode,
+      },
+    }
+  }
+  return children
 }

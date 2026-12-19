@@ -64,6 +64,7 @@ function chargeText(charge) {
   if (!charge) return '—'
   if (charge.kind === 'supplied_amount') return formatMoney(charge.amount)
   if (charge.kind === 'explicitly_excluded') return charge.explanation || 'Not included'
+  if (charge.kind === 'exempt') return charge.explanation || 'Tax exempt'
   return 'Not decided'
 }
 

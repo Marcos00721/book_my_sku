@@ -4,7 +4,8 @@ import { DEFAULT_COUNTRY, countryFieldSchema, stateFieldSchema, textField, valid
 export const managementFormSchema = z.object({
   relationshipStatus: z.enum(['prospect', 'customer', 'dormant']),
   accountManagerId: z.string().default(''),
-  reason: textField(250, 'Add a short note for the history.'),
+  // Optional for relationship and manager changes; archiving and restoring still need one.
+  reason: textField(250).default(''),
 })
 
 export const archiveRestoreFormSchema = z.object({

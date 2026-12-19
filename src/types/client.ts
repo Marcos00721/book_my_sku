@@ -18,6 +18,25 @@ export interface Client {
   defaultShippingAddressId?: string | null
   normalizedName?: string
   searchVersion?: number
+  /** Default terms for new quotes; invoices are due `days` after the invoice date. */
+  paymentTerms?: ClientPaymentTerms | null
+  taxExempt?: boolean
+  /** Only on list rows. Counts are null when the viewer may not see contacts or projects. */
+  summary?: ClientListSummary
+}
+
+export interface ClientPaymentTerms {
+  label: string
+  days: number
+}
+
+export interface ClientListSummary {
+  primaryContactName: string | null
+  activeContactCount: number | null
+  contactsAvailability: 'available' | 'unavailable'
+  openProjectCount: number | null
+  projectsAvailability: 'available' | 'unavailable'
+  accountManagerLabel: string | null
 }
 
 export interface ClientListResponse {

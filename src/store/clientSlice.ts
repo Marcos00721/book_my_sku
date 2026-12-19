@@ -116,7 +116,12 @@ const clientSlice = createSlice({
       const index = state.clients.findIndex(
         (client) => client._id === action.payload._id,
       )
-      if (index >= 0) state.clients[index] = action.payload
+      // A saved client has no list summary (contacts, projects); keep the one the list loaded.
+      if (index >= 0)
+        state.clients[index] = {
+          ...action.payload,
+          summary: action.payload.summary ?? state.clients[index].summary,
+        }
       else state.clients.unshift(action.payload)
       state.loaded = true
       if (!state.organizationId && action.payload.organizationId) {

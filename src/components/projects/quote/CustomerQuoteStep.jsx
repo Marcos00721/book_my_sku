@@ -36,7 +36,9 @@ import {
   issuerVersions,
   normalizeAmount,
   quoteBlockerMessages,
+  withClientDefaults,
 } from "./quoteForm";
+import { termsDueText } from "../../clients/clientText";
 
 const DEFAULT_VALID_DAYS = 30;
 
@@ -207,9 +209,14 @@ function QuoteForm({
       shippingOptions,
       contactItems,
       project,
+      client: client.data,
     }),
   );
   const [form, setForm] = useState(initial);
+  // While the terms text is still the client's terms, the quote keeps their number of days.
+  const termsFromClient =
+    Boolean(form.paymentTerms) &&
+    form.customerTerms.trim() === form.paymentTerms.label.trim();
   const [errors, setErrors] = useState({});
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState(null);
@@ -427,6 +434,11 @@ function QuoteForm({
             errors={errors}
             update={update}
             disabled={locked}
+            hint={
+              client.data?.taxExempt
+                ? "This client is tax exempt."
+                : undefined
+            }
           />
           <ChargeFields
             label="Freight"
@@ -478,6 +490,21 @@ function QuoteForm({
                   {errors.customerTerms}
                 </small>
               )}
+              {!errors.customerTerms && termsFromClient && (
+                <small className="muted quote-terms-source">
+                  The client’s payment terms.{" "}
+                  {termsDueText(form.paymentTerms.days)}
+                </small>
+              )}
+              {!errors.customerTerms &&
+                !termsFromClient &&
+                form.paymentTerms &&
+                form.customerTerms.trim() && (
+                  <small className="muted quote-terms-source">
+                    Changed from the client’s terms, so invoices won’t set
+                    their due date by themselves.
+                  </small>
+                )}
             </label>
           </div>
         </fieldset>
@@ -719,6 +746,8 @@ function chargeAmount(kind, amount) {
       text: valid ? formatMoney(normalizeAmount(amount)) : "Enter an amount",
     };
   }
+  if (kind === "exempt")
+    return { kind, amount: "0.00", text: "Tax exempt" };
   if (kind === "explicitly_excluded")
     return { kind, amount: null, text: "Not included" };
   return { kind: "unknown", amount: null, text: "Not decided yet" };
@@ -726,6 +755,9 @@ function chargeAmount(kind, amount) {
 
 function ChargeFields({ label, prefix, form, errors, update, disabled, hint }) {
   const kind = form[`${prefix}Kind`];
+  const choices = chargeChoices.filter(
+    (choice) => !choice.taxOnly || prefix === "tax",
+  );
   return (
     <div className="quote-charge-row">
       <Field
@@ -735,7 +767,7 @@ function ChargeFields({ label, prefix, form, errors, update, disabled, hint }) {
         hint={hint}
         onChange={(event) => update(`${prefix}Kind`, event.target.value)}
       >
-        {chargeChoices.map((choice) => (
+        {choices.map((choice) => (
           <option key={choice.value} value={choice.value}>
             {choice.label}
           </option>
@@ -764,7 +796,11 @@ function ChargeFields({ label, prefix, form, errors, update, disabled, hint }) {
           disabled={disabled}
           error={errors[`${prefix}Note`]}
           placeholder={
-            kind === "explicitly_excluded" ? `${label} billed separately` : ""
+            kind === "explicitly_excluded"
+              ? `${label} billed separately`
+              : kind === "exempt"
+                ? "Tax exempt (e.g. resale certificate on file)"
+                : ""
           }
           onChange={(event) => update(`${prefix}Note`, event.target.value)}
         />
@@ -773,13 +809,15 @@ function ChargeFields({ label, prefix, form, errors, update, disabled, hint }) {
   );
 }
 
-// The saved form, or for a brand-new quote a form with sensible choices already made.
+// The saved form, or for a brand-new quote a form with sensible choices already made,
+// including the client's payment terms and tax exemption.
 function startingForm(
   preparation,
-  { billingOptions, shippingOptions, contactItems, project },
+  { billingOptions, shippingOptions, contactItems, project, client },
 ) {
-  const form = formFromPreparation(preparation || {});
-  if (preparation) return form;
+  const saved = formFromPreparation(preparation || {});
+  if (preparation) return saved;
+  const form = withClientDefaults(saved, client);
   const onlyComplete = (list) => {
     const complete = list.filter((address) => address.readiness?.complete);
     return complete.length === 1 ? complete[0].id : "";

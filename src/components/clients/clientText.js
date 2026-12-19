@@ -62,7 +62,27 @@ export function normalizeSearch(value) {
 export function clientMatches(client, search) {
   const needle = normalizeSearch(search)
   if (!needle) return true
-  return [client.name, client.clientCode, client.accountLabel].some(value => normalizeSearch(value).includes(needle))
+  return [client.name, client.clientCode, client.accountLabel, client.summary?.primaryContactName]
+    .some(value => normalizeSearch(value).includes(needle))
+}
+
+// ---------- Payment terms and tax ----------
+
+/** The usual choices. Anything else is saved as custom terms with its own wording. */
+export const paymentTermDays = [0, 7, 15, 30, 45, 60, 90]
+
+export function standardTermsLabel(days) {
+  return days === 0 ? 'Due on receipt' : `Net ${days}`
+}
+
+export function isStandardTerms(terms) {
+  return Boolean(terms) && paymentTermDays.includes(terms.days) && standardTermsLabel(terms.days) === terms.label
+}
+
+/** When an invoice on these terms is due, in words. */
+export function termsDueText(days) {
+  if (days === 0) return 'Invoices are due on the invoice date.'
+  return `Invoices are due ${days} ${days === 1 ? 'day' : 'days'} after the invoice date.`
 }
 
 export function contactMatches(contact, search) {
@@ -99,13 +119,24 @@ function csvCell(value) {
 }
 
 export function clientsCsv(clients, industryName = () => '') {
-  const header = ['Client name', 'Client code', 'Account label', 'Industry', 'Website', 'Status', 'Added']
+  const header = [
+    'Client name', 'Client code', 'Account label', 'Industry', 'Website', 'Primary contact', 'Account manager',
+    'Contacts', 'Open projects', 'Payment terms', 'Tax exempt', 'Status', 'Added',
+  ]
+  // Counts the viewer may not see are left blank, never shown as 0.
+  const count = (value, availability) => (availability === 'available' && value != null ? value : '')
   const rows = clients.map(client => [
     client.name,
     client.clientCode,
     client.accountLabel,
     industryName(client.industryId),
     client.website,
+    client.summary?.primaryContactName,
+    client.summary?.accountManagerLabel,
+    count(client.summary?.activeContactCount, client.summary?.contactsAvailability),
+    count(client.summary?.openProjectCount, client.summary?.projectsAvailability),
+    client.paymentTerms?.label,
+    client.taxExempt ? 'Yes' : 'No',
     client.status === 'archived' ? 'Archived' : 'Active',
     client.createdAt ? client.createdAt.slice(0, 10) : '',
   ])

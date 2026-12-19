@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Building2, Download, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react'
+import { Building2, Download, Plus, RefreshCw, RotateCcw, Search, UserRound } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useClients } from '../../hooks/useClients'
 import { dateLabel } from '../../utils/format'
@@ -37,6 +37,8 @@ function sortClients(clients, sort) {
 function ClientLink({ client }) {
   const location = useLocation()
   const details = [client.clientCode, client.accountLabel].filter(Boolean).join(' · ')
+  // Phones only show this column, so the main contact goes under the name there.
+  const contact = client.summary?.contactsAvailability === 'available' ? client.summary.primaryContactName : null
   return (
     <div className="client-list-name">
       <TextLink to={`/app/clients/${client._id}`} state={{ clientsSearch: location.search }} className="entity-link">
@@ -49,8 +51,31 @@ function ClientLink({ client }) {
           {details && <small>{details}</small>}
         </span>
       )}
+      {contact && <small className="client-list-phone-contact"><UserRound size={12} aria-hidden="true" />{contact}</small>}
     </div>
   )
+}
+
+function MainContact({ summary }) {
+  if (summary?.contactsAvailability !== 'available') return <span className="muted">—</span>
+  const count = summary.activeContactCount || 0
+  const others = summary.primaryContactName ? count - 1 : count
+  return (
+    <div className="client-list-contact">
+      {summary.primaryContactName
+        ? <span>{summary.primaryContactName}</span>
+        : <span className="muted">{count ? 'No primary contact' : 'No contacts yet'}</span>}
+      {others > 0 && <small>+{others} more</small>}
+    </div>
+  )
+}
+
+function OpenProjects({ summary }) {
+  if (summary?.projectsAvailability !== 'available') return <span className="muted">—</span>
+  const count = summary.openProjectCount || 0
+  return count
+    ? <span className="client-list-count">{count}</span>
+    : <span className="muted">0</span>
 }
 
 export function ClientsPage() {
@@ -103,6 +128,10 @@ export function ClientsPage() {
     return match ? match.label || match.name : ''
   }
   const showIndustry = pageItems.some(client => client.industryId) && industryItems.length > 0
+  // Contacts and projects show only to people allowed to see them (the server leaves them out otherwise).
+  const showContacts = pageItems.some(client => client.summary?.contactsAvailability === 'available')
+  const showProjects = pageItems.some(client => client.summary?.projectsAvailability === 'available')
+  const showManagers = pageItems.some(client => client.summary?.accountManagerLabel)
 
   if (!canView) return <PermissionDenied />
 
@@ -124,8 +153,23 @@ export function ClientsPage() {
 
   const columns = [
     { key: 'client', label: 'Client', render: client => <ClientLink client={client} /> },
-    ...(showIndustry ? [{ key: 'industry', label: 'Industry', className: 'client-list-muted', render: client => industryName(client.industryId) || '—' }] : []),
-    { key: 'added', label: 'Added', className: 'client-list-muted client-list-date', render: client => dateLabel(client.createdAt) },
+    ...(showContacts ? [{ key: 'contact', label: 'Main contact', render: client => <MainContact summary={client.summary} /> }] : []),
+    ...(showManagers ? [{
+      key: 'manager', label: 'Account manager', className: 'client-col-wide', headerClassName: 'client-col-wide',
+      render: client => client.summary?.accountManagerLabel || <span className="muted">Not assigned</span>,
+    }] : []),
+    ...(showProjects ? [{
+      key: 'projects', label: 'Open projects', className: 'client-list-number', headerClassName: 'client-list-number',
+      render: client => <OpenProjects summary={client.summary} />,
+    }] : []),
+    ...(showIndustry ? [{
+      key: 'industry', label: 'Industry', className: 'client-list-muted client-col-wide', headerClassName: 'client-col-wide',
+      render: client => industryName(client.industryId) || '—',
+    }] : []),
+    {
+      key: 'added', label: 'Added', className: 'client-list-muted client-list-date client-col-wide', headerClassName: 'client-col-wide',
+      render: client => dateLabel(client.createdAt),
+    },
   ]
 
   const addButton = canAdd && (
@@ -156,7 +200,7 @@ export function ClientsPage() {
             type="search"
             label="Search clients"
             icon={<Search size={17} aria-hidden="true" />}
-            placeholder="Name, client code or account label"
+            placeholder="Name, code, label or main contact"
             maxLength={80}
             value={draft}
             onChange={(event) => {
@@ -233,11 +277,11 @@ export function ClientsPage() {
           path={`${workspace.base}/clients`}
           initialName={filtered.length ? '' : draft.trim()}
           close={() => setCreating(false)}
-          saved={(client, { warning } = {}) => {
+          saved={client => {
             saveClient(client)
             setCreating(false)
             navigate(`/app/clients/${client._id}`, {
-              state: { flash: 'Client added.', warning, clientsSearch: location.search },
+              state: { flash: 'Client added.', clientsSearch: location.search },
             })
           }}
         />

@@ -1,4 +1,5 @@
-import { useWatch } from 'react-hook-form'
+import { useId } from 'react'
+import { useFormContext, useWatch } from 'react-hook-form'
 import { Info } from 'lucide-react'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { useResource } from '../../hooks/useResource'
@@ -9,6 +10,7 @@ import { FormSelectField } from '../forms/FormSelectField'
 import { FormTextField } from '../forms/FormTextField'
 import { FormTextEditor } from '../forms/FormTextEditor'
 import { ErrorNotice, Loading } from '../workspace/Elements'
+import { paymentTermDays, standardTermsLabel, termsDueText } from './clientText'
 import { useIndustryOptions } from './useIndustryOptions'
 
 function IndustryField({ disabled }) {
@@ -83,6 +85,40 @@ export function ClientCompanyFields({ disabled = false, clientId }) {
       <FormTextField name="website" label="Website" maxLength={300} disabled={disabled} placeholder="acme.com" inputMode="url" />
       <FormTextField name="accountLabel" label="Account label" maxLength={120} disabled={disabled}
         placeholder="e.g. Key account" hint="Optional tag your team uses." />
+    </div>
+  )
+}
+
+/** Payment terms and sales tax. They fill in new quotes; invoices take their due date from the terms. */
+export function ClientBillingFields({ disabled = false }) {
+  const taxId = useId()
+  const { register } = useFormContext()
+  const [choice = '', customDays = ''] = useWatch({ name: ['paymentTermsChoice', 'paymentTermsDays'] })
+  const custom = choice === 'custom'
+  const days = custom ? (/^\d+$/.test(customDays) ? Number(customDays) : null) : choice === '' ? null : Number(choice)
+  return (
+    <div className="form-grid client-billing-fields">
+      <FormSelectField name="paymentTermsChoice" label="Payment terms" searchable={false} disabled={disabled}
+        hint={days == null ? 'Filled in on new quotes.' : termsDueText(days)}>
+        <option value="">Not set</option>
+        {paymentTermDays.map(value => <option key={value} value={String(value)}>{standardTermsLabel(value)}</option>)}
+        <option value="custom">Other terms…</option>
+      </FormSelectField>
+      <label className="client-tax-option" htmlFor={taxId}>
+        <input id={taxId} type="checkbox" disabled={disabled} {...register('taxExempt')} />
+        <span>
+          <strong>Tax exempt</strong>
+          <small>New quotes start with no sales tax.</small>
+        </span>
+      </label>
+      {custom && (
+        <>
+          <FormTextField name="paymentTermsLabel" label="Terms as printed" required maxLength={120} disabled={disabled}
+            placeholder="e.g. 50% deposit, balance net 30" autoComplete="off" />
+          <FormTextField name="paymentTermsDays" label="Invoice due after (days)" required inputMode="numeric"
+            maxLength={3} disabled={disabled} placeholder="30" autoComplete="off" />
+        </>
+      )}
     </div>
   )
 }

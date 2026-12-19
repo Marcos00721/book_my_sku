@@ -116,7 +116,7 @@ const toCents = text => BigInt(text.replace('.', ''))
 const sum = list => list.reduce((total, value) => total + value, 0n)
 
 export async function mockProject(page, {
-  products = [tee(), mug(), cap()], lines = [], grants = allGrants, owner = true, options = [screenPrint], orders = [], project = {}, mail = false, photos = false, matrices = [], extra,
+  products = [tee(), mug(), cap()], lines = [], grants = allGrants, owner = true, options = [screenPrint], orders = [], project = {}, mail = false, photos = false, matrices = [], client = {}, extra,
 } = {}) {
   const requests = []
   const state = {
@@ -234,7 +234,7 @@ export async function mockProject(page, {
     }
     if (path.endsWith('/access') && !path.includes('/media/')) return reply({ writesAllowed: true, state: 'normal' })
     if (path.endsWith('/assignment-options')) return reply({ items: [], clientRepSuggestion: null })
-    if (path === `${base}/clients/${clientId}`) return reply({ _id: clientId, name: 'Acme Studio', status: 'active', __v: 7 })
+    if (path === `${base}/clients/${clientId}`) return reply({ _id: clientId, name: 'Acme Studio', status: 'active', __v: 7, ...client })
     if (path === `${base}/clients/${clientId}/addresses`) {
       return reply({ items: [{
         id: addressId, revision: 2, label: 'HQ', usage: 'both', active: true,

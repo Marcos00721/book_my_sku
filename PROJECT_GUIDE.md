@@ -139,13 +139,15 @@ Products Images tab example: [`src/pages/workspace/ProductMedia.jsx`](src/pages/
 - Client list API lives only in `fetchClients` thunk (pages through `state=all`)
 
 ## Client section components
-- `src/pages/workspace/ClientsPage.jsx`: list. Search runs in the browser over the whole list (any part of name, code or label) and updates as you type. CSV export of the filtered list.
-- `src/pages/workspace/ClientDetailPage.jsx`: client page with tabs Overview, Projects, Contacts, Addresses, Shipping accounts, Activity. Edit opens `ClientForm` in a window (`?edit=1`).
-- Tabs: `ClientOverview.jsx` ("Get ready to quote" checklist, account, main contacts, default addresses, notes), `ClientProjects.jsx`, `ClientContacts.jsx`, `ClientAddresses.jsx`, `ClientShippingAccounts.jsx` (`/shipping-account-owners` API), `ClientActivity.jsx`
+- `src/pages/workspace/ClientsPage.jsx`: list. Columns come from each row's `summary` (main contact, account manager, open projects); a column hides when no row has it, and wide columns hide on narrow screens (`.client-col-wide`). Search runs in the browser over the whole list (any part of name, code, label or main contact) and updates as you type. CSV export of the filtered list.
+- `src/pages/workspace/ClientDetailPage.jsx`: client page with tabs Overview, Projects, Contacts, Addresses, Shipping accounts, Files, Activity. Edit opens `ClientForm` in a window (`?edit=1`).
+- Tabs: `ClientOverview.jsx` ("Get ready to quote" checklist, account, main contacts, default addresses, notes), `ClientProjects.jsx`, `ClientContacts.jsx`, `ClientAddresses.jsx`, `ClientShippingAccounts.jsx` (`/shipping-account-owners` API), `ClientFiles.jsx`, `ClientActivity.jsx`
 - Contacts and addresses load every page at once (`readAllPages`), then search and filter in the browser.
-- `src/components/clients/ClientForm.jsx`: Add client (optional first contact and billing address, made the defaults after the client is saved) and Edit client. Fields in `ClientFormFields.jsx`, address fields in `AddressFields.jsx`.
-- Window editors (RHF): `ContactEditor` (can set primary/billing role), `AddressEditor` (can set default billing/shipping), `ManagementEditor` (relationship, archive, restore)
-- Shared words and helpers: `src/components/clients/clientText.js` (relationship labels, search matching, phone links, CSV)
+- `src/components/clients/ClientForm.jsx`: Add client and Edit client. Adding sends one `POST /clients` with the optional first `contact` (becomes primary and billing) and `billingAddress` (becomes the default). Fields in `ClientFormFields.jsx` (`ClientBillingFields` = payment terms and tax exempt), address fields in `AddressFields.jsx`.
+- Payment terms (`paymentTerms: {label, days}` or null) and `taxExempt` live on the client. Helpers in `clientText.js` (`standardTermsLabel`, `termsDueText`). New quotes copy them (`withClientDefaults` in `quote/quoteForm.js`; tax kind `exempt`). The order keeps them in `document.commercialSnapshot`; the invoice window uses its `paymentTerms.days` for the first due date and bills exempt tax as 0.00 without sending an amount.
+- Files tab: `src/pages/workspace/ClientFiles.jsx` + `src/services/clientFiles.js`. Uploads send the raw file (`postBytes` in `api.js`) with name, size and SHA-256 headers, one file at a time. The server lists which file types it accepts (`formats`) and whether storage is set up; download opens a short-lived link from `/files/:id/access`.
+- Window editors (RHF): `ContactEditor` (can set primary/billing role), `AddressEditor` (can set default billing/shipping), `ManagementEditor` (relationship with an optional reason; archive and restore need one)
+- Shared words and helpers: `src/components/clients/clientText.js` (relationship labels, search matching, phone links, payment terms, CSV)
 - Styles: `src/styles/clients.css`
 - Activity: `src/utils/activityDisplay.js` formats labels and hides MongoDB ids
 - Forms: `useAppForm` + client/contact/tab schemas

@@ -18,7 +18,8 @@ const copy = {
     title: 'Change relationship',
     description: 'Where this client stands with you, and who looks after them.',
     reasonLabel: 'Why the change?',
-    reasonHint: 'Saved in the activity history, e.g. “First order placed”.',
+    reasonHint: 'Optional. Saved in the activity history, e.g. “First order placed”.',
+    reasonOptional: true,
     save: 'Save',
   },
   archive: {
@@ -67,12 +68,13 @@ export function ManagementEditor({
   )
 
   async function onSubmit(values) {
+    const reason = values.reason.trim()
     const result = await mutation.run(
       isManagement ? 'patch' : 'post',
       `${path}/${command}`,
       {
         expectedVersion: version,
-        reason: values.reason.trim(),
+        ...(reason || !isManagement ? { reason } : {}),
         ...(isManagement
           ? {
               relationshipStatus: values.relationshipStatus,
@@ -144,7 +146,7 @@ export function ManagementEditor({
             name="reason"
             label={text.reasonLabel}
             hint={text.reasonHint}
-            required
+            required={!text.reasonOptional}
             maxLength={250}
             disabled={locked}
           />

@@ -5,7 +5,7 @@ import { useMutation } from '../../hooks/useMutation'
 import { queryPath } from '../../services/workspace'
 import { Badge } from '../../components/common/Badge'
 import { RichText } from '../../components/common/RichText'
-import { canServe, managerNote, phoneHref, phoneLabel, postalLines, readAllPages, relationships } from '../../components/clients/clientText'
+import { canServe, managerNote, phoneHref, phoneLabel, postalLines, readAllPages, relationships, termsDueText } from '../../components/clients/clientText'
 import { Action, ErrorNotice } from '../../components/workspace/Elements'
 
 function Card({ icon: Icon, title, action, className = '', children }) {
@@ -200,6 +200,19 @@ export function ClientOverview({ path, client, management, canEdit, canArchive, 
             <Fact label="Account manager">
               {management.loading ? loadingText : management.data?.accountManager?.label || <span className="muted">Not assigned</span>}
               {note && <span className="client-fact-warning">{note}</span>}
+            </Fact>
+            <Fact label="Payment terms">
+              {client.paymentTerms ? (
+                <>
+                  <span>{client.paymentTerms.label}</span>
+                  <span className="muted client-fact-help">{termsDueText(client.paymentTerms.days)}</span>
+                </>
+              ) : <span className="muted">Not set. Each quote and invoice gets its own terms.</span>}
+            </Fact>
+            <Fact label="Sales tax">
+              {client.taxExempt ? (
+                <span className="client-fact-inline"><Badge tone="info">Tax exempt</Badge><span className="muted">New quotes start with no tax.</span></span>
+              ) : <span>Charged as usual</span>}
             </Fact>
             <Fact label="Industry">{client.industryId ? (industry.loading ? loadingText : industry.data?.label || notSet) : notSet}</Fact>
             <Fact label="Website">

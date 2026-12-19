@@ -169,6 +169,15 @@ export function InvoiceDialog({ reference, orders, invoices, draftId: initialDra
   const anyBilled = goods.some(row => row.billed > 0)
   const allChecked = open.length > 0 && open.every(row => form.checked[row.key])
   const order = orders.find(item => item._id === context.order.orderId)
+  const terms = orderTerms(document)
+  const dues = dueChoices(terms)
+  const dueChoice = form.invoiceDate ? dues.find(choice => form.dueDate === addDays(form.invoiceDate, choice.days)) : undefined
+
+  // Moving the invoice date moves a quick-pick due date with it (Net 30 stays Net 30).
+  // A due date the user typed by hand stays as it is.
+  function changeInvoiceDate(value) {
+    update(dueChoice && value ? { invoiceDate: value, dueDate: addDays(value, dueChoice.days) } : { invoiceDate: value })
+  }
 
   return <Dialog title={title} size="xl" close={close} locked={busy} hasUnsavedChanges={dirty}
     description={order ? `Bill the client for order ${order.orderNumber}. You’ll check everything before it’s issued.` : 'Choose what to bill.'}>
@@ -232,7 +241,9 @@ export function InvoiceDialog({ reference, orders, invoices, draftId: initialDra
                   ? <small className="muted">Already billed on {charge.billedOn}</small>
                   : charge.needsAmount
                     ? <small className="muted">Not set on the quote. Enter the amount to bill (0.00 if none).</small>
-                    : charge.explanation && <small className="muted">{charge.explanation}</small>}
+                    : charge.exempt
+                      ? <small className="muted">{exemptText(charge.explanation)}. Set on the approved quote.</small>
+                      : charge.explanation && <small className="muted">{charge.explanation}</small>}
               </span>
             </label>
             {charge.needsAmount && !charge.billedOn
@@ -251,17 +262,25 @@ export function InvoiceDialog({ reference, orders, invoices, draftId: initialDra
         <legend>Dates</legend>
         <div className="quote-form-grid">
           <Field label="Invoice date" type="date" value={form.invoiceDate} required disabled={busy}
-            onChange={event => update({ invoiceDate: event.target.value })} />
+            onChange={event => changeInvoiceDate(event.target.value)} />
           <Field label="Due date" type="date" value={form.dueDate} required disabled={busy} min={form.invoiceDate || undefined}
             onChange={event => update({ dueDate: event.target.value })} />
         </div>
         <div className="invoice-due-shortcuts" role="group" aria-label="Quick due dates">
           <span className="muted">Due:</span>
-          {[['On receipt', 0], ['Net 15', 15], ['Net 30', 30]].map(([label, days]) => <button type="button" key={label}
-            className="invoice-chip" disabled={busy || !form.invoiceDate}
-            aria-pressed={Boolean(form.invoiceDate) && form.dueDate === addDays(form.invoiceDate, days)}
-            onClick={() => update({ dueDate: addDays(form.invoiceDate, days) })}>{label}</button>)}
+          {dues.map(choice => <button type="button" key={`${choice.days}:${choice.label}`}
+            className={choice.client ? 'invoice-chip is-client' : 'invoice-chip'} disabled={busy || !form.invoiceDate}
+            aria-pressed={choice === dueChoice}
+            aria-label={choice.client ? `${choice.label}, the client’s payment terms` : undefined}
+            onClick={() => update({ dueDate: addDays(form.invoiceDate, choice.days) })}>{choice.label}</button>)}
         </div>
+        {terms && <p className="invoice-terms-note muted">
+          {dueChoice?.client
+            ? `Due by the client’s payment terms: ${terms.label}.`
+            : form.dueDate
+              ? `The client’s payment terms are ${terms.label}. This invoice uses a different due date.`
+              : `The client’s payment terms are ${terms.label}.`}
+        </p>}
       </fieldset>
 
       {document.customer?.contact && <ContactChoice context={context} form={form} busy={busy} update={update} />}
@@ -348,15 +367,37 @@ function chargeRows({ document, billedCharges, resolutions }) {
   for (const name of ['tax', 'freight']) {
     const accepted = document[name]
     const supplied = accepted?.kind === 'supplied_amount'
+    // A tax-exempt order bills 0.00 tax. The server fixes it, so we never send an amount.
+    const exempt = name === 'tax' && accepted?.kind === 'exempt'
     const earlier = resolutions[name]
     rows.push({
-      id: name, kind: name, billedOn: billedCharges.get(name),
-      amount: supplied ? accepted.amount : earlier?.amount ?? null,
-      explanation: supplied ? accepted.explanation : earlier?.explanation,
-      needsAmount: !supplied,
+      id: name, kind: name, billedOn: billedCharges.get(name), exempt,
+      amount: exempt ? '0.00' : supplied ? accepted.amount : earlier?.amount ?? null,
+      explanation: supplied || exempt ? accepted.explanation : earlier?.explanation,
+      needsAmount: !supplied && !exempt,
     })
   }
   return rows
+}
+
+// "Tax exempt", or "Tax exempt: resale certificate on file".
+function exemptText(explanation) {
+  const note = (explanation || '').trim()
+  if (!note || /exempt/i.test(note)) return note || 'Tax exempt'
+  return `Tax exempt: ${note}`
+}
+
+// Quick due dates. The client's own payment terms (copied onto the order) come first in line by days.
+function dueChoices(terms) {
+  const standard = [{ label: 'On receipt', days: 0 }, { label: 'Net 15', days: 15 }, { label: 'Net 30', days: 30 }]
+  if (!terms) return standard
+  return [...standard.filter(choice => choice.days !== terms.days), { label: terms.label, days: terms.days, client: true }]
+    .sort((a, b) => a.days - b.days)
+}
+
+function orderTerms(document) {
+  const terms = document?.commercialSnapshot?.paymentTerms
+  return terms && Number.isInteger(terms.days) && terms.label ? terms : null
 }
 
 function initialForm(context, detail) {
@@ -374,6 +415,9 @@ function initialForm(context, detail) {
     ? context.contacts.find(item => item._id === commercial.contact.id)
     : frozen && (context.contacts.find(item => sameContact(item, frozen)) || context.contacts.find(item => item.name === frozen.name))
   const invoiceDate = commercial.invoiceDate || todayIso()
+  // A new invoice is due by the client's payment terms when the order has them.
+  const terms = orderTerms(context.document)
+  const dueDate = commercial.dueDate || (!detail && terms ? addDays(invoiceDate, terms.days) : '')
   return {
     checked: Object.fromEntries(goods.map(row => [row.key, detail ? selected.has(row.key) : row.remaining > 0])),
     quantities: Object.fromEntries(goods.map(row => [row.key, String(selected.get(row.key) ?? row.remaining)])),
@@ -381,7 +425,7 @@ function initialForm(context, detail) {
     tax: resolution('tax'),
     freight: resolution('freight'),
     invoiceDate,
-    dueDate: commercial.dueDate || '',
+    dueDate,
     contactId: contact?._id || '',
   }
 }

@@ -23,6 +23,7 @@ import { ClientProjects } from './ClientProjects'
 import { ClientContacts } from './ClientContacts'
 import { ClientAddresses } from './ClientAddresses'
 import { ClientShippingAccounts } from './ClientShippingAccounts'
+import { ClientFiles } from './ClientFiles'
 import { ClientActivity } from './ClientActivity'
 import '../../styles/clients.css'
 
@@ -119,6 +120,7 @@ function ClientRecord({ path }) {
     ...(workspace.can('contacts.view') ? [{ value: 'contacts', label: 'Contacts' }] : []),
     { value: 'addresses', label: 'Addresses' },
     { value: 'shipping', label: 'Shipping accounts' },
+    { value: 'files', label: 'Files' },
     { value: 'activity', label: 'Activity' },
   ]
   const requestedTab = searchParams.get('tab') || 'overview'
@@ -134,7 +136,7 @@ function ClientRecord({ path }) {
     management.reload()
   }
 
-  const details = [client.clientCode, client.accountLabel].filter(Boolean)
+  const facts = [client.clientCode, client.accountLabel, client.createdAt && `Added ${dateLabel(client.createdAt)}`].filter(Boolean)
 
   return (
     <StickyPageChrome
@@ -166,8 +168,9 @@ function ClientRecord({ path }) {
         <div className="client-meta">
           {relationship && <Badge tone={relationship.tone}>{relationship.label}</Badge>}
           {archived && <Badge tone="warning">Archived</Badge>}
-          {details.map(item => <span key={item}>{item}</span>)}
-          {client.createdAt && <span>Added {dateLabel(client.createdAt)}</span>}
+          {client.taxExempt && <Badge tone="info">Tax exempt</Badge>}
+          {/* One text item, so a wrap never leaves a dot at the start of a line. */}
+          {facts.length > 0 && <span className="client-meta-facts">{facts.join(' · ')}</span>}
         </div>
       }
       actions={(canEdit || canStartProject) && (
@@ -222,6 +225,8 @@ function ClientRecord({ path }) {
           />
         ) : tab === 'shipping' ? (
           <ClientShippingAccounts client={client} />
+        ) : tab === 'files' ? (
+          <ClientFiles path={`${path}/files`} archived={archived} />
         ) : (
           <section className="panel">
             <ClientActivity key={String(workspace.can('contacts.view'))} path={path} />
