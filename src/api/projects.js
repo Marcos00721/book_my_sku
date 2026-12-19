@@ -396,7 +396,8 @@ export async function readSupplierReceivingAddresses(base, supplierId) {
     readData(queryPath(`${base}/suppliers/${supplierId}/addresses`, { purpose: 'receiving', status: 'active', limit: 50 })),
     readData(`${base}/suppliers/${supplierId}/defaults`).catch(() => null),
   ])
-  return { items: list.items || [], defaultId: defaults?.receivingAddressId || null }
+  // GET /defaults answers `{ defaults: { receivingAddressId, … }, supplierRevision }`.
+  return { items: list.items || [], defaultId: defaults?.defaults?.receivingAddressId || null }
 }
 
 // ---------- Purchase orders (Owner only) ----------
@@ -447,10 +448,19 @@ export function downloadPoPdf(downloadPath) {
   return downloadBytes(downloadPath.replace(/^\/api\/v1/, ''))
 }
 
-export function readSupplierOrderingAddress(base, supplierId) {
-  return readData(queryPath(`${base}/suppliers/${supplierId}/addresses`, { purpose: 'ordering', status: 'active', limit: 50 }))
-    .then(list => list.items?.[0] || null)
-    .catch(() => null)
+// The supplier's default ordering address (chosen on the supplier page), else its first ordering address.
+export async function readSupplierOrderingAddress(base, supplierId) {
+  try {
+    const [list, defaults] = await Promise.all([
+      readData(queryPath(`${base}/suppliers/${supplierId}/addresses`, { purpose: 'ordering', status: 'active', limit: 50 })),
+      readData(`${base}/suppliers/${supplierId}/defaults`).catch(() => null),
+    ])
+    const items = list.items || []
+    const chosen = defaults?.defaults?.orderingAddressId
+    return items.find(item => item._id === chosen) || items[0] || null
+  } catch {
+    return null
+  }
 }
 
 // ---------- Customer invoices ----------

@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { formatNumber } from '../utils/phone'
 import { hasRichTextContent, toEditorHtml } from '../utils/richText'
 import { notesHtmlSchema } from './richTextSchemas'
-import { optionalEmailSchema, optionalPhoneSchema, textField, websiteField } from './fieldSchemas'
+import { contactPhoneSchema } from './contactFormSchema'
+import { optionalEmailSchema, textField, websiteField } from './fieldSchemas'
 
 const CAPABILITIES = ['supplier', 'decorator', 'fulfillment']
 
@@ -19,19 +20,21 @@ export const supplierFormSchema = z.object({
     .array(z.enum(CAPABILITIES))
     .min(1, 'Select at least one capability')
     .max(3, 'Choose up to three capabilities.'),
-  website: websiteField(),
+  // "acme.com" is fine: https:// is added on save.
+  website: websiteField(300, true),
   email: optionalEmailSchema,
-  phone: optionalPhoneSchema,
+  // US numbers as 10 digits; other countries start with + and the country code.
+  phone: contactPhoneSchema,
   accountNumber: textField(120).default(''),
 })
 
 /** Map a Supplier record into RHF default values. */
-export function supplierToFormValues(supplier) {
+export function supplierToFormValues(supplier, { name = '' } = {}) {
   const capabilities = Array.isArray(supplier?.capabilities)
     ? supplier.capabilities.filter((item) => CAPABILITIES.includes(item))
     : []
   return {
-    name: supplier?.name || '',
+    name: supplier?.name || name,
     capabilities: capabilities.length ? capabilities : ['supplier'],
     website: supplier?.website || '',
     email: supplier?.email || '',

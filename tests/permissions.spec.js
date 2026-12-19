@@ -99,9 +99,9 @@ for (const action of ['add', 'edit', 'delete']) {
     await expect(page.getByRole('button', { name: 'Archive supplier', exact: true })).toHaveCount(action === 'delete' ? 1 : 0)
     await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Supplier contact', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(action === 'add' ? 1 : 0)
-    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(action === 'edit' ? 1 : 0)
-    await expect(page.getByRole('button', { name: 'Archive', exact: true })).toHaveCount(action === 'delete' ? 1 : 0)
+    await expect(page.getByRole('button', { name: 'Add contact', exact: true })).toHaveCount(action === 'add' ? 1 : 0)
+    await expect(page.getByRole('button', { name: 'Edit Supplier contact', exact: true })).toHaveCount(action === 'edit' ? 1 : 0)
+    await expect(page.getByRole('button', { name: 'Archive Supplier contact', exact: true })).toHaveCount(action === 'delete' ? 1 : 0)
   })
 }
 

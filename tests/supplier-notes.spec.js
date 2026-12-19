@@ -38,14 +38,14 @@ async function setup(page, { failFirstWrite = false } = {}) {
 test('supplier notes create, load, edit and clear through the parent API', async ({ page }) => {
   const writes = await setup(page)
   await page.goto('/app/suppliers')
-  await page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true }).click()
+  await page.locator('.page-heading').getByRole('button', { name: 'Add supplier', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: 'Business name', exact: true }).fill('New supplier')
   const notes = dialog.getByRole('textbox', { name: 'Notes', exact: true })
   await notes.fill('Supplier briefing')
   await notes.press('ControlOrMeta+a')
   await dialog.getByRole('button', { name: 'Bold', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Add supplier', exact: true }).click()
   await expect(page).toHaveURL(`/app/suppliers/${id}`)
   await expect(page.locator('.rich-text strong')).toHaveText('Supplier briefing')
   expect(writes[0].body).toEqual({ name: 'New supplier', capabilities: ['supplier'], notesHtml: '<p><strong>Supplier briefing</strong></p>' })
@@ -62,7 +62,7 @@ test('supplier notes create, load, edit and clear through the parent API', async
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   expect(writes[2].body).toEqual({ notesHtml: '', expectedRevision: 1 })
-  await expect(page.getByText('No notes yet.', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^No notes yet\./)).toBeVisible()
 })
 
 test('supplier notes retry keeps the original request and UUID', async ({ page }) => {

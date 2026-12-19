@@ -12,6 +12,7 @@ for (const width of [375, 1440]) {
     await page.route('https://fonts.googleapis.com/**', (route) => route.abort())
     await page.route('https://fonts.gstatic.com/**', (route) => route.abort())
     let contact = null
+    let primaryId = null
     const saves = []
     let supplierSave
     await page.route('**/api/v1/**', (route) => {
@@ -33,12 +34,15 @@ for (const width of [375, 1440]) {
         supplierSave = request.postDataJSON()
         data = { ...supplierSave, _id: supplierId, status: 'active', revision: 1 }
       } else if (path === `${base}/defaults`) {
-        data = { defaults: { revision: 3 } }
+        data = { defaults: { revision: primaryId ? 4 : 3, primaryContactId: primaryId }, supplierRevision: 1 }
       } else if (path.startsWith(`${base}/contacts`) && ['POST', 'PATCH'].includes(request.method())) {
         const body = request.postDataJSON()
         saves.push(body)
-        contact = { ...body, _id: 'contact-1', status: 'active', revision: 1 }
-        data = contact
+        if (body.setDefaults?.primaryContact) primaryId = 'contact-1'
+        const { setDefaults, expectedRevision, ...fields } = body
+        contact = { ...contact, ...fields, _id: 'contact-1', status: 'active', revision: (contact?.revision ?? 0) + 1 }
+        // Same shape as the server: the contact, the supplier's defaults and its revision.
+        data = { contact, defaults: { revision: primaryId ? 4 : 3, primaryContactId: primaryId }, supplierRevision: 1 }
       } else if (path === `${base}/contacts`) {
         data = { items: contact ? [contact] : [], next: null }
       } else if (path === '/onboarding/me') {
@@ -56,24 +60,14 @@ for (const width of [375, 1440]) {
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Alex Supplier')
     await dialog.getByRole('textbox', { name: 'Email', exact: true }).fill('alex@supplier.com')
-    const primary = dialog.getByRole('button', { name: 'Set as primary', exact: true })
-    const tooltip = dialog.getByRole('tooltip', { includeHidden: true })
-    await expect(primary).toHaveAttribute('aria-pressed', 'false')
-    await expect(tooltip).toBeHidden()
-    await primary.hover()
-    await expect(tooltip).toBeVisible()
-    await expect(tooltip).toHaveText('Set as primary')
-    await primary.click()
-    await expect(primary).toHaveAttribute('aria-pressed', 'true')
+    const primary = dialog.getByRole('checkbox', { name: /^Primary contact/ })
+    // The supplier has no primary contact yet, so the first one starts as primary.
+    await expect(primary).toBeChecked()
     await primary.press('Space')
-    await expect(primary).toHaveAttribute('aria-pressed', 'false')
-    await primary.press('Enter')
-    await expect(primary).toHaveAttribute('aria-pressed', 'true')
-    await expect(primary.locator('svg')).toHaveAttribute('fill', 'currentColor')
+    await expect(primary).not.toBeChecked()
+    await primary.check()
+    await expect(primary).toBeChecked()
     const responsibilities = dialog.getByRole('button', { name: 'Contact responsibilities', exact: true })
-    const primaryBox = await primary.boundingBox()
-    const responsibilitiesBox = await responsibilities.boundingBox()
-    expect(primaryBox.y).toBeLessThan(responsibilitiesBox.y)
     await responsibilities.click()
     await expect(dialog.getByRole('listbox')).toHaveAttribute('aria-multiselectable', 'true')
     await dialog.getByRole('option', { name: 'Sales account', exact: true }).click()
@@ -100,18 +94,19 @@ for (const width of [375, 1440]) {
     await expect(pills.getByRole('listitem')).toHaveCount(2)
     await expect(dialog.locator('.app-dialog-body')).toHaveJSProperty('scrollWidth', await dialog.locator('.app-dialog-body').evaluate((node) => node.clientWidth))
     await page.screenshot({ path: `test-results/supplier-responsibilities-${width}.png` })
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Add contact', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     expect(saves[0]).toMatchObject({
       purposes: ['production', 'ordering'],
       setDefaults: { expectedRevision: 3, primaryContact: true },
     })
 
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Remove Alex Supplier as the primary contact', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Edit Alex Supplier', exact: true }).click()
     await expect(pills.getByRole('listitem')).toHaveCount(2)
     await expect(pills.getByText('Production', { exact: true })).toBeVisible()
     await expect(pills.getByText('Ordering', { exact: true })).toBeVisible()
-    await expect(primary).toHaveCount(0)
+    await expect(primary).toBeChecked()
     await pills.getByRole('button', { name: 'Remove Production' }).click()
     await pills.getByRole('button', { name: 'Remove Ordering' }).click()
     await expect(pills).toHaveCount(0)
@@ -119,9 +114,10 @@ for (const width of [375, 1440]) {
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     expect(saves[1].purposes).toEqual([])
+    expect(saves).toHaveLength(2)
 
     await page.goto('/app/suppliers')
-    await page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true }).click()
+    await page.locator('.page-heading').getByRole('button', { name: 'Add supplier', exact: true }).click()
     await expect(dialog).toHaveAccessibleName('Add supplier')
     await expect(dialog.locator('.app-dialog-description')).toHaveCount(0)
     await expect(dialog.getByText('Tip', { exact: true })).toHaveCount(0)
@@ -130,7 +126,7 @@ for (const width of [375, 1440]) {
     const capabilityPills = dialog.getByRole('list', { name: 'Selected Business capabilities' })
     await expect(capabilityPills.getByRole('listitem')).toHaveCount(1)
     await capabilityPills.getByRole('button', { name: 'Remove Supplies products' }).click()
-    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Add supplier', exact: true }).click()
     await expect(dialog.getByText('Select at least one capability', { exact: true })).toBeVisible()
     await capabilities.click()
     await expect(dialog.getByRole('listbox')).toHaveAttribute('aria-multiselectable', 'true')
@@ -147,7 +143,7 @@ for (const width of [375, 1440]) {
     if (width > 640) expect(websiteBox.y).toBe(phoneBox.y)
     await expect(dialog.locator('.app-dialog-body')).toHaveJSProperty('scrollWidth', await dialog.locator('.app-dialog-body').evaluate((node) => node.clientWidth))
     await page.screenshot({ path: `test-results/add-supplier-${width}.png` })
-    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Add supplier', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     expect(supplierSave).toMatchObject({
       name: 'Compact Supply',

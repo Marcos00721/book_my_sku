@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { DEFAULT_COUNTRY, countryFieldSchema, stateFieldSchema, textField, validateAddressFields, emailFieldSchema, optionalPhoneSchema } from './fieldSchemas'
+import { DEFAULT_COUNTRY, countryFieldSchema, stateFieldSchema, textField, validateAddressFields, emailFieldSchema } from './fieldSchemas'
+import { contactPhoneSchema } from './contactFormSchema'
 import {
   addressPurposes,
   contactPurposes,
@@ -11,11 +12,13 @@ const ADDRESS_PURPOSE_VALUES = Object.keys(addressPurposes)
 
 export const supplierContactFormSchema = z.object({
   name: textField(160, 'Name is required'),
+  // Purchase orders are emailed, so a supplier contact always needs an email.
   email: emailFieldSchema,
-  phone: optionalPhoneSchema,
+  phone: contactPhoneSchema,
   jobTitle: textField(120).default(''),
   purposes: z.array(z.enum(CONTACT_PURPOSE_VALUES)).default([]),
-  setAsDefault: z.boolean().default(false),
+  // Make this person the supplier's primary contact.
+  primary: z.boolean().default(false),
 })
 
 export const supplierContactRestoreSchema = z.object({
@@ -35,22 +38,28 @@ export const supplierAddressFormSchema = z
     purposes: z
       .array(z.enum(ADDRESS_PURPOSE_VALUES))
       .min(1, 'Select at least one address purpose'),
-    setAsDefault: z.boolean().default(false),
+    // The purposes this address is the supplier's default for.
+    defaultFor: z.array(z.enum(ADDRESS_PURPOSE_VALUES)).default([]),
   })
   .superRefine(validateAddressFields)
 
-export function supplierContactToFormValues(record) {
+export function supplierContactToFormValues(record, { primary = false } = {}) {
   return {
     name: record?.name || '',
     email: record?.email || '',
     phone: formatNumber(record?.phone || ''),
     jobTitle: record?.jobTitle || '',
     purposes: Array.isArray(record?.purposes) ? [...record.purposes] : [],
-    setAsDefault: false,
+    primary: Boolean(primary),
   }
 }
 
-export function supplierAddressToFormValues(record) {
+export function supplierAddressToFormValues(record, { defaultFor = [] } = {}) {
+  const purposes = Array.isArray(record?.purposes)
+    ? [...record.purposes]
+    : record?._id
+      ? []
+      : ['ordering']
   return {
     label: record?.label || '',
     line1: record?.address?.line1 || '',
@@ -60,11 +69,7 @@ export function supplierAddressToFormValues(record) {
     country: record?.address?.country || (record?._id ? '' : DEFAULT_COUNTRY),
     stateCode: record?.address?.stateCode || '',
     region: record?.address?.region || '',
-    purposes: Array.isArray(record?.purposes)
-      ? [...record.purposes]
-      : record?._id
-        ? []
-        : ['ordering'],
-    setAsDefault: false,
+    purposes,
+    defaultFor: defaultFor.filter(key => purposes.includes(key)),
   }
 }

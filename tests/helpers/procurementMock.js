@@ -99,7 +99,8 @@ export async function mockProcurementApi(page, { owner = true } = {}) {
       _id: decoratorAddress, label: 'Dock', revision: 4, purposes: ['receiving'], address: { line1: '9 Dock Rd', city: 'Dallas' },
       readiness: { complete: true, purposes: { receiving: { complete: true } } },
     }], next: null })
-    if (path === `${base}/suppliers/${decoratorId}/defaults`) return reply({ receivingAddressId: decoratorAddress })
+    // Same shape as the server: the pointers sit inside `defaults`.
+    if (path === `${base}/suppliers/${decoratorId}/defaults`) return reply({ defaults: { receivingAddressId: decoratorAddress, revision: 1 }, supplierRevision: 2 })
     // ---------- Owner-only purchase order commands ----------
     if (path === `${orderUrl}/procurement-review` && body.costReview) {
       const drafts = body.costReview.drafts.map(draft => {
@@ -140,6 +141,8 @@ export async function mockProcurementApi(page, { owner = true } = {}) {
     if (path === `${orderUrl}/procurement-plan` && url.searchParams.get('documentView') === 'html') return reply({ documentViews: url.searchParams.getAll('documentIds').map(poId => ({ poId, payloadHash: 'p'.repeat(64), htmlSha256: 'h'.repeat(64) })) })
     if (path === `${base}/suppliers/${supplierId}/addresses`) return reply({ items: [{ _id: 'sa1', revision: 1, purposes: ['ordering'],
       address: { line1: '1 Supplier St', city: 'Los Angeles', region: 'California', stateCode: 'US-CA', postalCode: '90001', country: 'US' } }], next: null })
+    // The issue form starts from the supplier's default ordering address.
+    if (path === `${base}/suppliers/${supplierId}/defaults`) return reply({ defaults: { orderingAddressId: 'sa1', revision: 2 }, supplierRevision: 5 })
     if (path === `${orderUrl}/procurement-review`) {
       if (body.intent) return reply({
         reviewDigest: 'r'.repeat(64), expectedPlanRevision: body.expectedPlanRevision, blockers: [],

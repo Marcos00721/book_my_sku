@@ -38,14 +38,14 @@ for (const mode of ['light', 'dark']) {
       await expect(page.getByText('QA Supplier', { exact: true })).toBeVisible()
       await page.locator('.panel').hover()
       await page.screenshot({ path: testInfo.outputPath('listing.png') })
-      await page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true }).click()
+      await page.locator('.page-heading').getByRole('button', { name: 'Add supplier', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Add supplier', exact: true })
       await expect(dialog).toBeVisible()
       await expect.poll(() => dialog.evaluate(node => node.getAnimations().length)).toBe(0)
       await page.screenshot({ path: testInfo.outputPath('modal.png') })
 
       // Screen positions must hit the visible controls, including after hover.
-      for (const name of ['Close dialog', 'Cancel', 'Create']) {
+      for (const name of ['Close dialog', 'Cancel', 'Add supplier']) {
         const button = dialog.getByRole('button', { name, exact: true })
         await button.scrollIntoViewIfNeeded()
         await expect.poll(() => button.evaluate(node => {
@@ -73,7 +73,7 @@ for (const mode of ['light', 'dark']) {
       await expect(dialog).toBeVisible()
       await page.mouse.click(2, 100)
       await expect(dialog).toHaveCount(0)
-      await page.locator('.page-heading').getByRole('button', { name: 'Create', exact: true }).click()
+      await page.locator('.page-heading').getByRole('button', { name: 'Add supplier', exact: true }).click()
 
       await dialog.getByRole('textbox', { name: 'Business name', exact: true }).fill('New supplier')
       await dialog.locator('.dialog-footer').click({ position: { x: 1, y: 1 } })
@@ -93,7 +93,7 @@ for (const mode of ['light', 'dark']) {
       await page.keyboard.press('Escape')
       await expect(dialog).toBeVisible()
       expect(writes).toEqual([])
-      await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Add supplier', exact: true }).click()
       await expect(page).toHaveURL(`/app/suppliers/${id}`)
       expect(writes).toHaveLength(1)
     })

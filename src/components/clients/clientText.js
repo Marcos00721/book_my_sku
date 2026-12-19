@@ -111,7 +111,7 @@ export async function readAllPages(path, options) {
   return { items, complete: false }
 }
 
-function csvCell(value) {
+export function csvCell(value) {
   const text = String(value ?? '')
   // A leading = + - @ would run as a formula in a spreadsheet.
   const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text

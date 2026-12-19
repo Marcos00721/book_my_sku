@@ -315,7 +315,7 @@ test('supplier contacts require email and receiving defaults send canonical geog
   await mockGeography(page)
   await page.goto(`/app/suppliers/${supplierId}`)
   await page.getByRole('tab', { name: 'Contacts', exact: true }).click()
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'Add contact', exact: true }).click()
   await expect(
     page
       .getByRole('dialog')
@@ -326,7 +326,7 @@ test('supplier contacts require email and receiving defaults send canonical geog
     .getByRole('button', { name: 'Close dialog', exact: true })
     .click()
   await page.getByRole('tab', { name: 'Addresses', exact: true }).click()
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'Add address', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Label', { exact: true }).fill('Receiving dock')
   await dialog.getByRole('button', { name: 'Remove Ordering', exact: true }).click()
@@ -339,8 +339,10 @@ test('supplier contacts require email and receiving defaults send canonical geog
   await dialog.getByRole('option', { name: 'India', exact: true }).click()
   await dialog.getByRole('button', { name: 'State', exact: true }).click()
   await dialog.getByRole('option', { name: 'Rajasthan', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Set as default', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  // Neither purpose has a default yet, so the new address becomes the default for both.
+  await expect(dialog.getByRole('checkbox', { name: /^Receiving/ })).toBeChecked()
+  await expect(dialog.getByRole('checkbox', { name: /^Returns/ })).toBeChecked()
+  await dialog.getByRole('button', { name: 'Add address', exact: true }).click()
   await expect.poll(() => body).toBeTruthy()
   expect(body).toMatchObject({
     purposes: ['receiving', 'returns'],

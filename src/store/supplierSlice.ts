@@ -113,15 +113,20 @@ const supplierSlice = createSlice({
       state.loaded = false
     },
     upsertSupplier(state, action: PayloadAction<Supplier>) {
+      // Before the list has loaded there is nothing to update: the list reads every supplier when it opens.
+      // (Marking it loaded here would leave the list showing only this one supplier.)
+      if (!state.loaded) return
+      if (
+        action.payload.organizationId &&
+        state.organizationId &&
+        action.payload.organizationId !== state.organizationId
+      )
+        return
       const index = state.suppliers.findIndex(
         (supplier) => supplier._id === action.payload._id,
       )
-      if (index >= 0) state.suppliers[index] = action.payload
+      if (index >= 0) state.suppliers[index] = { ...state.suppliers[index], ...action.payload }
       else state.suppliers.unshift(action.payload)
-      state.loaded = true
-      if (!state.organizationId && action.payload.organizationId) {
-        state.organizationId = action.payload.organizationId
-      }
     },
     removeSupplier(state, action: PayloadAction<string>) {
       state.suppliers = state.suppliers.filter(

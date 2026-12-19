@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useWatch } from 'react-hook-form'
 import { useMutation } from '../../hooks/useMutation'
+import { useSuppliers } from '../../hooks/useSuppliers'
 import {
   buildSupplierPayload,
   supplierFormSchema,
@@ -11,6 +12,7 @@ import { useAppForm } from '../forms/useAppForm'
 import { ConflictReview } from '../workspace/RecordTools'
 import { Dialog, SaveFooter } from '../workspace/Elements'
 import { SupplierFormFields } from './SupplierFormFields'
+import '../../styles/suppliers.css'
 
 const FIELD_NAMES = [
   'name',
@@ -44,19 +46,26 @@ function SupplierConflictReview({ error, path, onReview }) {
   )
 }
 
+/**
+ * Add a supplier, or edit one (`supplier`). The saved supplier also goes into the supplier list,
+ * so a supplier added from a product form shows up there straight away.
+ * `initialName` fills in the name, for example with what the person searched for.
+ */
 export function SupplierEditor({
   path,
   supplier,
   close,
   saved,
   requiredCapability,
+  initialName = '',
 }) {
   const mutation = useMutation()
+  const { saveSupplier } = useSuppliers({ autoFetch: false })
   const [revision, setRevision] = useState(supplier?.revision)
   const locked = mutation.pending || mutation.uncertain
 
   const form = useAppForm(supplierFormSchema, {
-    defaultValues: supplierToFormValues(supplier),
+    defaultValues: supplierToFormValues(supplier, { name: initialName }),
   })
 
   useEffect(() => {
@@ -78,10 +87,15 @@ export function SupplierEditor({
     }
   }, [form, mutation.error])
 
+  function finish(data) {
+    if (data?._id) saveSupplier(supplier ? { ...supplier, ...data } : data)
+    saved(data)
+  }
+
   async function onSubmit(values) {
     if (mutation.uncertain) {
       const result = await mutation.run()
-      if (result) saved(result.data)
+      if (result) finish(result.data)
       return
     }
     const payload = buildSupplierPayload(values, {
@@ -89,11 +103,9 @@ export function SupplierEditor({
       dirtyFields: form.formState.dirtyFields,
     })
 
+    // Nothing changed: there is nothing to save.
     if (supplier && !Object.keys(payload).length) {
-      form.setError('name', {
-        type: 'manual',
-        message: 'Change at least one field before saving.',
-      })
+      close()
       return
     }
 
@@ -101,7 +113,7 @@ export function SupplierEditor({
       ...payload,
       ...(supplier ? { expectedRevision: revision } : {}),
     })
-    if (result) saved(result.data)
+    if (result) finish(result.data)
   }
 
   return (
@@ -133,7 +145,7 @@ export function SupplierEditor({
         <SaveFooter
           mutation={mutation}
           close={close}
-          label={supplier ? 'Save' : 'Create'}
+          label={supplier ? 'Save' : 'Add supplier'}
         />
       </AppFormProvider>
     </Dialog>

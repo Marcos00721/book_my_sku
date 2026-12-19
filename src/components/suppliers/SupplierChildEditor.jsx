@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react'
-import { Star } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 import { useMutation } from '../../hooks/useMutation'
-import { useResource } from '../../hooks/useResource'
+import { mutate, readData } from '../../services/workspace'
 import {
   supplierAddressFormSchema,
   supplierAddressToFormValues,
@@ -11,32 +10,22 @@ import {
   supplierContactToFormValues,
 } from '../../schemas/supplierChildFormSchemas'
 import { SelectField } from '../common/SelectField'
-import { Tooltip } from '../common/Tooltip'
 import { AppFormProvider } from '../forms/AppFormProvider'
+import { FormCheckbox } from '../forms/FormCheckbox'
 import { FormPhoneField } from '../forms/FormPhoneField'
 import { FormTextField } from '../forms/FormTextField'
 import { useAppForm } from '../forms/useAppForm'
 import { ConflictReview } from '../workspace/RecordTools'
 import { GeographyFields } from '../workspace/GeographyFields'
+import { Dialog, SaveFooter } from '../workspace/Elements'
 import {
-  Dialog,
-  ErrorNotice,
-  SaveFooter,
-} from '../workspace/Elements'
-import {
+  addressPurpose,
+  addressPurposeList,
   addressPurposes,
   contactPurposes,
   purposeLabel,
 } from './supplierPurposes'
-
-function FormSection({ title, children }) {
-  return (
-    <section className="supplier-form-section">
-      <h3 className="supplier-form-section-title">{title}</h3>
-      <div className="supplier-form-section-body">{children}</div>
-    </section>
-  )
-}
+import '../../styles/clients.css'
 
 function PurposeFields({
   name = 'purposes',
@@ -46,6 +35,7 @@ function PurposeFields({
   required = false,
   placeholder = 'Select responsibilities',
   searchPlaceholder = 'Search responsibilities',
+  hint,
 }) {
   const {
     setValue,
@@ -70,6 +60,7 @@ function PurposeFields({
       label={legend}
       required={required}
       error={error?.message}
+      hint={hint}
       multiple
       value={selected}
       options={options.map((value) => ({ value, label: purposeLabel(value) }))}
@@ -78,30 +69,6 @@ function PurposeFields({
       disabled={locked}
       onChange={(event) => change(event.target.value)}
     />
-  )
-}
-
-function DefaultStarToggle({ form, disabled, label = 'Set as primary', tooltip = label }) {
-  const selected = useWatch({ control: form.control, name: 'setAsDefault' })
-  return (
-    <span className="supplier-primary-control">
-      <Tooltip content={tooltip}>
-        <button
-          type="button"
-          className="supplier-primary-star"
-          aria-label={label}
-          aria-pressed={Boolean(selected)}
-          disabled={disabled || form.formState.isSubmitting}
-          onClick={() => form.setValue('setAsDefault', !selected, {
-            shouldDirty: true,
-            shouldTouch: true,
-            shouldValidate: true,
-          })}
-        >
-          <Star size={20} fill={selected ? 'currentColor' : 'none'} aria-hidden="true" />
-        </button>
-      </Tooltip>
-    </span>
   )
 }
 
@@ -135,12 +102,83 @@ function AddressGeography({ onChanged }) {
   )
 }
 
-function ContactFormFields({ locked, showDefault, defaults }) {
+/** "Primary contact" checkbox, with who it replaces. */
+function PrimaryContactField({ locked, replaces }) {
+  const checked = useWatch({ name: 'primary' })
+  return (
+    <fieldset className="client-contact-roles" disabled={locked}>
+      <legend>Role at this supplier</legend>
+      <FormCheckbox name="primary">
+        <strong>Primary contact</strong>
+        <span className="muted"> · Purchase orders are emailed to this person.{checked && replaces ? ` Replaces ${replaces}.` : ''}</span>
+      </FormCheckbox>
+    </fieldset>
+  )
+}
+
+/**
+ * One checkbox per purpose the address serves: "make this the default … address".
+ * A new address starts as the default for every purpose that has no default yet.
+ */
+function DefaultForFields({ locked, isNew, holderOf }) {
+  const id = useId()
+  const { setValue } = useFormContext()
+  const purposes = useWatch({ name: 'purposes' }) || []
+  const defaultFor = useWatch({ name: 'defaultFor' }) || []
+  const previous = useRef(purposes)
+
+  useEffect(() => {
+    const before = previous.current
+    previous.current = purposes
+    const added = purposes.filter(key => !before.includes(key))
+    const removed = before.filter(key => !purposes.includes(key))
+    if (!added.length && !removed.length) return
+    const next = new Set(defaultFor.filter(key => purposes.includes(key)))
+    if (isNew) for (const key of added) if (!holderOf(key)) next.add(key)
+    const list = [...next]
+    if (list.length !== defaultFor.length || list.some(key => !defaultFor.includes(key))) {
+      setValue('defaultFor', list, { shouldDirty: true })
+    }
+    // Runs only when the chosen purposes change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [purposes.join(',')])
+
+  if (!purposes.length) return null
+  function toggle(key, checked) {
+    const next = checked ? [...new Set([...defaultFor, key])] : defaultFor.filter(value => value !== key)
+    setValue('defaultFor', next, { shouldDirty: true, shouldTouch: true })
+  }
+  return (
+    <fieldset className="client-contact-roles" disabled={locked}>
+      <legend>Default address for</legend>
+      {addressPurposeList.filter(purpose => purposes.includes(purpose.key)).map(purpose => {
+        const holder = holderOf(purpose.key)
+        const checked = defaultFor.includes(purpose.key)
+        return (
+          <div key={purpose.key}>
+            <label htmlFor={`${id}-${purpose.key}`} className="flex items-start gap-sm text-sm leading-relaxed">
+              <input
+                id={`${id}-${purpose.key}`}
+                type="checkbox"
+                checked={checked}
+                onChange={event => toggle(purpose.key, event.target.checked)}
+                className="mt-xs size-icon shrink-0 accent-primary"
+              />
+              <span>
+                <strong>{purpose.label}</strong>
+                <span className="muted"> · {purpose.help}{checked && holder ? ` Replaces ${holder}.` : ''}</span>
+              </span>
+            </label>
+          </div>
+        )
+      })}
+    </fieldset>
+  )
+}
+
+function ContactFormFields({ locked, showPrimary, replaces }) {
   return (
     <div className="supplier-form-fields">
-      {showDefault ? (
-        <ErrorNotice error={defaults.error} retry={defaults.reload} />
-      ) : null}
       <div className="form-grid">
         <FormTextField
           name="name"
@@ -171,31 +209,33 @@ function ContactFormFields({ locked, showDefault, defaults }) {
         <FormPhoneField
           name="phone"
           label="Phone"
+          international
           disabled={locked}
+          placeholder="555-123-4567"
+          hint="Outside the US? Start with + and the country code."
         />
       </div>
       <PurposeFields
         options={contactPurposes}
         legend="Contact responsibilities"
         disabled={locked}
+        hint="What this person handles. For your team only; it does not change who gets emails."
       />
+      {showPrimary && <PrimaryContactField locked={locked} replaces={replaces} />}
     </div>
   )
 }
 
-function AddressFormFields({ locked, showDefault, defaults, onGeographyChanged }) {
+function AddressFormFields({ locked, isNew, showDefaults, holderOf, onGeographyChanged }) {
   return (
     <div className="supplier-form-fields">
-      {showDefault ? (
-        <ErrorNotice error={defaults.error} retry={defaults.reload} />
-      ) : null}
       <FormTextField
         name="label"
         label="Label"
         maxLength={80}
         autoFocus
         disabled={locked}
-        placeholder="Receiving dock"
+        placeholder="Main warehouse"
       />
       <div className="form-grid">
         <FormTextField
@@ -233,7 +273,9 @@ function AddressFormFields({ locked, showDefault, defaults, onGeographyChanged }
         placeholder="Select address purposes"
         searchPlaceholder="Search address purposes"
         disabled={locked}
+        hint="Ordering goes on purchase orders. Receiving is where blank goods go for decorating."
       />
+      {showDefaults && <DefaultForFields locked={locked} isNew={isNew} holderOf={holderOf} />}
     </div>
   )
 }
@@ -241,26 +283,16 @@ function AddressFormFields({ locked, showDefault, defaults, onGeographyChanged }
 function RestoreContactForm({ locked }) {
   return (
     <div className="supplier-form-fields">
-      <FormSection title="Restore contact">
-        <div className="form-grid">
-          <FormTextField
-            name="email"
-            label="Email"
-            type="email"
-            required
-            maxLength={254}
-            autoFocus
-            disabled={locked}
-          />
-          <div className="supplier-form-field-note" aria-hidden="true">
-            <p className="supplier-form-field-note-title">Required</p>
-            <p className="muted">
-              Restoring needs a current email before this contact can be used
-              again.
-            </p>
-          </div>
-        </div>
-      </FormSection>
+      <p className="client-form-note">Add a current email to restore this contact. They won’t become the primary contact again by themselves.</p>
+      <FormTextField
+        name="email"
+        label="Email"
+        type="email"
+        required
+        maxLength={254}
+        autoFocus
+        disabled={locked}
+      />
     </div>
   )
 }
@@ -296,14 +328,50 @@ function ChildConflictReview({ error, path, onReview, isContact }) {
   )
 }
 
-export function SupplierChildEditor({ kind, base, record, close, saved }) {
+/** The defaults change a save needs: `{ primaryContact: … }` or `{ ordering: …, receiving: null }`. Empty when nothing changes. */
+function defaultChanges({ isContact, values, defaults, child }) {
+  const pointer = { id: child._id, expectedRevision: child.revision }
+  if (isContact) {
+    const holds = defaults.primaryContactId === child._id
+    return values.primary === holds ? {} : { primaryContact: values.primary ? pointer : null }
+  }
+  const changes = {}
+  // Purposes the address no longer serves are cleared by the server already.
+  for (const key of values.purposes || []) {
+    const holds = defaults[addressPurpose(key).field] === child._id
+    const wants = (values.defaultFor || []).includes(key)
+    if (wants !== holds) changes[key] = wants ? pointer : null
+  }
+  return changes
+}
+
+/**
+ * Add, edit or restore one supplier contact or address.
+ * `defaults` is the supplier's current defaults record (with its revision), or null when the
+ * person cannot change defaults. `holderName(field)` names the record that holds a default now.
+ * `saved({ record, warning })` runs after saving.
+ */
+export function SupplierChildEditor({ kind, base, record, defaults, holderName = () => '', close, saved, onDefaultsConflict }) {
   const isContact = kind === 'contacts'
   const restoring = isContact && record.status === 'archived'
+  const isNew = !record._id
   const mutation = useMutation()
-  const locked = mutation.pending || mutation.uncertain
-  const defaults = useResource(!record._id ? `${base}/defaults` : null)
+  const [finishing, setFinishing] = useState(false)
+  const locked = mutation.pending || mutation.uncertain || finishing
   const [revision, setRevision] = useState(record.revision)
   const [geographyChanged, setGeographyChanged] = useState(false)
+  const canSetDefaults = Boolean(defaults)
+  const childPath = `${base}/${kind}${isNew ? '' : `/${record._id}`}`
+
+  const holdsPrimary = !isNew && defaults?.primaryContactId === record._id
+  const heldPurposes = isNew || !defaults
+    ? []
+    : addressPurposeList.filter(purpose => defaults[purpose.field] === record._id).map(purpose => purpose.key)
+  // A new contact becomes the primary contact when there is none yet; a new address the default for free purposes.
+  const startPrimary = isNew ? Boolean(defaults && !defaults.primaryContactId) : holdsPrimary
+  const startDefaultFor = isNew
+    ? (record.defaultFor || (record.purposes || ['ordering']).filter(key => defaults && !defaults[addressPurpose(key).field]))
+    : heldPurposes
 
   const schema = restoring
     ? supplierContactRestoreSchema
@@ -315,8 +383,8 @@ export function SupplierChildEditor({ kind, base, record, close, saved }) {
     defaultValues: restoring
       ? { email: record.email || '' }
       : isContact
-        ? supplierContactToFormValues(record)
-        : supplierAddressToFormValues(record),
+        ? supplierContactToFormValues(record, { primary: startPrimary })
+        : supplierAddressToFormValues(record, { defaultFor: startDefaultFor }),
   })
 
   useEffect(() => {
@@ -333,81 +401,111 @@ export function SupplierChildEditor({ kind, base, record, close, saved }) {
     }
   }, [form, mutation.error])
 
-  async function onSubmit(values) {
-    let body
-    if (restoring) {
-      body = {
-        expectedRevision: revision,
-        email: values.email.trim(),
-      }
-    } else if (isContact) {
-      body = {
-        name: values.name.trim(),
-        email: values.email.trim(),
-        phone: values.phone.trim() || null,
-        jobTitle: values.jobTitle.trim() || null,
-        purposes: values.purposes || [],
-      }
-      if (record._id) body.expectedRevision = revision
-      else if (values.setAsDefault && defaults.data) {
-        body.setDefaults = {
-          expectedRevision: defaults.data.defaults.revision,
-          primaryContact: true,
-        }
-      }
-    } else {
-      const address = {
-        line1: values.line1.trim() || null,
-        line2: values.line2.trim() || null,
-        city: values.city.trim() || null,
-        postalCode: values.postalCode.trim() || null,
-      }
-      if (!record._id || geographyChanged) {
-        Object.assign(address, {
-          country: values.country || null,
-          stateCode: values.stateCode || null,
-        })
-      }
-      body = {
-        label: values.label.trim() || null,
-        purposes: values.purposes || [],
-        address,
-      }
-      if (record._id) body.expectedRevision = revision
-      else if (values.setAsDefault && defaults.data) {
-        body.setDefaults = {
-          expectedRevision: defaults.data.defaults.revision,
-          purposes: values.purposes || [],
-        }
-      }
-    }
+  // A stale defaults revision saves nothing: fetch the current defaults so a retry can succeed.
+  useEffect(() => {
+    if (mutation.error?.code === 'VERSION_CONFLICT') onDefaultsConflict?.()
+  }, [mutation.error, onDefaultsConflict])
 
-    if (
-      await mutation.run(
-        restoring ? 'post' : record._id ? 'patch' : 'post',
-        `${base}/${kind}${record._id ? `/${record._id}${restoring ? '/restore' : ''}` : ''}`,
-        body,
-      )
-    )
-      saved()
+  function holderOf(key) {
+    const field = addressPurpose(key).field
+    if (!defaults?.[field] || defaults[field] === record._id) return ''
+    return holderName(field) || 'another address'
+  }
+  const primaryReplaces = defaults?.primaryContactId && defaults.primaryContactId !== record._id
+    ? holderName('primaryContactId') || 'the current primary contact'
+    : ''
+
+  function contactBody(values) {
+    return {
+      name: values.name.trim(),
+      email: values.email.trim(),
+      phone: values.phone.trim() || null,
+      jobTitle: values.jobTitle.trim() || null,
+      purposes: values.purposes || [],
+    }
   }
 
-  const action = record._id ? (restoring ? 'Restore' : 'Edit') : 'Add'
-  const title = `${action} ${isContact ? 'contact' : 'address'}`
+  function addressBody(values) {
+    const address = {
+      line1: values.line1.trim() || null,
+      line2: values.line2.trim() || null,
+      city: values.city.trim() || null,
+      postalCode: values.postalCode.trim() || null,
+    }
+    if (isNew || geographyChanged) {
+      Object.assign(address, {
+        country: values.country || null,
+        stateCode: values.stateCode || null,
+      })
+    }
+    return { label: values.label.trim() || null, purposes: values.purposes || [], address }
+  }
+
+  async function onSubmit(values) {
+    if (mutation.uncertain) {
+      const result = await mutation.run()
+      if (result) saved({ record: result.data?.contact || result.data?.address || null })
+      return
+    }
+
+    if (restoring) {
+      const result = await mutation.run('post', `${childPath}/restore`, { expectedRevision: revision, email: values.email.trim() })
+      if (result) saved({ record: result.data?.contact || null })
+      return
+    }
+
+    const body = isContact ? contactBody(values) : addressBody(values)
+
+    if (isNew) {
+      if (canSetDefaults) {
+        if (isContact && values.primary) body.setDefaults = { expectedRevision: defaults.revision, primaryContact: true }
+        const chosen = isContact ? [] : (values.defaultFor || []).filter(key => body.purposes.includes(key))
+        if (chosen.length) body.setDefaults = { expectedRevision: defaults.revision, purposes: chosen }
+      }
+      const result = await mutation.run('post', childPath, body)
+      if (result) saved({ record: result.data?.contact || result.data?.address || null })
+      return
+    }
+
+    // Editing: save the fields only when they changed, then move the defaults.
+    const dirty = Object.keys(form.formState.dirtyFields).filter(key => key !== 'primary' && key !== 'defaultFor')
+    const wantsDefaults = canSetDefaults && Object.keys(defaultChanges({
+      isContact, values, defaults, child: { ...record, revision },
+    })).length > 0
+    if (!dirty.length && !geographyChanged) {
+      if (!wantsDefaults) return close()
+      const changes = defaultChanges({ isContact, values, defaults, child: { ...record, revision } })
+      const result = await mutation.run('put', `${base}/defaults`, { expectedRevision: defaults.revision, ...changes })
+      if (result) saved({ record })
+      return
+    }
+
+    const result = await mutation.run('patch', childPath, { ...body, expectedRevision: revision })
+    if (!result) return
+    const child = result.data?.contact || result.data?.address || record
+    if (!canSetDefaults) return saved({ record: child })
+    setFinishing(true)
+    try {
+      // The save answers with the current defaults; an older replayed answer may not, so read them then.
+      const current = result.data?.defaults || (await readData(`${base}/defaults`)).defaults
+      const changes = defaultChanges({ isContact, values, defaults: current, child })
+      if (Object.keys(changes).length) await mutate('put', `${base}/defaults`, { expectedRevision: current.revision, ...changes })
+      saved({ record: child })
+    } catch (error) {
+      saved({
+        record: child,
+        warning: `The ${isContact ? 'contact' : 'address'} was saved, but its default couldn’t be changed: ${error.message || 'please try again'}. Use the star buttons on the ${isContact ? 'contact' : 'address'}.`,
+      })
+    }
+  }
+
+  const title = `${isNew ? 'Add' : restoring ? 'Restore' : 'Edit'} ${isContact ? 'contact' : 'address'}`
 
   return (
     <Dialog
       size={restoring ? 'sm' : 'lg'}
       className="supplier-form-dialog"
       title={title}
-      headerAction={!record._id ? (
-        <DefaultStarToggle
-          form={form}
-          disabled={!defaults.data || locked}
-          label={isContact ? 'Set as primary' : 'Set as default'}
-          tooltip={isContact ? 'Set as primary' : 'Set as default for selected purposes'}
-        />
-      ) : null}
       close={close}
       locked={locked}
       hasUnsavedChanges={form.formState.isDirty}
@@ -421,16 +519,13 @@ export function SupplierChildEditor({ kind, base, record, close, saved }) {
         {restoring ? (
           <RestoreContactForm locked={locked} />
         ) : isContact ? (
-          <ContactFormFields
-            locked={locked}
-            showDefault={!record._id}
-            defaults={defaults}
-          />
+          <ContactFormFields locked={locked} showPrimary={canSetDefaults} replaces={primaryReplaces} />
         ) : (
           <AddressFormFields
             locked={locked}
-            showDefault={!record._id}
-            defaults={defaults}
+            isNew={isNew}
+            showDefaults={canSetDefaults}
+            holderOf={holderOf}
             onGeographyChanged={() => setGeographyChanged(true)}
           />
         )}
@@ -438,16 +533,16 @@ export function SupplierChildEditor({ kind, base, record, close, saved }) {
         {!restoring ? (
           <ChildConflictReview
             error={mutation.error}
-            path={record._id ? `${base}/${kind}/${record._id}` : null}
+            path={isNew ? null : childPath}
             onReview={(current) => setRevision(current.revision)}
             isContact={isContact}
           />
         ) : null}
 
         <SaveFooter
-          mutation={mutation}
+          mutation={{ ...mutation, pending: mutation.pending || finishing }}
           close={close}
-          label="Save"
+          label={isNew ? `Add ${isContact ? 'contact' : 'address'}` : restoring ? 'Restore' : 'Save'}
           onClear={() => setGeographyChanged(false)}
         />
       </AppFormProvider>

@@ -1,0 +1,26 @@
+/* Supplier screens reuse the client layout (clients.css). These are the differences. */
+
+/* List: search, type, status and sort. */
+.client-filters.supplier-filters { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(8.5rem, 10.5rem)); }
+@media (max-width: 960px) {
+  .client-filters.supplier-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .client-filters.supplier-filters .client-search { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .client-filters.supplier-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.supplier-list-types { display: flex; flex-wrap: wrap; gap: var(--space-micro); }
+.supplier-list-reach { display: grid; gap: var(--space-micro); min-width: 10rem; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.supplier-list-reach a,
+.supplier-external-link { display: inline-flex; align-items: center; gap: var(--space-tiny); justify-self: start; max-width: 100%; }
+.supplier-list-reach svg,
+.supplier-external-link svg { flex-shrink: 0; color: rgb(var(--color-text-muted)); }
+
+/* Contact cards: what the person handles, under their email and phone. */
+.client-contact-details .supplier-contact-purposes { margin-top: var(--space-micro); }
+
+/* "Already in your list" hint in the add supplier window. */
+.supplier-form-duplicates li { overflow-wrap: anywhere; }
+.supplier-form-duplicates > a,
+.supplier-form-duplicates > p.muted { display: block; margin: var(--space-xs) 0 0; }
+.supplier-form-hint .crm-button { min-height: 0; padding: 0; font-size: inherit; }
