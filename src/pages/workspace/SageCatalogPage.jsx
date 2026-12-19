@@ -7,6 +7,8 @@ import { useDraftGuard } from '../../hooks/useDraftGuard'
 import { useSageExpiry } from '../../hooks/useSageExpiry'
 import { useListView } from '../../hooks/useListView'
 import { ListViewSwitch } from '../../components/common/ListViewSwitch'
+import { ButtonLink } from '../../components/common/ButtonLink'
+import { askBeforeClose } from '../../components/common/dialogEvents'
 import { sageCapabilities, sagePath, sageProductLink } from '../../services/sage'
 import { customProductPaths } from '../../services/customProductApi'
 import { Action, Dialog, Empty, ErrorNotice, Field, PageHeader, PermissionDenied } from '../../components/workspace/Elements'
@@ -166,42 +168,55 @@ function SageCatalog() {
   </div>
 }
 
+// The details scroll; the buttons stay in view at the bottom.
 function SageImportPreview({ preview, close }) {
   const workspace = useWorkspace()
   const capability = sageCapabilities(workspace)
   const action = useSageAction()
-  const [supplier, setSupplier] = useState('')
   const [category, setCategory] = useState('')
   const [images, setImages] = useState([])
   const [operation, setOperation] = useState(null)
   const form = useRef(null)
   const expired = useSageExpiry(preview.expiresAt)
   useDraftGuard(action.uncertain)
+  const { candidate } = preview
   const canImport = capability.import && Boolean(preview.token)
   function accepted(result) {
     if (!result) return
     form.current?.reset()
     setOperation(result)
   }
-  return <Dialog title={operation ? 'SAGE product imported' : 'Review SAGE product'} close={close} size="lg" locked={action.blocked}>
-    <SageCandidate candidate={preview.candidate} cost={workspace.canViewCosts} thumbnailUrl={preview.thumbnailUrl} />
-    {operation ? <><SageOperation initial={operation} />
-      <Link className="app-link" to={sageProductLink(operation.productId, preview.candidate.providerProductId, operation.id)}>Open product and continue setup</Link></> : <>
-      {canImport ? <form ref={form} onSubmit={async event => {
-        event.preventDefault()
-        const result = await action.run(sagePath(workspace.base, '/import'), { token: preview.token, supplierId: supplier, categoryId: category || null, images })
-        accepted(result)
-      }}><fieldset className="sage-import-form" disabled={action.blocked || expired}><legend>Import into your catalog</legend>
-        <div className="sage-bulk-fields">
-          <SageLocalOptions path={customProductPaths.supplierOptions(workspace.base)} label="Supplier" required value={supplier} onChange={setSupplier} disabled={action.blocked} />
-          <SageLocalOptions path={customProductPaths.categoryOptions(workspace.base)} label="Category" value={category} onChange={setCategory} disabled={action.blocked} />
-        </div>
-        <SagePictureSelection pictures={preview.candidate.pictures} selected={images} change={setImages} disabled={action.blocked} />
-        {expired && <p className="notice">This preview expired. Close it and preview the product again.</p>}
-        <div className="sage-import-footer"><p className="muted">Import saves a product draft. Review variants, units, images and pricing before activation.</p>
-          <Action type="submit" disabled={!supplier}>Import as draft</Action></div>
-      </fieldset></form> : <p className="notice">Import requires SAGE Add, Product Add and access to product costs. Your workspace owner can review these permissions.</p>}
+  // The server finds or adds the supplier from the SAGE product, so none is chosen here.
+  async function submit(event) {
+    event.preventDefault()
+    accepted(await action.run(sagePath(workspace.base, '/import'), {
+      token: preview.token, providerProductId: candidate.providerProductId, categoryId: category || null, images,
+    }))
+  }
+  return <Dialog title={operation ? 'SAGE product imported' : 'Review SAGE product'} className="sage-preview-dialog" size="lg" close={close} locked={action.blocked}
+    description={operation ? 'It is saved as a draft in your products. Finish its setup before you sell it.' : 'Check the details, then import it as a draft.'}>
+    <form ref={form} className="sage-preview" onSubmit={submit}>
+      <div className="sage-preview-body">
+        <SageCandidate candidate={candidate} cost={workspace.canViewCosts && !operation} brief={Boolean(operation)} thumbnailUrl={preview.thumbnailUrl} />
+        {operation ? <SageOperation initial={operation} />
+          : canImport ? <fieldset className="sage-import-form" disabled={action.blocked || expired}><legend>Import into your catalog</legend>
+            <div className="sage-import-fields">
+              <SageLocalOptions path={customProductPaths.categoryOptions(workspace.base)} label="Category" value={category} onChange={setCategory} disabled={action.blocked} />
+              <p className="sage-import-supplier">The supplier is set automatically from SAGE.</p>
+            </div>
+            <SagePictureSelection pictures={candidate.pictures} selected={images} change={setImages} disabled={action.blocked} />
+          </fieldset>
+          : <p className="notice">Import requires SAGE Add, Product Add and access to product costs. Your workspace owner can review these permissions.</p>}
+      </div>
+      {expired && !operation && <p className="notice">This preview expired. Close it and preview the product again.</p>}
       <SageFeedback action={action} retry={async () => accepted(await action.retry())} />
-    </>}
+      <div className="dialog-footer sage-preview-footer">
+        {operation ? <ButtonLink to={sageProductLink(operation.productId, candidate.providerProductId, operation.id)}>Open product and continue setup</ButtonLink> : <>
+          {canImport && <p className="sage-preview-note">Saved as a draft. You check colors, sizes, images and prices before it goes live.</p>}
+          <Action variant="secondary" disabled={action.blocked} onClick={event => askBeforeClose(event, close)}>{canImport ? 'Cancel' : 'Close'}</Action>
+          {canImport && <Action type="submit" disabled={action.blocked || expired}>{action.pending ? 'Importing…' : 'Import as draft'}</Action>}
+        </>}
+      </div>
+    </form>
   </Dialog>
 }

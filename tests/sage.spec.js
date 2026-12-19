@@ -283,8 +283,8 @@ test('import recovers the same request and exposes independent image recovery an
   } })
   await browse(page)
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Supplier', { exact: true }).click()
-  await page.getByRole('option', { name: 'Bottle Supplier', exact: true }).click()
+  // The server sets the supplier from SAGE, so there is nothing to choose.
+  await expect(dialog.getByLabel('Supplier', { exact: true })).toHaveCount(0)
   await dialog.getByRole('checkbox', { name: 'Front view', exact: true }).check()
   await dialog.getByRole('button', { name: 'Import as draft', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Import as draft', exact: true })).toBeDisabled()
@@ -296,7 +296,7 @@ test('import recovers the same request and exposes independent image recovery an
   const imports = calls.filter(call => call.name === `${sage}/import`)
   expect(imports).toHaveLength(2)
   expect(imports[1]).toEqual(imports[0])
-  expect(imports[0].body).toEqual({ token, supplierId, categoryId: null, images: [0] })
+  expect(imports[0].body).toEqual({ token, providerProductId: '123', categoryId: null, images: [0] })
   expect(calls.some(call => /activate|publish/.test(call.name))).toBe(false)
 })
 

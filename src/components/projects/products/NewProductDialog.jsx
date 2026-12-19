@@ -30,7 +30,7 @@ export function NewProductDialog({ name = '', sage = null, withPhoto = false, de
   const workspace = useWorkspace()
   const { base } = workspace
   const [fromSage] = useState(() => sage && productFromSage(sage.candidate))
-  const [values, setValues] = useState(() => fromSage ? { ...fromSage.values, supplierId: rememberedSupplier(base, sage) } : emptyProduct(name))
+  const [values, setValues] = useState(() => fromSage ? fromSage.values : emptyProduct(name))
   const [errors, setErrors] = useState({})
   const [progress, setProgress] = useState('')
   const [error, setError] = useState(null)
@@ -39,7 +39,8 @@ export function NewProductDialog({ name = '', sage = null, withPhoto = false, de
   const [addingSupplier, setAddingSupplier] = useState(false)
   const work = useRef({})
   const form = useRef(null)
-  const suppliers = useResource(customProductPaths.supplierOptions(base), { load: readAllPages })
+  // A SAGE product gets its supplier from SAGE on the server, so the list is not needed.
+  const suppliers = useResource(sage ? null : customProductPaths.supplierOptions(base), { load: readAllPages })
   const supplierList = suppliers.data?.items || []
   const supplierId = item => item.id || item._id
   const busy = Boolean(progress)
@@ -67,14 +68,13 @@ export function NewProductDialog({ name = '', sage = null, withPhoto = false, de
 
   async function submit(event) {
     event.preventDefault()
-    const found = checkProduct(values)
+    const found = checkProduct(values, { fromSage: Boolean(sage) })
     setErrors(found)
     if (Object.keys(found).length) return setChecks(value => value + 1)
     setError(null)
     setProgress('Saving…')
     try {
       const product = await saveNewProduct({ base, values, sage, work: work.current, onProgress: setProgress })
-      if (sage) rememberSupplier(base, sage, values.supplierId)
       saved(product)
     } catch (failure) {
       setCreated(Boolean(work.current.productId))
@@ -99,9 +99,8 @@ export function NewProductDialog({ name = '', sage = null, withPhoto = false, de
             </div>}
             <Field label="Name" required maxLength={160} autoFocus={!sage} value={values.name} error={errors.name} disabled={busy || created || Boolean(sage)} placeholder="e.g. Classic polo"
               hint={sage ? 'From SAGE.' : undefined} onChange={event => change('name', event.target.value)} />
-            <div className="new-product-supplier">
+            {!sage && <div className="new-product-supplier">
               <Field label="Who do you buy it from?" required value={values.supplierId} error={errors.supplierId} disabled={busy || created || suppliers.loading}
-                hint={sage ? 'We remember this for other products from the same SAGE supplier.' : undefined}
                 onChange={event => change('supplierId', event.target.value)}>
                 <option value="">{suppliers.loading ? 'Loading suppliers…' : 'Choose a supplier'}</option>
                 {newSupplier && !supplierList.some(item => supplierId(item) === newSupplier._id) && <option value={newSupplier._id}>{newSupplier.name}</option>}
@@ -110,7 +109,7 @@ export function NewProductDialog({ name = '', sage = null, withPhoto = false, de
               {workspace.canWrite('suppliers.add') && !created && <Action variant="text-button" className="new-product-add-supplier" disabled={busy} onClick={() => setAddingSupplier(true)}>
                 <Plus size={14} aria-hidden="true" />New supplier
               </Action>}
-            </div>
+            </div>}
             <Field label="Supplier’s item number" hint={sage ? 'From SAGE.' : 'Optional'} maxLength={120} value={values.itemCode} disabled={busy || created || Boolean(sage)} placeholder="e.g. G5000"
               onChange={event => change('itemCode', event.target.value)} />
           </div>
@@ -176,28 +175,4 @@ export function NewProductDialog({ name = '', sage = null, withPhoto = false, de
         setAddingSupplier(false)
       }} />}
   </Dialog>
-}
-
-// SAGE knows its own supplier numbers, not our suppliers. The choice is kept in this
-// browser (ids only), so the user answers it once per SAGE supplier.
-const memoryKey = base => `sage-suppliers:${base}`
-
-function readMemory(base) {
-  try {
-    return JSON.parse(localStorage.getItem(memoryKey(base))) || {}
-  } catch {
-    return {}
-  }
-}
-
-function rememberedSupplier(base, sage) {
-  return readMemory(base)[sage.candidate.providerSupplierId] || ''
-}
-
-function rememberSupplier(base, sage, supplierId) {
-  try {
-    localStorage.setItem(memoryKey(base), JSON.stringify({ ...readMemory(base), [sage.candidate.providerSupplierId]: supplierId }))
-  } catch {
-    // Private browsing can block storage; the user then simply chooses again.
-  }
 }

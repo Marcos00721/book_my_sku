@@ -4,6 +4,8 @@ import { Action, ErrorNotice, Field } from '../workspace/Elements'
 import { RichText } from '../common/RichText'
 import { queryPath } from '../../services/workspace'
 import { sageRead } from '../../services/sage'
+import { formatMoney } from '../projects/quote/money'
+import { splitValues } from '../projects/products/newProductForm'
 import { useResource } from '../../hooks/useResource'
 
 export function SageFeedback({ action, retry }) {
@@ -50,18 +52,55 @@ export function SageWarnings({ items = [], title }) {
   </div>
 }
 
-export function SageCommercial({ commercial }) {
+// "8.950000" → "$8.95". Extra digits are kept, so nothing is lost: "0.123450" → "$0.12345".
+function sourceAmount(value, currency) {
+  if (value === null || value === undefined || value === '') return '—'
+  const text = String(value)
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return text
+  const [whole, fraction = ''] = text.split('.')
+  const cents = fraction.replace(/0+$/, '').padEnd(2, '0')
+  if (currency === 'USD') return formatMoney(`${whole}.${cents}`)
+  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${cents}`
+}
+
+const sourceCount = value => value === null || value === undefined ? 'Unspecified' : Number(value).toLocaleString('en-US')
+
+/** `exact` shows the amounts exactly as SAGE sends them, for the pricing review. */
+export function SageCommercial({ commercial, exact = false }) {
   if (!commercial) return null
+  const amount = value => exact ? value ?? '—' : sourceAmount(value, commercial.currency)
   return <section className="sage-card-section"><header><h3>Source pricing <span>{commercial.currency}</span></h3>
     <p>Review supplier costs and units before creating a local pricing draft.</p></header>
     <div className="sage-table-wrap"><table className="sage-table sage-price-table"><thead><tr><th>Quantity</th><th>Pieces per unit</th><th>Returned price</th><th>Catalog price</th><th>Net cost</th></tr></thead>
-      <tbody>{commercial.tiers.map(tier => <tr key={tier.sourceIndex}><td>{tier.quantity ?? 'Unspecified'}</td><td>{tier.piecesPerUnit ?? 'Unspecified'}</td><td>{tier.returnedPrice ?? '—'}</td><td>{tier.catalogPrice ?? '—'}</td><td>{tier.netCost ?? '—'}</td></tr>)}</tbody></table></div>
+      <tbody>{commercial.tiers.map(tier => <tr key={tier.sourceIndex}><td>{exact ? tier.quantity ?? 'Unspecified' : sourceCount(tier.quantity)}</td><td>{tier.piecesPerUnit ?? 'Unspecified'}</td><td>{amount(tier.returnedPrice)}</td><td>{amount(tier.catalogPrice)}</td><td>{amount(tier.netCost)}</td></tr>)}</tbody></table></div>
     {commercial.adjustmentMessage && <p className="sage-card-note">{commercial.adjustmentMessage}</p>}
     {commercial.options?.length > 0 && <p className="sage-card-note"><TriangleAlert size={14} aria-hidden="true" />Source options need a separate pricing review: {commercial.options.map(item => item.name).join(', ')}.</p>}
   </section>
 }
 
-export function SageCandidate({ candidate, cost, thumbnailUrl }) {
+const COLOR_LIMIT = 8
+
+// SAGE sends colors as one line of text. Shown as chips; a long list is cut short
+// with "+N more", so it doesn't push everything else down.
+function SageColors({ value }) {
+  const [open, setOpen] = useState(false)
+  const colors = splitValues(String(value || ''))
+  if (!colors.length) return null
+  const long = colors.length > COLOR_LIMIT
+  const shown = long && !open ? colors.slice(0, COLOR_LIMIT) : colors
+  return <div className="sage-candidate-colors">
+    <span className="sage-candidate-colors-label">Colors <small>{colors.length}</small></span>
+    <ul className="sage-chips" aria-label="Colors">
+      {shown.map(color => <li key={color} className="sage-chip">{color}</li>)}
+      {long && <li><button type="button" className="sage-chip sage-chip-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Show less' : `+${colors.length - COLOR_LIMIT} more`}
+      </button></li>}
+    </ul>
+  </div>
+}
+
+/** `brief` leaves out the description and prices, once the product is imported. */
+export function SageCandidate({ candidate, cost, thumbnailUrl, brief = false }) {
   const [expanded, setExpanded] = useState(false)
   const profile = candidate.profile
   const image = candidate.thumbnailUrl || profile?.thumbnailUrl || thumbnailUrl || candidate.pictures?.find(picture => picture.thumbnailUrl)?.thumbnailUrl
@@ -76,15 +115,15 @@ export function SageCandidate({ candidate, cost, thumbnailUrl }) {
       <div className="sage-candidate-summary">
         <h3>{profile.name}</h3>
         <dl className="sage-candidate-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>
-        {candidate.sourceColors && <p className="sage-candidate-colors"><span>Colors</span>{candidate.sourceColors}</p>}
+        <SageColors value={candidate.sourceColors} />
       </div>
     </div>
-    {profile.description && <div className="sage-candidate-description">
+    {profile.description && !brief && <div className="sage-candidate-description">
       <div className={long && !expanded ? 'is-clamped' : ''}><RichText value={profile.description} /></div>
       {long && <button type="button" className="sage-text-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show full description'}</button>}
     </div>}
     <SageWarnings title="To review after import" items={candidate.warnings} />
-    {cost && <SageCommercial commercial={candidate.commercial} />}
+    {cost && !brief && <SageCommercial commercial={candidate.commercial} />}
   </div>
 }
 
@@ -105,7 +144,7 @@ export function SageLocalOptions({ path, label, value, onChange, required, disab
   const resource = useResource(queryPath(path, { limit: 50, after: pages.at(-1) }), { load: sageRead })
   const items = resource.data?.items || []
   return <div><Field label={label} required={required} value={value} disabled={disabled || resource.loading || Boolean(resource.error)} onChange={event => onChange(event.target.value)}>
-    <option value="">{required ? 'Choose a supplier' : 'Not set'}</option>
+    <option value="">{required ? `Choose a ${label.toLowerCase()}` : 'Not set'}</option>
     {value && !items.some(item => (item.id || item._id) === value) && <option value={value}>Selected on another page</option>}
     {items.map(item => <option key={item.id || item._id} value={item.id || item._id}>{item.name || item.label}</option>)}
   </Field><ErrorNotice error={resource.error} retry={resource.reload} />

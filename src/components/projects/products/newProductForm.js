@@ -43,11 +43,14 @@ export function buildCatalog({ colors, sizes, itemCode }) {
   }
 }
 
-/** What still has to be filled in: { field: message }, empty when the form can be saved. */
-export function checkProduct(values) {
+/**
+ * What still has to be filled in: { field: message }, empty when the form can be saved.
+ * A SAGE product needs no supplier: the server sets it from SAGE.
+ */
+export function checkProduct(values, { fromSage = false } = {}) {
   const errors = {}
   if (!values.name.trim()) errors.name = 'Enter a name.'
-  if (!values.supplierId) errors.supplierId = 'Choose who you buy it from.'
+  if (!fromSage && !values.supplierId) errors.supplierId = 'Choose who you buy it from.'
   for (const field of ['colors', 'sizes']) {
     if (splitValues(values[field]).some(label => label.length > MAX_LABEL)) errors[field] = 'Put a comma between each one.'
   }

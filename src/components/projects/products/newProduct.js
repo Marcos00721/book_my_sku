@@ -21,7 +21,7 @@ export async function saveNewProduct({ base, values, sage, work, onProgress }) {
   const catalog = buildCatalog(values)
   if (!work.productId) {
     onProgress('Saving the product…')
-    work.productId = sage ? await importFromSage(base, sage, values.supplierId)
+    work.productId = sage ? await importFromSage(base, sage)
       : (await mutate('post', customProductPaths.collection(base), {
         name: values.name.trim(), supplierId: values.supplierId, supplierItemCode: values.itemCode.trim() || null, catalog,
       })).id
@@ -62,11 +62,13 @@ export async function saveNewProduct({ base, values, sage, work, onProgress }) {
   return { id: work.productId, name: product.name }
 }
 
-// With its first picture, so the product has a photo.
-async function importFromSage(base, sage, supplierId) {
+// With its first picture, so the product has a photo. The server finds or adds the
+// supplier from the SAGE product, so none is chosen on the form.
+async function importFromSage(base, sage) {
   try {
     const result = await mutate('post', sagePath(base, '/import'), {
-      token: sage.token, supplierId, categoryId: null, images: (sage.candidate.pictures || []).slice(0, 1).map(picture => picture.index),
+      token: sage.token, providerProductId: sage.candidate.providerProductId, categoryId: null,
+      images: (sage.candidate.pictures || []).slice(0, 1).map(picture => picture.index),
     })
     return result.productId
   } catch (error) {

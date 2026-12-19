@@ -29,7 +29,6 @@ const labels = {
 export function SageBulkImport({ items: initialItems, close, onImported }) {
   const workspace = useWorkspace()
   const [items] = useState(initialItems)
-  const [supplier, setSupplier] = useState('')
   const [category, setCategory] = useState('')
   const [rows, setRows] = useState({})
   const [running, setRunning] = useState(false)
@@ -68,7 +67,8 @@ export function SageBulkImport({ items: initialItems, close, onImported }) {
           const preview = (await api.post(sagePath(workspace.base, '/preview'), { providerProductId: id }, { signal })).data
           intents.current[id] = {
             key: crypto.randomUUID(),
-            body: { token: preview.token, supplierId: supplier, categoryId: category || null, images: [] },
+            // The server finds or adds the supplier from the SAGE product.
+            body: { token: preview.token, providerProductId: id, categoryId: category || null, images: [] },
           }
         }
         const intent = intents.current[id]
@@ -98,10 +98,9 @@ export function SageBulkImport({ items: initialItems, close, onImported }) {
     <form className="sage-stack" onSubmit={event => { event.preventDefault(); void run(remaining) }}>
       {!started && <div className="sage-bulk-setup">
         <div className="sage-bulk-fields">
-          <SageLocalOptions path={customProductPaths.supplierOptions(workspace.base)} label="Supplier" required value={supplier} onChange={setSupplier} />
           <SageLocalOptions path={customProductPaths.categoryOptions(workspace.base)} label="Category" value={category} onChange={setCategory} />
         </div>
-        <p className="sage-bulk-note">Applies to every selected product. Images aren’t imported here — add them later from the product, or use Preview to choose them.</p>
+        <p className="sage-bulk-note">The category applies to every selected product. Each supplier is set from SAGE. Images aren’t imported here — add them later from the product, or use Preview to choose them.</p>
       </div>}
       <ul className="sage-bulk-list" aria-label="Selected products">{items.map(item => {
         const row = rows[item.providerProductId] || { state: 'waiting' }
@@ -123,7 +122,7 @@ export function SageBulkImport({ items: initialItems, close, onImported }) {
       </p>
       {finished && doneCount > 0 && <p className="muted">Review variants, units, images and pricing on each draft before activation.</p>}
       <div className="actions">
-        {(!started || remaining.length > 0) && <Action type="submit" disabled={running || !supplier}>
+        {(!started || remaining.length > 0) && <Action type="submit" disabled={running}>
           {running ? 'Importing…' : started ? `Retry ${remaining.length} remaining` : `Import ${items.length} as ${items.length === 1 ? 'draft' : 'drafts'}`}
         </Action>}
         <Action variant="secondary" disabled={running} onClick={close}>{started ? 'Close' : 'Cancel'}</Action>

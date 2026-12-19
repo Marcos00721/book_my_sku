@@ -40,7 +40,7 @@ export function SagePricing({ product, showPricing, onBusyChange }) {
       if (result) setPreview(result)
     }}>Load source pricing</Action>
     <SageFeedback action={reader} />
-    {preview && <>{expired && <p className="notice">This pricing preview expired. Load fresh source pricing to continue.</p>}<SageCommercial commercial={preview.commercial} /><SageWarnings items={preview.blockers} />
+    {preview && <>{expired && <p className="notice">This pricing preview expired. Load fresh source pricing to continue.</p>}<SageCommercial commercial={preview.commercial} exact /><SageWarnings items={preview.blockers} />
       <form onSubmit={async event => {
         event.preventDefault()
         setReview(null)

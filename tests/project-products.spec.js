@@ -436,7 +436,7 @@ test('a new product that was only half saved continues where it stopped', async 
   expect(requests.filter(item => item.method === 'POST' && item.path.endsWith('/pricing/tables'))).toHaveLength(1)
 })
 
-test('a SAGE product is added without leaving the project, and its supplier is remembered', async ({ page }) => {
+test('a SAGE product is added without leaving the project, and the server sets its supplier', async ({ page }) => {
   const { requests, state } = await mockProject(page, { products: [], grants: ownerGrants })
   await openProject(page)
   await page.getByRole('button', { name: 'Add products' }).click()
@@ -451,20 +451,16 @@ test('a SAGE product is added without leaving the project, and its supplier is r
   const form = await openHoodie()
   await expect(form.getByLabel('Colors')).toHaveValue('Black, Grey')
   await expect(form.getByLabel('You charge').first()).toHaveValue('30.00')
-  await form.getByLabel('Who do you buy it from?').click()
-  await page.getByRole('option', { name: 'Shirt Co' }).click()
+  await expect(form.getByLabel('Who do you buy it from?')).toHaveCount(0)
   await form.getByRole('button', { name: 'Add to project' }).click()
   await expect(page.getByText('Added: SAGE hoodie')).toBeVisible()
 
   expect(lastRequest(requests, 'POST', `${base}/sage/search`).body).toEqual({ filters: { keywords: 'hoodie' }, limit: 25 })
-  expect(lastRequest(requests, 'POST', `${base}/sage/import`).body).toEqual({ token: 'sage-token', supplierId, categoryId: null, images: [0] })
+  expect(lastRequest(requests, 'POST', `${base}/sage/import`).body).toEqual({ token: 'sage-token', providerProductId: sageHoodie.providerProductId, categoryId: null, images: [0] })
   expect(lastRequest(requests, 'POST', `${base}/products/${state.products[0].id}/pricing/tables`).body.tables[0].breaks).toEqual([
     { from: 12, cost: '18.00', intent: { driver: 'price', value: '30.00' } }, { from: 48, cost: '16.50', intent: { driver: 'price', value: '27.50' } },
   ])
   expect(state.lines.map(line => line.catalog.productName)).toEqual([sageHoodie.profile.name])
-
-  // The next product from the same SAGE supplier already has it filled in.
-  await expect((await openHoodie()).getByLabel('Who do you buy it from?')).toContainText('Shirt Co')
 })
 
 test('members who are not the owner are told who can add a missing product', async ({ page }) => {
