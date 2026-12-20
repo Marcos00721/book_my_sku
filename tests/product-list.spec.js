@@ -144,6 +144,33 @@ test('an empty catalog explains what products are for', async ({ page }) => {
   await expect(list(page).getByRole('button', { name: 'New product' })).toBeVisible()
 })
 
+// The list sends a small ready picture for each product that has one.
+const thumbnail = {
+  assetId: 'polo-photo', profile: 'webp-fit320-v1', revision: 1,
+  url: 'https://pictures.bookmysku.test/polo.webp', expiresInSeconds: 300, accessPath: '/polo-photo',
+}
+
+async function openWithThumbnail(page, answer) {
+  const [polo, ...rest] = catalog()
+  const mediaReads = []
+  page.on('request', request => { if (request.url().includes(`/products/${polo.id}/media`)) mediaReads.push(request.url()) })
+  await page.route('https://pictures.bookmysku.test/**', answer)
+  await openProducts(page, { products: [{ ...polo, thumbnail }, ...rest] })
+  return mediaReads
+}
+
+test('a product picture comes from the list, without reading the product’s images', async ({ page }) => {
+  const mediaReads = await openWithThumbnail(page, route => route.fulfill({ contentType: 'image/png', body: photo }))
+  await expect(list(page).locator(`img[src="${thumbnail.url}"]`)).toBeVisible()
+  expect(mediaReads).toEqual([])
+})
+
+test('an expired picture link falls back to reading the product’s images', async ({ page }) => {
+  const mediaReads = await openWithThumbnail(page, route => route.fulfill({ status: 403, body: '' }))
+  await expect.poll(() => mediaReads.length).toBeGreaterThan(0)
+  await expect(list(page).locator(`img[src="${thumbnail.url}"]`)).toHaveCount(0)
+})
+
 test('the owner creates a ready product with a photo in one form', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))

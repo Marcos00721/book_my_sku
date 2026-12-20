@@ -110,7 +110,7 @@ function SageSetup({ product, changed, showTab, onBusyChange }) {
     return `${dimension?.label}: ${dimension?.values.find(row => row.id === selection.valueId)?.label}`
   }).join(' / ')
   const sourceReady = Boolean(preview?.source.configuration) && preview.source.blockers.length === 0
-  if (product.status !== 'draft') return <p className="notice">Guided SAGE setup is available for product drafts. Use the existing Variants, Images and Pricing tabs for this product.</p>
+  if (product.status === 'archived') return <p className="notice">Guided SAGE setup isn’t available for archived products. Restore the product first.</p>
   return <section className="sage-section sage-stack"><h3>Complete imported product</h3>
     <p>Load a source preview, tick the supplier variants you sell and save. Options and variants are saved together.</p>
     {!capability.complete && <p className="notice">Setup requires SAGE Add and Product Edit with workspace changes available.</p>}

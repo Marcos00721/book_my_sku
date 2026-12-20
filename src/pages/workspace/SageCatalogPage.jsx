@@ -10,10 +10,9 @@ import { ListViewSwitch } from '../../components/common/ListViewSwitch'
 import { ButtonLink } from '../../components/common/ButtonLink'
 import { askBeforeClose } from '../../components/common/dialogEvents'
 import { sageCapabilities, sagePath, sageProductLink } from '../../services/sage'
-import { customProductPaths } from '../../services/customProductApi'
 import { Action, Dialog, Empty, ErrorNotice, Field, PageHeader, PermissionDenied } from '../../components/workspace/Elements'
 import { Pagination } from '../../components/workspace/Pagination'
-import { SageCandidate, SageFeedback, SageLocalOptions, SagePictureSelection, SageThumbnail } from '../../components/sage/SageShared'
+import { SageCandidate, SageFeedback, SagePictureSelection, SageThumbnail } from '../../components/sage/SageShared'
 import { SageOperation } from '../../components/sage/SageOperation'
 import { SAGE_BULK_LIMIT, SageBulkImport } from '../../components/sage/SageBulkImport'
 import '../../styles/sage.css'
@@ -173,7 +172,6 @@ function SageImportPreview({ preview, close }) {
   const workspace = useWorkspace()
   const capability = sageCapabilities(workspace)
   const action = useSageAction()
-  const [category, setCategory] = useState('')
   const [images, setImages] = useState([])
   const [operation, setOperation] = useState(null)
   const form = useRef(null)
@@ -186,11 +184,11 @@ function SageImportPreview({ preview, close }) {
     form.current?.reset()
     setOperation(result)
   }
-  // The server finds or adds the supplier from the SAGE product, so none is chosen here.
+  // The server finds or adds the supplier and category from the SAGE product, so none is chosen here.
   async function submit(event) {
     event.preventDefault()
     accepted(await action.run(sagePath(workspace.base, '/import'), {
-      token: preview.token, providerProductId: candidate.providerProductId, categoryId: category || null, images,
+      token: preview.token, providerProductId: candidate.providerProductId, images,
     }))
   }
   return <Dialog title={operation ? 'SAGE product imported' : 'Review SAGE product'} className="sage-preview-dialog" size="lg" close={close} locked={action.blocked}
@@ -200,10 +198,7 @@ function SageImportPreview({ preview, close }) {
         <SageCandidate candidate={candidate} cost={workspace.canViewCosts && !operation} brief={Boolean(operation)} thumbnailUrl={preview.thumbnailUrl} />
         {operation ? <SageOperation initial={operation} />
           : canImport ? <fieldset className="sage-import-form" disabled={action.blocked || expired}><legend>Import into your catalog</legend>
-            <div className="sage-import-fields">
-              <SageLocalOptions path={customProductPaths.categoryOptions(workspace.base)} label="Category" value={category} onChange={setCategory} disabled={action.blocked} />
-              <p className="sage-import-supplier">The supplier is set automatically from SAGE.</p>
-            </div>
+            <p className="sage-import-supplier">The supplier and category are set automatically from SAGE.</p>
             <SagePictureSelection pictures={candidate.pictures} selected={images} change={setImages} disabled={action.blocked} />
           </fieldset>
           : <p className="notice">Import requires SAGE Add, Product Add and access to product costs. Your workspace owner can review these permissions.</p>}

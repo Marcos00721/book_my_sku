@@ -136,7 +136,7 @@ export function ProductPicker({ reference, setRevision, inProject, close, added 
             return <li key={product.id}>
               <button type="button" className={isPicked ? 'product-pick is-picked' : 'product-pick'} aria-pressed={isPicked} disabled={busy} onClick={() => toggle(product)}>
                 <span className="product-pick-check" aria-hidden="true"><Check size={14} strokeWidth={3} /></span>
-                <ProductPhoto id={product.id} name={product.name} revision={product.revision} className="is-large" />
+                <ProductPhoto id={product.id} name={product.name} revision={product.revision} thumbnail={product.thumbnail} className="is-large" />
                 <strong>{product.name}</strong>
                 <small>{[product.productCode, (inProject.includes(product.id) || addedNow.some(item => item.id === product.id)) && 'Already in this project'].filter(Boolean).join(' · ')}</small>
               </button>

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { test, expect } from '@playwright/test'
 import { mockSignedIn } from './helpers/auth'
 
@@ -12,6 +13,7 @@ const base = `/organizations/${org}`
 const sage = `${base}/sage`
 const productPath = `${base}/products/${productId}`
 const token = 'a'.repeat(43)
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH1EAAAAASUVORK5CYII=', 'base64')
 const grants = ['products.view', 'products.add', 'products.edit', 'sage.view', 'sage.add', 'sage.edit']
 const dimensions = [{ id: 'color', label: 'Color', values: [{ id: 'navy', label: 'Navy' }, { id: 'red', label: 'Red' }] }]
 const candidates = [{ id: 'a'.repeat(64), selections: [{ dimensionId: 'color', valueId: 'navy' }] }, { id: 'b'.repeat(64), selections: [{ dimensionId: 'color', valueId: 'red' }] }]
@@ -31,7 +33,10 @@ const candidate = {
   provider: 'sage', providerProductId: '123', providerSupplierId: '456',
   profile: { name: 'SAGE Bottle', supplierItemCode: '001-B', description: '<p>Imported bottle</p>' },
   sourceColors: 'Navy, Red', sourceCategory: 'Drinkware',
-  pictures: [{ index: 0, caption: 'Front view' }, { index: 1, caption: 'Side view' }],
+  pictures: [
+    { index: 0, caption: 'Front view', url: 'https://pictures.sage.test/123/0.jpg' },
+    { index: 1, caption: 'Side view', url: 'https://pictures.sage.test/123/1.jpg' },
+  ],
   specifications: { configuration: { mode: 'variants', dimensions, customIdentification: null }, candidates, blockers: [] },
   commercial, warnings: ['CONFIGURATION_UNRESOLVED'],
 }
@@ -43,6 +48,7 @@ async function setup(page, { owner = true, permissions = grants, writesAllowed =
   const calls = []
   await page.route('https://fonts.googleapis.com/**', route => route.abort())
   await page.route('https://fonts.gstatic.com/**', route => route.abort())
+  await page.route('https://pictures.sage.test/**', route => route.fulfill({ contentType: 'image/png', body: pixel }))
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
     const url = new URL(request.url())
@@ -283,8 +289,11 @@ test('import recovers the same request and exposes independent image recovery an
   } })
   await browse(page)
   const dialog = page.getByRole('dialog')
-  // The server sets the supplier from SAGE, so there is nothing to choose.
+  // The server sets the supplier and category from SAGE, so there is nothing to choose.
   await expect(dialog.getByLabel('Supplier', { exact: true })).toHaveCount(0)
+  await expect(dialog.getByLabel('Category', { exact: true })).toHaveCount(0)
+  // Each picture shows the link the server sent with it.
+  await expect(dialog.locator('.sage-picture img').first()).toHaveAttribute('src', candidate.pictures[0].url)
   await dialog.getByRole('checkbox', { name: 'Front view', exact: true }).check()
   await dialog.getByRole('button', { name: 'Import as draft', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Import as draft', exact: true })).toBeDisabled()
@@ -296,7 +305,7 @@ test('import recovers the same request and exposes independent image recovery an
   const imports = calls.filter(call => call.name === `${sage}/import`)
   expect(imports).toHaveLength(2)
   expect(imports[1]).toEqual(imports[0])
-  expect(imports[0].body).toEqual({ token, providerProductId: '123', categoryId: null, images: [0] })
+  expect(imports[0].body).toEqual({ token, providerProductId: '123', images: [0] })
   expect(calls.some(call => /activate|publish/.test(call.name))).toBe(false)
 })
 
@@ -319,7 +328,8 @@ test('source refresh preserves local conflicts and applies only explicitly selec
 })
 
 test('completion selects actual source tuples and sends explicit codes and units without fabricating combinations', async ({ page }) => {
-  const current = { ...product, revision: 1, configuration: { mode: 'variants', dimensions, customIdentification: null } }
+  // Guided setup also works once the product is active.
+  const current = { ...product, status: 'active', revision: 1, configuration: { mode: 'variants', dimensions, customIdentification: null } }
   const calls = await setup(page, { handler: async ({ name, reply }) => {
     if (name === productPath) { await reply(current); return true }
     if (name.endsWith('/completion/preview')) { await reply({ token: 'completion-token-is-long-enough', product: current, source: candidate.specifications, variants: [], images: { items: [] }, blockers: ['VARIANTS_REQUIRED'] }); return true }

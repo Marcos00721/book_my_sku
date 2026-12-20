@@ -73,9 +73,7 @@
 .sage-picture:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
 .sage-picture:has(input:focus-visible) { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
 .sage-picture > input { accent-color: rgb(var(--color-primary-ink)); }
-.sage-import-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--space-sm) var(--space-md); }
-.sage-import-fields .field { margin-bottom: 0; }
-.sage-import-supplier { margin: 0; padding-top: var(--space-lg); color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); }
+.sage-import-supplier { margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); }
 /* Preview of one SAGE product: the details scroll, the buttons stay in view. */
 /* Solid, so the search results behind don't show through all this text. */
 .app-dialog.sage-preview-dialog { padding: 0; overflow: hidden; background: rgb(var(--color-surface-raised)); }
@@ -93,8 +91,6 @@
 @media (max-width: 640px) {
   .sage-candidate-hero { flex-direction: column; }
   .sage-candidate-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sage-import-fields { grid-template-columns: minmax(0, 1fr); }
-  .sage-import-supplier { padding-top: 0; }
   .sage-preview-dialog > .app-dialog-header, .sage-preview-body { padding: var(--space-md); }
   .sage-preview-dialog .sage-preview-footer { padding: var(--space-sm) var(--space-md); }
   .sage-preview-dialog .sage-preview-footer > :is(button, a) { flex: 1 1 auto; }
@@ -197,9 +193,6 @@
 .sage-card > .sage-pick { position: absolute; top: var(--space-sm); left: var(--space-sm); z-index: 1; width: 1.25rem; height: 1.25rem; }
 .sage-card.is-picked { border-color: rgb(var(--color-primary-ink)); box-shadow: 0 0 0 1px rgb(var(--color-primary-ink)); }
 .sage-results .sage-table tr.is-picked td { background: var(--glass-bg-muted); }
-.sage-bulk-setup { display: grid; gap: var(--space-sm); }
-.sage-bulk-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); align-items: start; }
-.sage-bulk-fields .actions { margin-top: var(--space-xs); }
 .sage-bulk-note { margin: 0; font-size: var(--font-size-xs); color: rgb(var(--color-text-muted)); }
 /* The dialog body scrolls; the list never scrolls on its own or shrinks. */
 .sage-bulk-list { flex-shrink: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--glass-border); border-radius: var(--radius-md); }
@@ -209,7 +202,6 @@
 .sage-bulk-row-copy { display: grid; flex: 1; gap: var(--space-micro); min-width: 0; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .sage-bulk-row-copy small { color: rgb(var(--color-text-muted)); }
 .sage-bulk-row .app-link { flex-shrink: 0; font-size: var(--font-size-xs); white-space: nowrap; }
-@media (max-width: 640px) { .sage-bulk-fields { grid-template-columns: minmax(0, 1fr); } }
 .sage-bulk-state { flex-shrink: 0; font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); color: rgb(var(--color-text-muted)); white-space: nowrap; }
 .sage-bulk-row--failed .sage-bulk-state, .sage-bulk-row--unconfirmed .sage-bulk-state { color: rgb(var(--color-danger, 180 35 24)); }
 .sage-bulk-summary { margin: 0; font-weight: var(--font-weight-semibold); }

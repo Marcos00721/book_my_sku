@@ -104,8 +104,7 @@ function buildPlan({ groups, live, initial }) {
   )
   const keys = new Set(combos.map((combo) => tupleKey(combo)))
   const kept = []
-  // Saved variants that no longer fit must be retired before the options
-  // themselves can change.
+  // Saved variants that no longer fit are retired in the same save.
   const stale = []
   for (const variant of live)
     if (keys.has(tupleKey(variant.selections))) kept.push(variant)
@@ -116,6 +115,8 @@ function buildPlan({ groups, live, initial }) {
     .map((variant) => ({ variant, units: packagingFix(variant.units) }))
     .filter((fix) => fix.units)
   const specifications = [
+    // Retired first: the server removes them before it checks the new options.
+    ...stale.map((variant) => ({ action: 'archive', variantId: variant.id })),
     ...fixes.map(({ variant, units }) => ({
       action: 'correct',
       variantId: variant.id,
@@ -135,14 +136,6 @@ function buildPlan({ groups, live, initial }) {
     stale,
     added: adds.length,
     total: kept.length + adds.length,
-    first: stale.length
-      ? {
-          specifications: stale.map((variant) => ({
-            action: 'archive',
-            variantId: variant.id,
-          })),
-        }
-      : null,
     catalog:
       changed || specifications.length
         ? {
@@ -179,21 +172,11 @@ function Editor({ path, product, savedVariants, saved }) {
   const [groups, setGroups] = useState(() => startGroups(initial))
   const [inputs, setInputs] = useState({})
   const [errors, setErrors] = useState({})
-  const [revision, setRevision] = useState(product.revision)
-  const [retired, setRetired] = useState([])
-  // Retiring variants that no longer fit and saving the rest are separate
-  // requests, so each keeps its own retry state.
-  const retireStep = useMutation()
-  const saveStep = useMutation()
-  const mutation =
-    retireStep.pending || retireStep.uncertain || retireStep.error
-      ? retireStep
-      : saveStep
+  const mutation = useMutation()
   const locked = mutation.pending || mutation.uncertain
-  const live = savedVariants.filter((variant) => !retired.includes(variant.id))
-  const plan = buildPlan({ groups, live, initial })
+  const plan = buildPlan({ groups, live: savedVariants, initial })
   const typing = Object.values(inputs).some((value) => value?.trim())
-  const dirty = Boolean(plan.catalog || plan.first || typing)
+  const dirty = Boolean(plan.catalog || typing)
   const untouched =
     !typing && JSON.stringify(groups) === JSON.stringify(startGroups(initial))
   const original = (id) => initial.dimensions.find((row) => row.id === id)
@@ -244,25 +227,13 @@ function Editor({ path, product, savedVariants, saved }) {
       setGroups(nextGroups)
       setInputs({})
     }
-    const next = buildPlan({ groups: nextGroups, live, initial })
-    let expectedRevision = revision
-    if (next.first) {
-      const done = await retireStep.run('patch', path, {
-        expectedRevision,
-        catalog: next.first,
-      })
-      if (!done) return
-      expectedRevision = done.data?.revision ?? expectedRevision + 1
-      setRevision(expectedRevision)
-      setRetired((current) => [
-        ...current,
-        ...next.stale.map((variant) => variant.id),
-      ])
-    }
+    const next = buildPlan({ groups: nextGroups, live: savedVariants, initial })
     if (!next.catalog) return saved()
+    // Retired variants, new options and new variants go in one save, so an
+    // active product never has a moment without a variant clients can order.
     if (
-      await saveStep.run('patch', path, {
-        expectedRevision,
+      await mutation.run('patch', path, {
+        expectedRevision: product.revision,
         catalog: next.catalog,
       })
     )

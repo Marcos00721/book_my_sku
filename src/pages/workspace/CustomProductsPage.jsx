@@ -141,7 +141,8 @@ export function CustomProductsPage() {
             // A draft comes back whole; a ready product is read again on its own page.
             if (!product.ready) saveProduct(product)
             navigate(`/app/products/${product.id}`, {
-              state: { flash: product.ready ? 'Product created. It’s ready to use in quotes.' : 'Product draft saved.' },
+              // A saved draft with nothing missing is already active.
+              state: { flash: product.ready || product.status === 'active' ? 'Product created. It’s ready to use in quotes.' : 'Product draft saved.' },
             })
           }}
         />

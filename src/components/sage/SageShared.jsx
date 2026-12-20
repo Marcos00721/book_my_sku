@@ -103,7 +103,7 @@ function SageColors({ value }) {
 export function SageCandidate({ candidate, cost, thumbnailUrl, brief = false }) {
   const [expanded, setExpanded] = useState(false)
   const profile = candidate.profile
-  const image = candidate.thumbnailUrl || profile?.thumbnailUrl || thumbnailUrl || candidate.pictures?.find(picture => picture.thumbnailUrl)?.thumbnailUrl
+  const image = candidate.thumbnailUrl || profile?.thumbnailUrl || thumbnailUrl || candidate.pictures?.find(picture => picture.url)?.url
   const facts = [
     ['Item number', profile.supplierItemCode], ['SAGE product ID', candidate.providerProductId],
     ['SAGE supplier ID', candidate.providerSupplierId], ['Category', candidate.sourceCategory],
@@ -129,12 +129,11 @@ export function SageCandidate({ candidate, cost, thumbnailUrl, brief = false }) 
 
 export function SagePictureSelection({ pictures = [], selected, change, disabled }) {
   if (!pictures.length) return null
-  return <fieldset disabled={disabled} className="sage-pictures"><legend>Images to import <span>{selected.length} of 3 selected</span></legend>
+  return <fieldset disabled={disabled} className="sage-pictures"><legend>Images to import <span>{selected.length ? `${selected.length} selected` : 'Optional'}</span></legend>
     <div className="sage-picture-grid">{pictures.map(picture => <label className="sage-picture" key={picture.index} title={picture.caption || undefined}>
       <input type="checkbox" checked={selected.includes(picture.index)}
-        disabled={!selected.includes(picture.index) && selected.length >= 3}
         onChange={event => change(event.target.checked ? [...selected, picture.index] : selected.filter(value => value !== picture.index))} />
-      <SageThumbnail src={picture.thumbnailUrl} size="card" /><span>{picture.caption || `Image ${picture.index + 1}`}</span></label>)}</div>
+      <SageThumbnail src={picture.url} size="card" /><span>{picture.caption || `Image ${picture.index + 1}`}</span></label>)}</div>
   </fieldset>
 }
 

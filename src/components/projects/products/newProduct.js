@@ -63,11 +63,11 @@ export async function saveNewProduct({ base, values, sage, work, onProgress }) {
 }
 
 // With its first picture, so the product has a photo. The server finds or adds the
-// supplier from the SAGE product, so none is chosen on the form.
+// supplier and category from the SAGE product, so neither is chosen on the form.
 async function importFromSage(base, sage) {
   try {
     const result = await mutate('post', sagePath(base, '/import'), {
-      token: sage.token, providerProductId: sage.candidate.providerProductId, categoryId: null,
+      token: sage.token, providerProductId: sage.candidate.providerProductId,
       images: (sage.candidate.pictures || []).slice(0, 1).map(picture => picture.index),
     })
     return result.productId

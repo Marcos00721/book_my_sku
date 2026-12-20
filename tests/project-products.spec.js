@@ -456,7 +456,7 @@ test('a SAGE product is added without leaving the project, and the server sets i
   await expect(page.getByText('Added: SAGE hoodie')).toBeVisible()
 
   expect(lastRequest(requests, 'POST', `${base}/sage/search`).body).toEqual({ filters: { keywords: 'hoodie' }, limit: 25 })
-  expect(lastRequest(requests, 'POST', `${base}/sage/import`).body).toEqual({ token: 'sage-token', providerProductId: sageHoodie.providerProductId, categoryId: null, images: [0] })
+  expect(lastRequest(requests, 'POST', `${base}/sage/import`).body).toEqual({ token: 'sage-token', providerProductId: sageHoodie.providerProductId, images: [0] })
   expect(lastRequest(requests, 'POST', `${base}/products/${state.products[0].id}/pricing/tables`).body.tables[0].breaks).toEqual([
     { from: 12, cost: '18.00', intent: { driver: 'price', value: '30.00' } }, { from: 48, cost: '16.50', intent: { driver: 'price', value: '27.50' } },
   ])

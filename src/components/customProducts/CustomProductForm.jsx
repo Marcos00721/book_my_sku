@@ -4,7 +4,7 @@ import { useWatch } from 'react-hook-form'
 import { useMutation } from '../../hooks/useMutation'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { customProductPaths } from '../../services/customProductApi'
-import { uploadBytes } from '../../services/api'
+import { sendImageBytes } from '../../services/productImageUpload'
 import { mutate } from '../../services/workspace'
 import {
   buildCustomProductPayload,
@@ -149,7 +149,7 @@ export function CustomProductForm({
       }
       if (controller.signal.aborted) return
       if (!upload.uploaded) {
-        await uploadBytes(
+        await sendImageBytes(
           `${path}/media/${upload.assetId}/content`,
           upload.bytes,
           upload.type,

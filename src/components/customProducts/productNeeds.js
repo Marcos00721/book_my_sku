@@ -11,8 +11,8 @@ const needs = {
   CATEGORY_NOT_SELECTABLE: { label: 'Category', help: 'The category must be active.', button: 'Change category' },
 }
 
-// Only the owner can activate (a server rule), so everyone else is told who to ask.
-const ASK_OWNER = 'Only the workspace owner can activate products. Ask them when these steps are done.'
+// Saving a draft with nothing missing makes it active (a server rule), for everyone who can edit.
+const TURNS_ACTIVE = 'The product turns active by itself once these are saved.'
 
 function describe(code) {
   const text = String(code).replaceAll('_', ' ').toLowerCase()
@@ -22,7 +22,8 @@ function describe(code) {
 /**
  * `{ title, items, note?, tone? }`, or null when there is nothing to say. Only one list ever applies:
  * a draft can be activated, an active product picked, an archived one restored.
- * `canActivate` is false for users who can't activate, so a finished draft still tells them what's next.
+ * `canActivate` is false for users who can't press Activate, so a finished draft that wasn't saved
+ * since it became ready still tells them what's next.
  */
 export function productNeeds(product, { canActivate = true } = {}) {
   const { activationBlockers = [], restoreBlockers = [] } = product.readiness || {}
@@ -46,5 +47,5 @@ export function productNeeds(product, { canActivate = true } = {}) {
       if (item.code === 'SELECTABLE_VARIANT_REQUIRED') Object.assign(item, { help: 'Made for you when you save the variants.', button: null })
     }
   }
-  return { title: 'Catalog activation needs', items, ...(canActivate ? {} : { note: ASK_OWNER }) }
+  return { title: 'Catalog activation needs', items, note: TURNS_ACTIVE }
 }

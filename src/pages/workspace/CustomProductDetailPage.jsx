@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, History, Info } from 'lucide-react'
 import { CustomProductCopy } from '../../components/customProducts/CustomProductCopy'
@@ -95,6 +95,16 @@ function ProductRecord({ id }) {
     if (resource.data?.id) saveProduct(resource.data)
   }, [resource.data, saveProduct])
 
+  // A draft turns active by itself when a save leaves nothing missing, so say so when it happens.
+  const status = resource.data?.status
+  const lastStatus = useRef(status)
+  useEffect(() => {
+    if (!status) return
+    if (lastStatus.current === 'draft' && status === 'active')
+      setFlash('The product is now active. It can be added to quotes.')
+    lastStatus.current = status
+  }, [status])
+
   if (resource.loading) return <Loading variant="detail" label="Loading product…" backTo="/app/products" backLabel="Back to products" />
   if (resource.error)
     return <ErrorNotice error={resource.error} retry={resource.reload} />
@@ -135,7 +145,9 @@ function ProductRecord({ id }) {
     if (result?.data) {
       saveProduct(result.data)
       resource.reload()
-      setFlash(isArchived ? 'Product restored as draft.' : 'Product archived.')
+      // A restored product with nothing missing comes back active.
+      setFlash(!isArchived ? 'Product archived.'
+        : result.data.status === 'active' ? 'Product restored. It’s active again.' : 'Product restored as draft.')
     }
   }
 
@@ -186,10 +198,10 @@ function ProductRecord({ id }) {
             {canEdit && (
               <Action variant="secondary" onClick={() => setEditing(true)}>Edit</Action>
             )}
-            {writable && workspace.owner && workspace.can('products.edit') && product.status === 'draft' && (
+            {/* Saving a finished draft makes it active, so this is only for a ready draft not saved since. */}
+            {writable && workspace.owner && workspace.can('products.edit') && product.status === 'draft' && activationBlockers.length === 0 && (
               <Action
-                disabled={mutation.pending || mutation.uncertain || activationBlockers.length > 0}
-                title={activationBlockers.length > 0 ? 'First finish the steps on the Details tab.' : undefined}
+                disabled={mutation.pending || mutation.uncertain}
                 onClick={activate}
               >
                 Activate product

@@ -214,10 +214,10 @@ test('an active product says sent quotes stay as they are', async ({ page }) => 
   await expect(page.getByText('Changes here don’t alter quotes, orders or invoices already sent.')).toBeVisible()
 })
 
-test('people who are not the owner are told who activates', async ({ page }) => {
+test('a draft with steps left says it turns active once they are saved', async ({ page }) => {
   // A copy of the same grants, so the mock answers "not the owner".
   await openProduct(page, draft(), [...allGrants])
-  await expect(needs(page).getByText('Only the workspace owner can activate products.', { exact: false })).toBeVisible()
+  await expect(needs(page).getByText('The product turns active by itself once these are saved.', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Activate product' })).toHaveCount(0)
 })
 

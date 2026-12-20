@@ -13,7 +13,7 @@ const path = `${root}/products/${productId}`
 const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH1EAAAAASUVORK5CYII=', 'base64')
 const checksum = 'a'.repeat(64)
 
-async function setup(page, { editable = true, archived = false, cleanupFails = false, brokenPreview = false, uploadFails = false, view = 'Table', sizes = true, variants = true, processing = false, slowVariant = false } = {}) {
+async function setup(page, { editable = true, archived = false, cleanupFails = false, brokenPreview = false, uploadFails = false, uploadBusy = false, view = 'Table', sizes = true, variants = true, processing = false, slowVariant = false } = {}) {
   const writes = []
   let cover = coverId
   let override = null
@@ -58,6 +58,9 @@ async function setup(page, { editable = true, archived = false, cleanupFails = f
         uploadAttempts += 1
         if (uploadFails && uploadAttempts === 1) {
           return route.fulfill({ status: 503, json: { error: { message: 'Please retry this upload.' } } })
+        }
+        if (uploadBusy && uploadAttempts === 1) {
+          return route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, json: { error: { code: 'MEDIA_BUSY', message: 'Busy with other images.' } } })
         }
         uploaded = true
         return reply({ state: 'ready' })
@@ -240,6 +243,17 @@ test('failed local uploads can retry from the card layout without reserving twic
   expect(writes.filter((write) => write.name.endsWith('/intents'))).toHaveLength(1)
   const uploads = writes.filter((write) => write.name.endsWith('/content'))
   expect(uploads).toHaveLength(2)
+  expect(uploads[1].body).toEqual(uploads[0].body)
+})
+
+test('when the server is busy, the same file is sent again by itself after the wait it asks for', async ({ page }) => {
+  const writes = await setup(page, { uploadBusy: true, view: 'Cards' })
+  await page.locator('.product-media input[type="file"]').setInputFiles({ name: 'polo.png', mimeType: 'image/png', buffer: bytes })
+  await expect.poll(() => writes.filter((write) => write.name.endsWith('/content')).length).toBe(2)
+  await expect(page.getByRole('article')).toHaveCount(4)
+  await expect(page.getByRole('button', { name: 'Retry upload', exact: true })).toHaveCount(0)
+  expect(writes.filter((write) => write.name.endsWith('/intents'))).toHaveLength(1)
+  const uploads = writes.filter((write) => write.name.endsWith('/content'))
   expect(uploads[1].body).toEqual(uploads[0].body)
 })
 

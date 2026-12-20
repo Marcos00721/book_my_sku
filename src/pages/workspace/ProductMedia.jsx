@@ -4,7 +4,7 @@ import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
 import { mutate, readData, queryPath } from '../../services/workspace'
-import { uploadBytes } from '../../services/api'
+import { sendImageBytes } from '../../services/productImageUpload'
 import {
   Action,
   ErrorNotice,
@@ -138,6 +138,24 @@ export function ProductMedia({ path, product, changed, actions }) {
     changed()
   }
 
+  // An image the server is still processing turns ready on its own, so look again
+  // every few seconds, for about a minute at most.
+  const processing = Boolean(media?.items?.some((asset) => asset.state === 'processing'))
+  const processingChecks = useRef(0)
+  const reloadMedia = resource.reload
+  useEffect(() => {
+    if (!processing) {
+      processingChecks.current = 0
+      return undefined
+    }
+    if (busyUpload || processingChecks.current >= 20) return undefined
+    const timer = setTimeout(() => {
+      processingChecks.current += 1
+      reloadMedia()
+    }, 3000)
+    return () => clearTimeout(timer)
+  }, [processing, busyUpload, media, reloadMedia])
+
   const existingItems = useMemo(() => {
     const items = media?.items || []
     return items.map((asset) => {
@@ -202,7 +220,7 @@ export function ProductMedia({ path, product, changed, actions }) {
       }
 
       try {
-        await uploadBytes(
+        await sendImageBytes(
           `${path}/media/${assetId}/content`,
           bytes,
           file.type,

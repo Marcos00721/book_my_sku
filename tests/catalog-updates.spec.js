@@ -461,7 +461,7 @@ for (const width of [375, 1440]) {
   })
 }
 
-test('removing a color retires its variants first and adding a size replaces color-only variants', async ({ page }) => {
+test('removing a color retires its variants and adding a size replaces color-only variants, each in one save', async ({ page }) => {
   const redId = '507f1f77bcf86cd7994390a1', blueId = '507f1f77bcf86cd7994390a2'
   const option = (dimensionId, valueId, valueLabel) => ({
     dimensionId, valueId, dimensionLabel: dimensionId === 'color' ? 'Color' : 'Size', valueLabel,
@@ -521,35 +521,33 @@ test('removing a color retires its variants first and adding a size replaces col
   await expect(panel.getByRole('status')).toContainText('Saving removes 1')
   await save.click()
   await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
+  // The retired variant goes in the same save as the new options; the server removes it first.
   expect(writes).toEqual([
-    { expectedRevision: 3, catalog: { specifications: [{ action: 'archive', variantId: blueId }] } },
     {
-      expectedRevision: 4,
+      expectedRevision: 3,
       catalog: {
         configuration: {
           mode: 'variants',
           dimensions: [{ id: 'color', label: 'Color', values: [{ id: 'red', label: 'Red' }] }],
           customIdentification: null,
         },
+        specifications: [{ action: 'archive', variantId: blueId }],
       },
     },
   ])
 
   // The saved product reopens with its new revision; adding a size changes
-  // what a variant is, so the color-only one is retired first.
+  // what a variant is, so the color-only one is retired in the same save.
   await expect(panel.getByRole('list', { name: 'Color values' })).toHaveText('Red')
   await expect(save).toBeDisabled()
   await panel.getByRole('textbox', { name: 'Size', exact: true }).fill('M')
   await panel.getByRole('button', { name: 'Add size', exact: true }).click()
   await save.click()
-  await expect.poll(() => writes.length).toBe(4)
-  expect(writes[2]).toEqual({
-    expectedRevision: 5,
-    catalog: { specifications: [{ action: 'archive', variantId: redId }] },
-  })
-  expect(writes[3].expectedRevision).toBe(6)
-  expect(writes[3].catalog.configuration.dimensions.map((row) => row.id)).toEqual(['color', 'size'])
-  expect(writes[3].catalog.specifications).toEqual([
+  await expect.poll(() => writes.length).toBe(2)
+  expect(writes[1].expectedRevision).toBe(4)
+  expect(writes[1].catalog.configuration.dimensions.map((row) => row.id)).toEqual(['color', 'size'])
+  expect(writes[1].catalog.specifications).toEqual([
+    { action: 'archive', variantId: redId },
     { action: 'add', selections: [{ dimensionId: 'color', valueId: 'red' }, { dimensionId: 'size', valueId: 'm' }], units: itemUnits },
   ])
 })
@@ -597,16 +595,18 @@ test('older options can only be removed and active products can still add colors
   await panel.getByRole('button', { name: 'Save variants', exact: true }).click()
   await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
   expect(writes).toEqual([
-    { expectedRevision: 3, catalog: { specifications: [{ action: 'archive', variantId: cottonId }] } },
     {
-      expectedRevision: 4,
+      expectedRevision: 3,
       catalog: {
         configuration: {
           mode: 'variants',
           dimensions: [{ id: 'color', label: 'Color', values: [{ id: 'red', label: 'Red' }] }],
           customIdentification: null,
         },
-        specifications: [{ action: 'add', selections: [{ dimensionId: 'color', valueId: 'red' }], units: itemUnits }],
+        specifications: [
+          { action: 'archive', variantId: cottonId },
+          { action: 'add', selections: [{ dimensionId: 'color', valueId: 'red' }], units: itemUnits },
+        ],
       },
     },
   ])
@@ -1096,7 +1096,7 @@ async function setup(
   })
 }
 
-test('a product without colors or sizes saves one standard item before owner activation', async ({
+test('a product without colors or sizes saves one standard item and turns active by itself', async ({
   page,
 }) => {
   let current = {
@@ -1118,24 +1118,20 @@ test('a product without colors or sizes saves one standard item before owner act
   const writes = []
   await setup(page, {
     handler: async ({ name, request, reply }) => {
-      const save = name === path && request.method() === 'PATCH'
-      if (save || (name === `${path}/activate` && request.method() === 'POST')) {
+      if (request.method() !== 'GET') {
         const body = request.postDataJSON()
         writes.push({ name, body, key: request.headers()['idempotency-key'] })
-        current = save
-          ? {
-              ...current,
-              revision: 4,
-              configuration: body.catalog.configuration,
-              selectableVariantCount: 1,
-              readiness: { activationBlockers: [] },
-            }
-          : {
-              ...current,
-              revision: 5,
-              status: 'active',
-              catalogSelectable: true,
-            }
+        if (name !== path) return false
+        // A save that leaves nothing missing makes the draft active.
+        current = {
+          ...current,
+          revision: 4,
+          status: 'active',
+          catalogSelectable: true,
+          configuration: body.catalog.configuration,
+          selectableVariantCount: 1,
+          readiness: { activationBlockers: [], restoreBlockers: [] },
+        }
         await reply(current)
         return true
       }
@@ -1151,24 +1147,20 @@ test('a product without colors or sizes saves one standard item before owner act
     },
   })
   await page.goto(`/app/products/${productId}`)
+  // Nothing to press first: the save itself makes the product active.
   await expect(
     page.getByRole('button', { name: 'Activate product', exact: true }),
-  ).toBeDisabled()
+  ).toHaveCount(0)
   await page.getByRole('tab', { name: 'Variants', exact: true }).click()
   await page
     .getByRole('tabpanel')
     .getByRole('button', { name: 'Save variants', exact: true })
     .click()
   await expect(page.getByText('Variants saved.', { exact: true })).toBeVisible()
-  await page
-    .getByRole('button', { name: 'Activate product', exact: true })
-    .click()
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Activate', exact: true })
-    .click()
-  await expect.poll(() => current.status).toBe('active')
-  expect(writes.map((item) => item.body.expectedRevision)).toEqual([3, 4])
+  await expect(
+    page.getByText('The product is now active. It can be added to quotes.', { exact: true }),
+  ).toBeVisible()
+  expect(writes.map((item) => [item.name, item.body.expectedRevision])).toEqual([[path, 3]])
   // The option choice and the standard item are saved together.
   expect(writes[0].body.catalog).toEqual({
     configuration: { mode: 'single', dimensions: [], customIdentification: null },
