@@ -58,11 +58,26 @@
 .product-image-tile-facts { margin: 0; overflow: hidden; color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 /* Cover star in the photo's top-right corner: filled on the cover, an outline button on the others. */
 .product-image-tile-media { position: relative; }
-.product-image-star { position: absolute; top: var(--space-xs); right: var(--space-xs); display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: var(--border-width) solid rgb(var(--color-border-subtle)); border-radius: var(--radius-pill); background: rgb(var(--color-surface) / 0.92); color: rgb(var(--color-text-muted)); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); cursor: pointer; transition: color 120ms ease, border-color 120ms ease; }
+.product-image-star, .product-image-cancel { position: absolute; top: var(--space-xs); right: var(--space-xs); display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: var(--border-width) solid rgb(var(--color-border-subtle)); border-radius: var(--radius-pill); background: rgb(var(--color-surface) / 0.92); color: rgb(var(--color-text-muted)); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); cursor: pointer; transition: color 120ms ease, border-color 120ms ease; }
 button.product-image-star:hover:not(:disabled) { border-color: rgb(var(--color-primary)); color: rgb(var(--color-primary-ink)); }
-button.product-image-star:focus-visible { outline: 2px solid rgb(var(--color-primary)); outline-offset: 2px; }
-button.product-image-star:disabled { cursor: default; opacity: 0.6; }
+button.product-image-cancel:hover:not(:disabled) { border-color: rgb(var(--color-danger)); color: rgb(var(--color-danger)); }
+button.product-image-star:focus-visible, .product-image-cancel:focus-visible { outline: 2px solid rgb(var(--color-primary)); outline-offset: 2px; }
+button.product-image-star:disabled, .product-image-cancel:disabled { cursor: default; opacity: 0.6; }
 .product-image-star.is-cover { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); cursor: default; }
+
+/* A new photo uploading: dimmed, with a thin bar along its bottom edge. At 100% the bar pulses while the server saves it. */
+.product-image-tile.is-uploading .product-image-thumb img { opacity: 0.45; }
+.product-image-progress { position: absolute; inset: auto 0 0; height: 4px; overflow: hidden; background: rgb(var(--color-primary) / 0.18); pointer-events: none; }
+.product-image-progress > span { display: block; height: 100%; background: rgb(var(--color-primary)); transition: width 120ms ease; }
+.product-image-progress.is-finishing > span { animation: product-image-finishing 1.2s ease-in-out infinite; }
+@keyframes product-image-finishing { 50% { opacity: 0.4; } }
+/* An upload that failed or was cancelled: a red edge, the reason, and Retry / Remove. */
+.product-image-tile.is-failed { border-color: rgb(var(--color-danger) / 0.6); }
+.product-image-tile.is-failed .product-image-thumb img { opacity: 0.6; }
+.product-image-tile-error { margin: 0; font-size: var(--font-size-xs); line-height: var(--line-height-normal); }
+@media (prefers-reduced-motion: reduce) {
+  .product-image-progress > span { transition: none; animation: none; }
+}
 
 /* Table view: small photos in rows. */
 .product-image-table-scroll { min-width: 0; max-width: 100%; overflow-x: auto; border: var(--border-width) solid rgb(var(--color-border-subtle)); border-radius: var(--radius-control); }

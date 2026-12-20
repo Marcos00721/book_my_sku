@@ -28,8 +28,20 @@ function imageState(item) {
   if (item.status === 'failed') {
     return { tone: 'danger', text: item.remote ? 'Couldn’t use this file. Upload it again.' : 'Upload failed' }
   }
-  if (item.status === 'uploading') return { tone: 'busy', text: `Uploading ${Math.round(item.progress || 0)}%` }
+  if (item.status === 'uploading') {
+    const percent = uploadPercent(item)
+    return { tone: 'busy', text: percent >= 100 ? 'Finishing…' : `Uploading ${percent}%` }
+  }
   return { tone: 'busy', text: item.remote ? 'Processing…' : 'Waiting to upload' }
+}
+
+function uploadPercent(item) {
+  return Math.max(0, Math.min(100, Math.round(item.progress || 0)))
+}
+
+/** Every byte is sent and the server is saving the photo: too late to cancel. */
+function canCancel(item) {
+  return item.status === 'uploading' && uploadPercent(item) < 100
 }
 
 function ImageState({ item }) {
@@ -92,7 +104,7 @@ function ImageActions({ item, disabled, showCoverAction, onSetCover, onRemove, o
       {item.status === 'failed' && !item.remote && (
         <Button size="sm" variant="secondary" disabled={disabled} onClick={() => onRetry?.(item)}>Retry upload</Button>
       )}
-      {item.status === 'uploading' && (
+      {canCancel(item) && (
         <Button size="sm" variant="ghost" disabled={disabled} onClick={() => onCancel?.(item)}>Cancel upload</Button>
       )}
       {onRemove && item.status !== 'uploading' && (!item.remote || item.canRemove) && (
@@ -127,22 +139,53 @@ function imageFacts(item, dimensions) {
   return [dimensions, item.size > 0 ? formatFileSize(item.size) : null].filter(Boolean).join(' · ')
 }
 
+/** A new photo on its way up: a thin bar along the photo's bottom edge, and a cancel button in its corner. */
+function UploadOverlay({ item, disabled, onCancel }) {
+  const percent = item.status === 'uploading' ? uploadPercent(item) : 0
+  return <>
+    <div className={`product-image-progress${percent >= 100 ? ' is-finishing' : ''}`} role="progressbar"
+      aria-label={`Uploading ${item.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+      <span style={{ width: `${percent}%` }} />
+    </div>
+    {canCancel(item) && (
+      <Tooltip content="Cancel upload">
+        <button type="button" className="product-image-cancel" aria-label="Cancel upload"
+          disabled={disabled} onClick={() => onCancel?.(item)}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </Tooltip>
+    )}
+  </>
+}
+
+function tileClass(item, sending) {
+  let name = 'product-image-tile'
+  if (item.isCover) name += ' is-cover'
+  if (sending) name += ' is-uploading'
+  if (item.status === 'failed') name += ' is-failed'
+  return name
+}
+
 /** One photo as a square tile: the photo with its cover star on top, and what is known about it. */
 function ImageTile({ item, thumbnail, dimensions, actions }) {
   const ready = item.status === 'uploaded'
-  const uploading = !item.remote && !ready
+  const sending = !item.remote && (item.status === 'pending' || item.status === 'uploading')
+  const failedHere = !item.remote && item.status === 'failed'
   return (
-    <article className={`product-image-tile${item.isCover ? ' is-cover' : ''}`} aria-label={item.name}>
+    <article className={tileClass(item, sending)} aria-label={item.name}>
       <div className="product-image-tile-media">
         {thumbnail(item)}
+        {sending && <UploadOverlay item={item} disabled={actions.disabled} onCancel={actions.onCancel} />}
         <CoverStar item={item} {...actions} />
       </div>
       <div className="product-image-tile-body">
         {ready ? (
           <p className="product-image-tile-facts">{imageFacts(item, dimensions) || 'Size unknown'}</p>
-        ) : uploading ? (
+        ) : failedHere ? (
           <>
-            {item.status === 'pending' ? <ImageState item={item} /> : <ImageFeedback item={item} />}
+            {item.error
+              ? <p className="field-error product-image-tile-error" role="alert">{item.error}</p>
+              : <ImageState item={item} />}
             <ImageActions item={item} {...actions} />
           </>
         ) : <ImageState item={item} />}
