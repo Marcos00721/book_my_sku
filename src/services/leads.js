@@ -13,10 +13,31 @@ export const leadStages = {
   closed: { label: 'Closed', tone: 'default' },
 }
 
-export const leadSources = { manual: 'Staff entry', public: 'Public form' }
+// How the lead reached the workspace. This is fixed by the server, unlike the lead source.
+export const leadSources = { manual: 'Added by the team', public: 'Public form' }
 
 export function leadSourceLabel(source) {
   return leadSources[source] || 'Unknown'
+}
+
+// The lead source the team picked (Trade show, Referral…), or how the lead came in when none is set.
+export function leadOriginLabel(lead) {
+  const chosen = lead?.acquisitionSource
+  if (chosen?.availability === 'available') return chosen.status === 'archived' ? `${chosen.label} (archived)` : chosen.label
+  if (chosen) return 'Not available'
+  return leadSourceLabel(lead?.source)
+}
+
+// The chosen lead source alone, for the lead page and the editor.
+export function leadChosenSourceLabel(lead) {
+  const chosen = lead?.acquisitionSource
+  if (!chosen) return 'Not set'
+  if (chosen.availability !== 'available') return 'Not available'
+  return chosen.status === 'archived' ? `${chosen.label} (archived)` : chosen.label
+}
+
+export function leadSourceId(lead) {
+  return lead?.acquisitionSource?.id || lead?.acquisitionSourceId || ''
 }
 
 export const leadFields = {
@@ -28,16 +49,22 @@ export const leadFields = {
 const otherFieldLabels = {
   ownerId: 'Lead owner', clientId: 'Client', contactId: 'Client contact',
   name: 'Project name', reason: 'Reason', transition: 'Stage change',
+  notesHtml: 'Team notes', acquisitionSourceId: 'Lead source',
 }
 
 export function leadFieldLabel(field) {
   return leadFields[field] || otherFieldLabels[field] || field
 }
 
+// The details as they stand now: corrections over what was first sent. A correction of
+// null means the value was removed, so it must not fall back to the original.
 export function acceptedLead(lead) {
-  return Object.fromEntries(Object.keys(leadFields).map(key => [
-    key, lead?.corrections?.[key] ?? lead?.submitted?.[key] ?? '',
-  ]))
+  const effective = lead?.effective
+  return Object.fromEntries(Object.keys(leadFields).map(key => {
+    if (effective && Object.hasOwn(effective, key)) return [key, effective[key] ?? '']
+    const corrections = lead?.corrections || {}
+    return [key, (Object.hasOwn(corrections, key) ? corrections[key] : lead?.submitted?.[key]) ?? '']
+  }))
 }
 
 export function leadTransitions(stage) {
@@ -49,23 +76,22 @@ export function leadTransitions(stage) {
   ]
 }
 
-// Quick actions on the lead page. "client" picks the first client of a qualified lead;
-// the others are stage changes the server accepts from the lead's current stage.
+// Quick actions on the lead page. "client" picks the first client of a qualified lead and
+// "reopen" brings a closed lead back; the others are stage changes from the current stage.
 export function leadActionAllowed(action, lead) {
   if (action === 'client') return lead?.stage === 'qualified' && !lead.clientId
+  if (action === 'reopen') return lead?.stage === 'closed'
   return leadTransitions(lead?.stage).some(item => item.value === action)
 }
 
-// Common reasons, so closing a lead is quick and the reasons read the same across the team.
+// Common reasons, so closing or reopening is quick and the reasons read the same across the team.
 export const leadCloseReasons = ['Spam', 'Duplicate lead', 'Not a good fit', 'No reply from the customer', 'Chose another supplier']
+export const leadReopenReasons = ['Customer came back', 'Closed by mistake', 'New request from the customer']
 
-// The owner's name from the assignment options. The server sends only an id, and the
-// options list is limited, so a missing name never falls back to showing that id.
-export function leadOwnerLabel(ownerId, owners) {
-  if (!ownerId) return 'Not assigned'
-  if (!owners) return 'Team member'
-  const owner = owners.find(item => item.actorId === ownerId)
-  return owner ? memberLabel(owner) : 'Former or unlisted team member'
+// The server sends the owner's readable name with the lead. It never shows an id.
+export function leadOwnerLabel(lead) {
+  if (!lead?.ownerId) return 'Not assigned'
+  return memberLabel(lead.owner, 'Team member')
 }
 
 // Where the lead is on its way to a project, for the progress steps on the lead page.

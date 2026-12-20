@@ -16,7 +16,7 @@ function guidance(lead) {
 
 /**
  * Where the lead is on its way to a project and what to do next. The main next step
- * sits in the page header; this strip holds the less common moves (return, close).
+ * sits in the page header; this strip holds the less common moves (return, close, reopen).
  */
 export function LeadProgress({ lead, reference, actions }) {
   if (lead.stage === 'closed') {
@@ -27,6 +27,7 @@ export function LeadProgress({ lead, reference, actions }) {
           <h2>Lead closed</h2>
           <p>{lead.closeReason ? <>Reason: <span>{lead.closeReason}</span></> : 'No reason was recorded.'}</p>
         </div>
+        {actions && <div className="lead-next-actions">{actions}</div>}
       </section>
     )
   }

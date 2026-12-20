@@ -14,6 +14,10 @@ import { AppFormProvider } from '../forms/AppFormProvider'
 import { FormTextField } from '../forms/FormTextField'
 import { useAppForm } from '../forms/useAppForm'
 import { plainTextField } from '../../schemas/leadFormSchema'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
+import { cleanPlainText } from '../../utils/plainText'
+import { TextLink } from '../common/TextLink'
+import { canManageLeadSources, canSeeLeadSources, useLeadSourceOptions } from './useLeadSourceOptions'
 
 const clientSchema = z.object({ name: plainTextField(160, 'Enter the client name.') })
 
@@ -33,28 +37,88 @@ function CreateLeadClient({ path, name = '', close, saved }) {
   </Dialog>
 }
 
-/** Pass `resource` (from useLeadOwnerOptions) to reuse a list the page already loaded. */
-export function LeadOwnerPicker({ value, onChange, disabled, purpose = 'inquiry', label = 'Lead owner', clientId, optional = false, emptyLabel, compact = false, filter = false, resource: shared }) {
+/**
+ * Team members who can own a lead. Most teams fit in one list of 50; for bigger teams a
+ * search box and "More members" appear. `selectedLabel` names a value outside the list.
+ */
+export function LeadOwnerPicker({ value, onChange, disabled, label = 'Lead owner', optional = false, emptyLabel, compact = false, filter = false, selectedLabel }) {
   const workspace = useWorkspace()
-  const own = useResource(shared ? null : queryPath(`${workspace.base}/assignment-options`, {
-    purpose, limit: 50, ...(purpose === 'project' && clientId ? { clientId } : {}),
+  const [search, setSearch] = useState('')
+  const [pages, setPages] = useState([])
+  const query = useDebouncedValue(cleanPlainText(search).trim().slice(0, 80), 300)
+  // Each page cursor belongs to one search, so a new search starts from the first page.
+  const resource = useResource(queryPath(`${workspace.base}/assignment-options`, {
+    purpose: 'inquiry', limit: 50, search: query, before: pages.length ? JSON.stringify(pages.at(-1)) : undefined,
   }))
-  const resource = shared || own
   const items = resource.data?.items || []
+  const next = resource.data?.next
+  const large = Boolean(search || query || pages.length || next)
+  const noMatch = Boolean(query) && resource.data && !items.length
   return (
     <div className={filter ? 'lead-owner-picker--filter' : compact ? 'lead-owner-picker--compact' : undefined}>
       <ErrorNotice error={resource.error} retry={resource.reload} />
+      {large && (
+        <Field type="search" className="lead-owner-search" label={filter ? 'Find an owner' : 'Find a team member'} placeholder="Type a name…"
+          maxLength={80} value={search} disabled={disabled}
+          onChange={event => {
+            setSearch(event.target.value)
+            setPages([])
+          }} />
+      )}
       <Field label={label} value={value || ''} disabled={disabled || resource.loading || Boolean(resource.error)}
-        hint={compact || filter ? undefined : 'Only eligible workspace members are available.'}
+        hint={noMatch ? `No team member matches “${query}”.` : compact || filter ? undefined : 'Only eligible workspace members are available.'}
         onChange={event => onChange(event.target.value)}>
         <option value="">{emptyLabel || (optional ? 'Assign to me' : 'Keep current owner')}</option>
-        {value && !items.some(item => item.actorId === value) && <option value={value}>{filter ? 'Selected owner' : 'Current owner'}</option>}
+        {value && !items.some(item => item.actorId === value) && <option value={value}>{selectedLabel || (filter ? 'Selected owner' : 'Current owner')}</option>}
         {items.map(item => <option key={item.actorId} value={item.actorId}>{memberLabel(item)}</option>)}
       </Field>
+      {(next || pages.length > 0) && (
+        <div className="lead-picker-actions">
+          {pages.length > 0 && <Action variant="text-button" disabled={disabled || resource.loading} onClick={() => setPages(current => current.slice(0, -1))}>Previous members</Action>}
+          {next && <Action variant="text-button" disabled={disabled || resource.loading} onClick={() => setPages(current => [...current, next])}>More members</Action>}
+        </div>
+      )}
       {!filter && <Action variant={compact ? 'icon-button' : 'text-button'} disabled={disabled || resource.loading} onClick={resource.reload}
         aria-label={compact ? 'Refresh eligible members' : undefined} title={compact ? 'Refresh eligible members' : undefined}>
         {compact ? <RefreshCw size={16} aria-hidden="true" /> : 'Refresh eligible members'}
       </Action>}
+    </div>
+  )
+}
+
+/**
+ * Where the lead came from (Trade show, Referral…), from the workspace's lead sources.
+ * `currentLabel` names a saved source that is no longer active.
+ */
+export function LeadSourcePicker({ value, onChange, disabled, currentLabel, emptyLabel = 'Not set', label = 'Lead source', filter = false }) {
+  const workspace = useWorkspace()
+  const sources = useLeadSourceOptions()
+  if (!canSeeLeadSources(workspace)) return null
+  const items = sources.data?.items || []
+  const manage = !filter && canManageLeadSources(workspace)
+  const empty = sources.data && !items.length
+  return (
+    <div className={filter ? 'lead-source-picker--filter' : 'lead-source-picker'}>
+      <ErrorNotice error={sources.error} retry={sources.reload} />
+      <Field label={label} value={value || ''} disabled={disabled || sources.loading || Boolean(sources.error)}
+        hint={!filter && empty && !value ? 'No lead sources yet.' : undefined}
+        onChange={event => onChange(event.target.value)}>
+        <option value="">{emptyLabel}</option>
+        {value && !items.some(item => item.id === value) && <option value={value}>{currentLabel || 'Saved source'}</option>}
+        {items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </Field>
+      {manage && (
+        <div className="lead-picker-actions">
+          {/* A new tab, so a half-filled lead is not lost. */}
+          <TextLink to="/app/master-data?category=lead_source" target="_blank" rel="noreferrer">
+            {empty ? 'Add lead sources' : 'Manage lead sources'}<span className="sr-only"> (opens in a new tab)</span>
+          </TextLink>
+          <Action variant="icon-button" disabled={disabled || sources.loading} onClick={sources.reload}
+            aria-label="Refresh lead sources" title="Refresh lead sources">
+            <RefreshCw size={16} aria-hidden="true" />
+          </Action>
+        </div>
+      )}
     </div>
   )
 }

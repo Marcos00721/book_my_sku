@@ -65,7 +65,7 @@ test('lead submission validates required fields and refreshes the current lead l
   await dialog.getByLabel('Requirement', { exact: true }).fill('100 branded shirts\nDelivery to Mumbai')
   await dialog.getByRole('button', { name: 'Add lead', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByRole('cell', { name: 'Acme Studio', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Acme Studio', exact: true })).toBeVisible()
   expect(submissions).toEqual([{ companyName: 'Acme Studio', contactName: 'Alex Smith', email: 'alex@example.com', requirement: '<p>100 branded shirts</p><p>Delivery to Mumbai</p>' }])
 })
 

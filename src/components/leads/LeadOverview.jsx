@@ -1,19 +1,24 @@
 import { useId } from 'react'
-import { Building2, FileText, Info, UsersRound } from 'lucide-react'
+import { Building2, FileText, Info, NotebookPen, Pencil, UsersRound } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
-import { acceptedLead, leadFields, leadOwnerLabel, leadSourceLabel } from '../../services/leads'
+import { acceptedLead, leadChosenSourceLabel, leadFields, leadOwnerLabel, leadSourceLabel } from '../../services/leads'
 import { calendarDateLabel, dateLabel, todayIsoDate } from '../../utils/format'
 import { formatNumber } from '../../utils/phone'
+import { hasRichTextContent } from '../../utils/richText'
 import { RichText } from '../common/RichText'
 import { TextLink } from '../common/TextLink'
-import { useLeadOwnerOptions } from './useLeadOwnerOptions'
+import { Action } from '../workspace/Elements'
+import { canSeeLeadSources } from './useLeadSourceOptions'
 
-function LeadCard({ icon: Icon, title, className = '', children }) {
+function LeadCard({ icon: Icon, title, className = '', action, children }) {
   const headingId = useId()
   return (
     <section className={`panel lead-card ${className}`.trim()} aria-labelledby={headingId}>
-      <h2 id={headingId} className="lead-card-title"><Icon size={16} aria-hidden="true" />{title}</h2>
+      <div className="lead-card-heading">
+        <h2 id={headingId} className="lead-card-title"><Icon size={16} aria-hidden="true" />{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   )
@@ -33,11 +38,14 @@ function InHandsDate({ value, stage }) {
   return <>{calendarDateLabel(value)}{passed && <span className="lead-fact-note"> · This date has passed</span>}</>
 }
 
-/** The Overview tab: what the customer needs, how to reach them, and who handles the lead. */
-export function LeadOverview({ lead }) {
+/**
+ * The Overview tab: what the customer needs, how to reach them, who handles the lead, and the
+ * team's notes. `onEditNotes` (when the member may edit) opens the editor at the notes.
+ */
+export function LeadOverview({ lead, onEditNotes }) {
   const workspace = useWorkspace()
   const accepted = acceptedLead(lead)
-  const owners = useLeadOwnerOptions(workspace.can('inquiries.edit'))
+  const hasNotes = hasRichTextContent(lead.notesHtml || '')
   const client = useResource(lead.clientId && workspace.can('clients.view') ? `${workspace.base}/clients/${lead.clientId}` : null)
   const contact = useResource(lead.clientId && lead.contactId && workspace.can('contacts.view')
     ? `${workspace.base}/clients/${lead.clientId}/contacts/${lead.contactId}` : null)
@@ -60,7 +68,7 @@ export function LeadOverview({ lead }) {
       </LeadCard>
       <LeadCard icon={Building2} title="Team & client">
         <dl className="lead-facts">
-          <Fact label="Lead owner">{owners.loading ? 'Loading…' : leadOwnerLabel(lead.ownerId, owners.data?.items)}</Fact>
+          <Fact label="Lead owner">{leadOwnerLabel(lead)}</Fact>
           <Fact label="Client">{!lead.clientId ? 'Not linked yet'
             : client.data ? <TextLink to={`/app/clients/${lead.clientId}`}>{client.data.name}{client.data.status === 'archived' ? ' (archived)' : ''}</TextLink>
               : client.loading ? 'Loading…' : workspace.can('clients.view') ? 'This client can’t be found' : 'Linked'}</Fact>
@@ -71,9 +79,16 @@ export function LeadOverview({ lead }) {
       </LeadCard>
       <LeadCard icon={Info} title="About this lead">
         <dl className="lead-facts">
-          <Fact label="Came from">{leadSourceLabel(lead.source)}</Fact>
+          {canSeeLeadSources(workspace) && <Fact label="Lead source">{leadChosenSourceLabel(lead)}</Fact>}
+          <Fact label="Came in through">{leadSourceLabel(lead.source)}</Fact>
           <Fact label="Added">{dateLabel(lead.createdAt)}</Fact>
         </dl>
+      </LeadCard>
+      <LeadCard icon={NotebookPen} title="Team notes" className="lead-card--notes"
+        action={onEditNotes && <Action variant="text-button" onClick={onEditNotes}>
+          <Pencil size={14} aria-hidden="true" />{hasNotes ? 'Edit notes' : 'Add a note'}
+        </Action>}>
+        {hasNotes ? <RichText value={lead.notesHtml} /> : <p className="muted">No notes yet. Only your team can see notes.</p>}
       </LeadCard>
     </div>
   )

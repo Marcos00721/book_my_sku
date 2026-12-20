@@ -15,26 +15,45 @@ function useCompanySearch() {
   return useDebouncedValue(cleanPlainText(companyName).trim().slice(0, 80), 500)
 }
 
-/** Warns when leads for a company with the same start already exist, so it is not added twice. */
+// The typed email, settled. Only a complete-looking address is checked.
+function useEmailSearch() {
+  const email = useWatch({ name: 'email' }) || ''
+  const settled = useDebouncedValue(cleanPlainText(email).trim().toLocaleLowerCase(), 500)
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settled) && settled.length <= 80 ? settled : ''
+}
+
+/**
+ * Warns when the same request may already be a lead: a company whose name starts the same
+ * way, or the same email address. Search also matches contact names and emails, so every
+ * reply is checked again here and an older reply never misleads.
+ */
 export function LeadDuplicateHint() {
   const workspace = useWorkspace()
-  const search = useCompanySearch()
-  const enabled = workspace.can('inquiries.view') && search.length >= 3
-  const resource = useResource(enabled ? queryPath(`${workspace.base}/inquiries`, { search, limit: 3 }) : null)
-  const typed = search.toLocaleLowerCase()
-  // The server matches the start of the name; check again so an older reply never misleads.
-  const matches = (enabled ? resource.data?.items || [] : [])
-    .filter(lead => String(acceptedLead(lead).companyName || '').toLocaleLowerCase().startsWith(typed))
+  const company = useCompanySearch()
+  const email = useEmailSearch()
+  const allowed = workspace.can('inquiries.view')
+  const byCompany = useResource(allowed && company.length >= 3 ? queryPath(`${workspace.base}/inquiries`, { search: company, limit: 10 }) : null)
+  const byEmail = useResource(allowed && email ? queryPath(`${workspace.base}/inquiries`, { search: email, limit: 5 }) : null)
+  const typed = company.toLocaleLowerCase()
+  const found = new Map()
+  for (const lead of company.length >= 3 ? byCompany.data?.items || [] : []) {
+    if (String(acceptedLead(lead).companyName || '').toLocaleLowerCase().startsWith(typed)) found.set(lead._id, { lead, sameEmail: false })
+  }
+  for (const lead of email ? byEmail.data?.items || [] : []) {
+    if (String(acceptedLead(lead).email || '').toLocaleLowerCase() === email) found.set(lead._id, { lead, sameEmail: true })
+  }
+  const matches = [...found.values()].slice(0, 3)
   if (!matches.length) return null
   return (
     <div className="lead-form-hint" role="status">
       <Info size={16} aria-hidden="true" />
       <div>
-        <strong>{matches.length === 1 ? 'A lead for a similar company already exists' : 'Leads for similar companies already exist'}</strong>
+        <strong>{matches.length === 1 ? 'This lead may already exist' : 'These leads may already exist'}</strong>
         <ul>
-          {matches.map(lead => (
+          {matches.map(({ lead, sameEmail }) => (
             <li key={lead._id}>
               {acceptedLead(lead).companyName || 'Unnamed company'} · {leadStages[lead.stage]?.label || 'Unknown'} · added {dateLabel(lead.createdAt)}
+              {sameEmail && <span className="lead-form-hint-tag"> · same email</span>}
             </li>
           ))}
         </ul>

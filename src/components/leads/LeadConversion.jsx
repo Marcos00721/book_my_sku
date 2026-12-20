@@ -10,7 +10,7 @@ import { memberLabel } from '../../utils/format'
 import { AppFormProvider } from '../forms/AppFormProvider'
 import { FormTextField } from '../forms/FormTextField'
 import { useAppForm } from '../forms/useAppForm'
-import { Action, Dialog, ErrorNotice, Field, Loading, SaveFooter } from '../workspace/Elements'
+import { Dialog, ErrorNotice, Field, SaveFooter } from '../workspace/Elements'
 import { LeadConflictReview } from './LeadConflictReview'
 import { TextLink } from '../common/TextLink'
 
@@ -71,25 +71,20 @@ export function LeadConversion({ path, lead, close, saved }) {
   )
 }
 
+// The server sends the converted project's reference with the lead. It is "unavailable"
+// when this member can't see projects, or the project is gone.
 export function LinkedLeadProject({ lead, reference }) {
   const workspace = useWorkspace()
-  const [pages, setPages] = useState([])
-  // The lead stores the project's id, but project pages open by reference (PRJ-…). Without
-  // the reference from this session, look the project up in the client's project list.
-  const directory = useResource(!reference && workspace.can('projects.view')
-    ? queryPath(`${workspace.base}/projects`, { clientId: lead.clientId, limit: 50, before: pages.length ? JSON.stringify(pages.at(-1)) : undefined }) : null)
-  const project = directory.data?.items?.find(item => item._id === lead.projectId)
-  const resolved = reference || project?.reference
+  const project = lead.convertedProject
+  const resolved = reference || (project?.availability === 'available' ? project.reference : '')
   return (
     <div className="lead-linked-project">
       <p><strong>Converted to project{resolved ? ` · ${resolved}` : ''}</strong></p>
-      {workspace.can('projects.view') && <>
-        <ErrorNotice error={directory.error} retry={directory.reload} />
-        {directory.loading && <Loading variant="inline" label="Finding the project…" />}
-        {resolved ? <TextLink to={`/app/projects/${resolved}`} className="lead-project-link">Open project<ArrowRight size={15} aria-hidden="true" /></TextLink>
-          : directory.data?.next ? <Action variant="secondary" onClick={() => setPages(current => [...current, directory.data.next])}>Find in older projects</Action>
-            : directory.data && <p className="muted">The project can’t be found. It may have been removed.</p>}
-      </>}
+      {resolved && workspace.can('projects.view')
+        ? <TextLink to={`/app/projects/${resolved}`} className="lead-project-link">Open project<ArrowRight size={15} aria-hidden="true" /></TextLink>
+        : <p className="muted">{workspace.can('projects.view')
+          ? 'The project can’t be found. It may have been removed.'
+          : 'Ask someone with access to projects to open it.'}</p>}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { useWatch } from 'react-hook-form'
-import { FileText, UsersRound } from 'lucide-react'
+import { FileText, NotebookPen, UsersRound } from 'lucide-react'
 import { FormTextField } from '../forms/FormTextField'
 import { FormPhoneField } from '../forms/FormPhoneField'
 import { FormTextEditor } from '../forms/FormTextEditor'
@@ -26,6 +26,21 @@ export function LeadFormSection({ as = 'fieldset', icon: Icon, title, descriptio
       </header>
       <div className="lead-form-section-body">{children}</div>
     </Element>
+  )
+}
+
+/**
+ * Notes only the team sees. They stay editable when the customer's details are locked,
+ * so a closed or converted lead can still get a note.
+ */
+export function LeadNotesField({ disabled = false }) {
+  return (
+    <LeadFormSection icon={NotebookPen} title="Team notes" description="Only your team sees these. The customer never does." disabled={disabled}>
+      <FormTextEditor name="notesHtml" label="Team notes" profile="description" rows={4} disabled={disabled}
+        className="lead-notes-editor"
+        placeholder="e.g. Prefers a call after 3pm. Budget is around $2,000."
+        hint="Calls, follow-ups, budget, anything the next person should know." />
+    </LeadFormSection>
   )
 }
 

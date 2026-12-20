@@ -1,5 +1,6 @@
 import { Pagination } from '../../components/workspace/Pagination'
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Archive, History, Layers, Pencil, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
@@ -45,6 +46,12 @@ const categoryDetails = {
     label: 'Decoration locations', singular: 'decoration location', article: 'a', example: 'e.g. Front chest',
     description: 'Define where decoration can be placed on your products.',
   },
+  // Lead sources belong to the workspace alone, and members with Reference lists → Edit may change them.
+  lead_source: {
+    label: 'Lead sources', singular: 'lead source', article: 'a', example: 'e.g. Trade show',
+    description: 'Where your leads come from, like a trade show or a referral. Pick one when you add a lead.',
+    memberEditable: true,
+  },
 }
 
 export function MasterDataPage() {
@@ -54,7 +61,12 @@ export function MasterDataPage() {
 }
 
 function ReferenceLists({ workspace }) {
-  const [category, setCategory] = useState('industry')
+  // ?category=lead_source opens that list directly (the lead form links here).
+  const [searchParams] = useSearchParams()
+  const [category, setCategory] = useState(() => {
+    const requested = searchParams.get('category')
+    return Object.hasOwn(categoryDetails, requested || '') ? requested : 'industry'
+  })
   const [status, setStatus] = useState('active')
   const [pagination, setPagination] = useState({ key: '', pages: [] })
   const [editing, setEditing] = useState(null)
@@ -79,7 +91,9 @@ function ReferenceLists({ workspace }) {
   })
   const entries = useResource(!activity ? path : null)
   const loading = entries.loading
-  const canEdit = workspace.owner && workspace.writesAllowed
+  const mayEdit = workspace.owner || (details.memberEditable && workspace.can('master_data.edit'))
+  const canEdit = mayEdit && workspace.writesAllowed
+  const canSeeHistory = workspace.owner || details.memberEditable
   const canReorder = canEdit && status === 'active' && !search.trim() && !debouncedSearch && !loading && !searching && !activity
   const ordering = useReferenceOrdering({
     base: `${workspace.base}/master-data/${category}`,
@@ -123,7 +137,7 @@ function ReferenceLists({ workspace }) {
     <>
       <StickyPageChrome
         title="Business reference lists"
-        description="Manage workspace industries, product categories, decoration methods and locations."
+        description="Manage workspace industries, product categories, decoration methods and locations, and lead sources."
         className="reference-lists"
         actions={!activity && createButton()}
         tabs={{
@@ -219,13 +233,14 @@ function ReferenceLists({ workspace }) {
                   </Action>
                 </div>
               </div>
-              {!workspace.owner && (
+              {!mayEdit && (
                 <p className="muted">
-                  You can view this list. Only the workspace owner can change its
-                  entries.
+                  {details.memberEditable
+                    ? 'You can view this list. Ask the workspace owner for Reference lists → Edit to change it.'
+                    : 'You can view this list. Only the workspace owner can change its entries.'}
                 </p>
               )}
-              {workspace.owner && !workspace.writesAllowed && (
+              {mayEdit && !workspace.writesAllowed && (
                 <p className="notice">
                   You can review these lists and their history. Saving stays off until billing allows workspace changes.
                 </p>
@@ -351,7 +366,7 @@ function ReferenceLists({ workspace }) {
                                   />
                                 )
                               )}
-                              {workspace.owner && (
+                              {canSeeHistory && (
                                 <Action
                                   variant="text-button"
                                   aria-label={`View history for ${entry.label}`}
@@ -361,7 +376,7 @@ function ReferenceLists({ workspace }) {
                                   <History size={15} aria-hidden="true" /> History
                                 </Action>
                               )}
-                              {!workspace.owner && <span className="muted">View only</span>}
+                              {!mayEdit && !canSeeHistory && <span className="muted">View only</span>}
                             </div>
                           </td>
                         </ReferenceDraggableRow>

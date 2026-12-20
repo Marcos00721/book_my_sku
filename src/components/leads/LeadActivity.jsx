@@ -9,7 +9,7 @@ import { Action, CursorPager, Empty, ErrorNotice, ListSkeleton, SectionHeading }
 const eventLabels = {
   created: 'Lead captured', edited: 'Lead details updated', resolved: 'Client selection updated',
   assigned: 'Lead assigned', reviewed: 'Review started', qualified: 'Lead qualified',
-  returned: 'Returned to reviewing', closed: 'Lead closed', converted: 'Converted to project',
+  returned: 'Returned to reviewing', closed: 'Lead closed', reopened: 'Lead reopened', converted: 'Converted to project',
 }
 
 export function LeadActivity({ path }) {

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { hasRichTextContent } from '../utils/richText'
 import { isValidInternationalPhone } from '../utils/phone'
 import { cleanPlainText } from '../utils/plainText'
+import { notesHtmlSchema } from './richTextSchemas'
 
 // The server keeps at most this many characters of requirement HTML, formatting included.
 export const LEAD_REQUIREMENT_LIMIT = 2000
@@ -39,15 +40,29 @@ export const leadFormSchema = z.object({
       `This is too long to save. Shorten it to ${LEAD_REQUIREMENT_LIMIT.toLocaleString()} characters or fewer (formatting counts too).`),
 })
 
-// A reason for returning or closing a lead. Required only for those two changes.
+// The server stores at most 16 KB of notes HTML, formatting included.
+export const LEAD_NOTES_BYTES = 16384
+
+// Team notes: only staff see them, never the public form.
+export const leadNotesField = notesHtmlSchema
+  .refine(value => new TextEncoder().encode(value).length <= LEAD_NOTES_BYTES,
+    'These notes are too long to save. Shorten them a little.')
+
+export const leadStaffSchema = leadFormSchema.extend({ notesHtml: leadNotesField })
+
+// A reason for returning, closing or reopening a lead. Required only for those changes.
 export const leadReasonField = z.string().transform(cleanPlainText)
   .pipe(z.string().trim().max(500, 'Use no more than 500 characters.'))
 
-export const leadEditSchema = leadFormSchema.extend({
+export const leadEditSchema = leadStaffSchema.extend({
   transition: z.string(),
   reason: leadReasonField,
 }).refine(value => !['return', 'close'].includes(value.transition) || Boolean(value.reason), {
   path: ['reason'], message: 'Enter a reason for this change.',
+})
+
+export const leadReopenSchema = z.object({
+  reason: leadReasonField.pipe(z.string().min(1, 'Enter a reason for reopening.')),
 })
 
 export const leadConversionSchema = z.object({ name: plainTextField(160, 'Enter a project name.') })

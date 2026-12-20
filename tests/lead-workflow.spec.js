@@ -7,13 +7,31 @@ const id = '507f1f77bcf86cd799439022'
 const member = '507f1f77bcf86cd799439099'
 const clientId = '507f1f77bcf86cd799439033'
 const contactId = '507f1f77bcf86cd799439044'
+const sam = '507f1f77bcf86cd799439098'
+const tradeShow = '507f1f77bcf86cd799439066'
+const referral = '507f1f77bcf86cd799439067'
 const base = `/api/v1/organizations/${org}`
 const path = `${base}/inquiries/${id}`
-const grants = ['inquiries.view', 'inquiries.add', 'inquiries.edit', 'projects.view', 'projects.add', 'projects.edit', 'clients.view', 'clients.add', 'contacts.view', 'contacts.add']
+const grants = ['inquiries.view', 'inquiries.add', 'inquiries.edit', 'projects.view', 'projects.add', 'projects.edit', 'clients.view', 'clients.add', 'contacts.view', 'contacts.add', 'master_data.view']
 const sample = {
   _id: id, revision: 2, stage: 'reviewing', source: 'manual', ownerId: member,
   submitted: { companyName: 'Original company', contactName: 'Alex Smith', email: 'alex@example.com', phone: '+91 9876543210', requirement: '<p>100 <strong>branded shirts</strong></p>', requestedInHandsDate: '2026-12-10' },
   corrections: { companyName: 'Acme Studio' }, createdAt: '2026-11-20T12:00:00.000Z',
+}
+const members = { [member]: 'Alex Smith', [sam]: 'Sam Taylor' }
+const sources = { [tradeShow]: 'Trade show', [referral]: 'Referral' }
+
+// What the server adds when it reads a lead: owner name, effective details, lead source, project link.
+function view(lead) {
+  const name = members[lead.ownerId]
+  return {
+    ...lead,
+    effective: { ...lead.submitted, ...lead.corrections },
+    notesHtml: lead.notesHtml || '',
+    owner: lead.ownerId ? { id: lead.ownerId, label: name || 'Former member', displayName: name || null, membershipStatus: name ? 'current' : 'former', labelState: name ? 'available' : 'missing' } : null,
+    acquisitionSource: lead.acquisitionSourceId ? { id: lead.acquisitionSourceId, label: sources[lead.acquisitionSourceId], status: 'active', availability: 'available' } : null,
+    convertedProject: lead.stage !== 'converted' ? null : lead.projectAvailable === false ? { availability: 'unavailable' } : { availability: 'available', id: lead.projectId, reference: 'PRJ-0123ABCD' },
+  }
 }
 
 async function setup(page, options = {}) {
@@ -34,25 +52,34 @@ async function setup(page, options = {}) {
       state.writes.push({ method, path: url.pathname, body: request.postDataJSON(), key: request.headers()['idempotency-key'] })
       if (options.mutate && await options.mutate({ state, route, url, reply })) return
     }
-    if (url.pathname === `${base}/assignment-options`) return reply({ items: [{ actorId: member, label: 'Alex Smith' }, { actorId: '507f1f77bcf86cd799439098', label: 'Sam Taylor' }], clientRepSuggestion: member })
+    if (url.pathname === `${base}/assignment-options`) {
+      const search = (url.searchParams.get('search') || '').toLowerCase()
+      const team = (options.team || [{ actorId: member, label: 'Alex Smith' }, { actorId: sam, label: 'Sam Taylor' }]).filter(item => item.label.toLowerCase().includes(search))
+      const start = url.searchParams.has('before') ? JSON.parse(url.searchParams.get('before')).start : 0
+      const items = team.slice(start, start + 50)
+      return reply({ items, next: start + 50 < team.length ? { id: items.at(-1).actorId, scope: 'b'.repeat(64), start: start + 50 } : null, clientRepSuggestion: member })
+    }
+    if (url.pathname === `${base}/master-data/lead_source` && method === 'GET') return reply({ items: Object.entries(sources).map(([key, label], index) => ({ id: key, label, status: 'active', sortOrder: index, revision: 0 })), next: null })
     if (url.pathname === `${base}/clients` && method === 'GET') return reply({ items: [{ _id: clientId, name: 'Acme Client', clientCode: 'CL-000001', status: 'active' }], next: null })
     if (url.pathname === `${base}/clients` && method === 'POST') return reply({ _id: clientId, name: request.postDataJSON().name, status: 'active' })
     if (url.pathname === `${base}/clients/${clientId}`) return reply({ _id: clientId, name: 'Acme Client', status: 'active' })
     if (url.pathname === `${base}/clients/${clientId}/contacts`) return reply({ items: [{ _id: contactId, name: 'Chris Jones', active: true }], next: null })
     if (url.pathname === `${base}/clients/${clientId}/contacts/${contactId}`) return reply({ _id: contactId, name: 'Chris Jones', active: true })
-    if (url.pathname === `${base}/inquiries` && method === 'GET') return reply({ items: [state.lead], next: null })
+    if (url.pathname === `${base}/inquiries` && method === 'GET') return reply({ items: [view(state.lead)], next: null })
     if (url.pathname === `${base}/inquiries` && method === 'POST') {
       state.lead = { ...state.lead, submitted: request.postDataJSON(), corrections: {}, stage: 'new', revision: 0 }
       return reply({ type: 'inquiry', targetId: id, revision: 0 })
     }
-    if (url.pathname === path && method === 'GET') return reply(state.lead)
+    if (url.pathname === path && method === 'GET') return reply(view(state.lead))
     if (url.pathname === path && method === 'PATCH') {
       const body = request.postDataJSON()
       expect(body.expectedRevision).toBe(state.lead.revision)
       state.lead = { ...state.lead, revision: state.lead.revision + 1, corrections: { ...state.lead.corrections, ...body.corrections },
         ...(Object.hasOwn(body, 'clientId') ? { clientId: body.clientId, contactId: body.contactId } : {}),
         ...(body.ownerId ? { ownerId: body.ownerId } : {}),
-        ...(body.transition ? { stage: ({ review: 'reviewing', qualify: 'qualified', return: 'reviewing', close: 'closed' })[body.transition.action], closeReason: body.transition.reason } : {}) }
+        ...(Object.hasOwn(body, 'notesHtml') ? { notesHtml: body.notesHtml } : {}),
+        ...(Object.hasOwn(body, 'acquisitionSourceId') ? { acquisitionSourceId: body.acquisitionSourceId } : {}),
+        ...(body.transition ? { stage: ({ review: 'reviewing', qualify: 'qualified', return: 'reviewing', close: 'closed', reopen: 'reviewing' })[body.transition.action], ...(body.transition.action === 'close' ? { closeReason: body.transition.reason } : {}) } : {}) }
       return reply({ type: 'inquiry', targetId: id, revision: state.lead.revision })
     }
     if (url.pathname === `${path}/convert` && method === 'POST') {
@@ -176,7 +203,7 @@ test('the Add lead button is hidden without Add permission', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Add lead', exact: true })).toHaveCount(0)
 })
 
-test('a correction raced by qualification returns first and then saves the preserved capture draft', async ({ page }) => {
+test('a correction raced by qualification is kept and saves on the qualified lead', async ({ page }) => {
   const state = await setup(page, { mutate: async ({ state, route, url }) => {
     if (url.pathname === path && state.writes.length === 1) {
       state.lead = { ...state.lead, revision: 3, stage: 'qualified' }
@@ -190,21 +217,17 @@ test('a correction raced by qualification returns first and then saves the prese
   await dialog.getByLabel('Company name', { exact: true }).fill('Preserved company edit')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await dialog.getByRole('button', { name: 'Use latest revision and keep my edits' }).click()
-  await choose(page, 'Stage change', 'Return to reviewing', dialog)
-  await dialog.getByLabel('Reason', { exact: true }).fill('Correct captured details')
-  await dialog.getByRole('button', { name: 'Save changes' }).click()
-  await dialog.getByRole('button', { name: 'Continue with my edits' }).click()
   await expect(dialog.getByLabel('Company name', { exact: true })).toHaveValue('Preserved company edit')
+  await expect(dialog.getByLabel('Company name', { exact: true })).toBeEnabled()
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(dialog).toHaveCount(0)
   expect(state.writes.map(item => item.body)).toEqual([
     { expectedRevision: 2, corrections: { companyName: 'Preserved company edit' } },
-    { expectedRevision: 3, transition: { action: 'return', reason: 'Correct captured details' } },
-    { expectedRevision: 4, corrections: { companyName: 'Preserved company edit' } },
+    { expectedRevision: 3, corrections: { companyName: 'Preserved company edit' } },
   ])
 })
 
-test('close requires a reason and leaves a terminal lead without edit or convert actions', async ({ page }) => {
+test('close requires a reason and leaves a closed lead with only reopen and notes', async ({ page }) => {
   const state = await setup(page)
   await page.goto(`/app/leads/${id}`)
   await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
@@ -218,30 +241,31 @@ test('close requires a reason and leaves a terminal lead without edit or convert
   await expect(page.getByText('Customer postponed the event')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Edit lead', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Convert to project', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Reopen lead', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit notes', exact: true })).toBeVisible()
 })
 
-test('qualified lead waits for a client, locks corrections, and allows first client selection', async ({ page }) => {
+test('qualified lead waits for a client and allows first client selection', async ({ page }) => {
   const state = await setup(page, { lead: { stage: 'qualified' } })
   await page.goto(`/app/leads/${id}`)
   await expect(page.getByText('Waiting for client selection', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Convert to project', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Select client', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit lead' })
-  await expect(dialog.getByLabel('Company name', { exact: true })).toBeDisabled()
+  await expect(dialog.getByLabel('Company name', { exact: true })).toBeEnabled()
   await choose(page, 'Client', 'Acme Client · CL-000001', dialog)
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.writes[0].body).toEqual({ expectedRevision: 2, clientId })
 })
 
-test('qualified client replacement requires returning with a reason and leaves captured fields locked until saved', async ({ page }) => {
+test('qualified client replacement requires returning with a reason', async ({ page }) => {
   const state = await setup(page, { lead: { stage: 'qualified', clientId, contactId } })
   await page.goto(`/app/leads/${id}`)
   await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit lead' })
   await expect(dialog.getByRole('button', { name: 'Client', exact: true })).toBeDisabled()
   await choose(page, 'Stage change', 'Return to reviewing', dialog)
-  await expect(dialog.getByLabel('Company name', { exact: true })).toBeDisabled()
   await choose(page, 'Client', 'Not set', dialog)
   await dialog.getByLabel('Reason', { exact: true }).fill('Review client identity')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
@@ -387,7 +411,7 @@ test('notification deep link opens its exact workspace rather than the first ava
   await page.goto(`/organizations/${org}/inquiries/${id}`)
   await expect(page.getByRole('heading', { name: 'Acme Studio' })).toBeVisible()
   await page.getByRole('link', { name: 'Back to leads', exact: true }).click()
-  await expect(page.getByRole('cell', { name: 'Acme Studio', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Acme Studio', exact: true })).toBeVisible()
   expect(state.requests.some(item => item.url.pathname.startsWith(`/api/v1/organizations/${otherOrg}/`))).toBe(false)
 })
 
@@ -401,7 +425,7 @@ test('signed-out assignment link keeps its destination through sign-in and retur
   await expect(page.getByRole('heading', { name: 'Acme Studio' })).toBeVisible()
   await expect(page).toHaveURL(`/organizations/${org}/inquiries/${id}`)
   await page.getByRole('link', { name: 'Back to leads', exact: true }).click()
-  await expect(page.getByRole('cell', { name: 'Acme Studio', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Acme Studio', exact: true })).toBeVisible()
   expect(state.requests.some(item => item.url.pathname.startsWith(`/api/v1/organizations/${otherOrg}/`))).toBe(false)
 })
 
@@ -504,13 +528,13 @@ test('a new lead starts its review in one click and shows the next step', async 
   await expect(page.getByRole('button', { name: 'Mark qualified', exact: true })).toBeVisible()
 })
 
-test('closing from the lead page offers common reasons and warns that it is final', async ({ page }) => {
+test('closing from the lead page offers common reasons and explains it can be reopened', async ({ page }) => {
   const state = await setup(page)
   await page.goto(`/app/leads/${id}`)
   await page.getByRole('region', { name: 'Lead progress' }).getByRole('button', { name: 'Close lead', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit lead' })
   await expect(dialog.getByRole('button', { name: 'Stage change', exact: true })).toContainText('Close lead')
-  await expect(dialog.getByRole('note')).toContainText('Closing is final')
+  await expect(dialog.getByRole('note')).toContainText('You can reopen it later')
   const reasons = dialog.getByRole('group', { name: 'Common reasons' })
   await reasons.getByRole('button', { name: 'Duplicate lead', exact: true }).click()
   await expect(dialog.getByLabel('Reason', { exact: true })).toHaveValue('Duplicate lead')
@@ -583,15 +607,180 @@ test('adding a lead confirms it with a link to the new lead', async ({ page }) =
   await expect(page.getByRole('status').filter({ hasText: 'Lead added.' }).getByRole('link', { name: 'Open lead' })).toHaveAttribute('href', `/app/leads/${id}`)
 })
 
-test('removing a saved phone explains that a new number is needed instead', async ({ page }) => {
+test('emptying a saved phone and in-hands date removes them', async ({ page }) => {
   const state = await setup(page)
   await page.goto(`/app/leads/${id}`)
   await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit lead' })
   await dialog.getByLabel('Phone', { exact: true }).fill('')
+  await dialog.getByLabel('Requested in-hands date', { exact: true }).fill('')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
-  await expect(dialog).toContainText('Phone can’t be removed once saved. Enter a new number instead.')
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, corrections: { phone: null, requestedInHandsDate: null } })
+  const overview = page.getByRole('tabpanel', { name: 'Overview' })
+  await expect(overview.locator('dt', { hasText: 'Phone' }).locator('xpath=following-sibling::dd[1]')).toHaveText('Not given')
+  await expect(overview.locator('dt', { hasText: 'Requested in-hands date' }).locator('xpath=following-sibling::dd[1]')).toHaveText('Not given')
+})
+
+test('a closed lead can be reopened with a reason, sent on its own', async ({ page }) => {
+  const state = await setup(page, { lead: { stage: 'closed', closeReason: 'No reply from the customer' } })
+  await page.goto(`/app/leads/${id}`)
+  await expect(page.getByRole('region', { name: 'Lead progress' })).toContainText('Lead closed')
+  await page.getByRole('button', { name: 'Reopen lead', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Reopen lead' })
+  await expect(dialog).toContainText('No reply from the customer')
+  await dialog.getByRole('button', { name: 'Reopen lead', exact: true }).click()
+  await expect(dialog.getByLabel('Reason for reopening', { exact: true })).toHaveAttribute('aria-invalid', 'true')
   expect(state.writes).toHaveLength(0)
+  await dialog.getByRole('group', { name: 'Common reasons' }).getByRole('button', { name: 'Customer came back', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Reopen lead', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes.map(item => item.body)).toEqual([{ expectedRevision: 2, transition: { action: 'reopen', reason: 'Customer came back' } }])
+  await expect(page.getByRole('status').filter({ hasText: 'Lead reopened.' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Lead progress' }).locator('[aria-current="step"]')).toContainText('Reviewing')
+  await expect(page.getByRole('button', { name: 'Mark qualified', exact: true })).toBeVisible()
+})
+
+test('team notes and the lead source save from the lead page and show in the overview', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto(`/app/leads/${id}`)
+  const overview = page.getByRole('tabpanel', { name: 'Overview' })
+  await expect(overview).toContainText('No notes yet')
+  await expect(overview.locator('dt', { hasText: 'Lead source' }).locator('xpath=following-sibling::dd[1]')).toHaveText('Not set')
+  await overview.getByRole('button', { name: 'Add a note', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit lead' })
+  const notes = dialog.getByRole('textbox', { name: 'Team notes' })
+  await expect(notes).toBeFocused()
+  await notes.fill('Call after 3pm')
+  await choose(page, 'Lead source', 'Trade show', dialog)
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, notesHtml: '<p>Call after 3pm</p>', acquisitionSourceId: tradeShow })
+  await expect(overview.getByRole('region', { name: 'Team notes' })).toContainText('Call after 3pm')
+  await expect(overview.locator('dt', { hasText: 'Lead source' }).locator('xpath=following-sibling::dd[1]')).toHaveText('Trade show')
+  await expect(page.locator('.lead-meta')).toContainText('Trade show')
+
+  await overview.getByRole('button', { name: 'Edit notes', exact: true }).click()
+  await dialog.getByRole('textbox', { name: 'Team notes' }).fill('')
+  await choose(page, 'Lead source', 'Not set', dialog)
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes[1].body).toEqual({ expectedRevision: 3, notesHtml: '', acquisitionSourceId: null })
+})
+
+test('a converted lead keeps its details, but its notes can still change', async ({ page }) => {
+  const state = await setup(page, { lead: { stage: 'converted', clientId, projectId: '507f1f77bcf86cd799439055', notesHtml: '<p>Old note</p>' } })
+  await page.goto(`/app/leads/${id}`)
+  await expect(page.getByRole('tabpanel', { name: 'Overview' }).getByRole('region', { name: 'Team notes' })).toContainText('Old note')
+  await page.getByRole('button', { name: 'Edit notes', exact: true }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Edit lead' })
+  await expect(dialog.getByLabel('Company name', { exact: true })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Stage change', exact: true })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Lead owner', exact: true })).toBeDisabled()
+  await dialog.getByRole('textbox', { name: 'Team notes' }).fill('Repeat order likely in March')
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, notesHtml: '<p>Repeat order likely in March</p>' })
+})
+
+test('a qualified lead can be corrected without going back to reviewing', async ({ page }) => {
+  const state = await setup(page, { lead: { stage: 'qualified', clientId } })
+  await page.goto(`/app/leads/${id}`)
+  await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit lead' })
+  await expect(dialog).toContainText('The client is locked once a lead is qualified')
+  await dialog.getByLabel('Email address', { exact: true }).fill('orders@acme.example')
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, corrections: { email: 'orders@acme.example' } })
+})
+
+test('adding a lead can include team notes and a lead source', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto('/app/leads')
+  await page.getByRole('button', { name: 'Add lead', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add lead' })
+  await dialog.getByLabel('Company name', { exact: true }).fill('Fresh company')
+  await dialog.getByLabel('Contact name', { exact: true }).fill('Jamie Fox')
+  await dialog.getByLabel('Email address', { exact: true }).fill('jamie@fresh.example')
+  await dialog.getByLabel('Requirement', { exact: true }).fill('250 event bags')
+  await dialog.getByRole('textbox', { name: 'Team notes' }).fill('Met at the Chicago show')
+  await choose(page, 'Lead source', 'Referral', dialog)
+  await dialog.getByRole('button', { name: 'Add lead', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes[0].body).toEqual({ companyName: 'Fresh company', contactName: 'Jamie Fox', email: 'jamie@fresh.example', requirement: '<p>250 event bags</p>', notesHtml: '<p>Met at the Chicago show</p>', acquisitionSourceId: referral })
+})
+
+test('Add lead warns when a lead with the same email already exists', async ({ page }) => {
+  await setup(page)
+  await page.goto('/app/leads')
+  await page.getByRole('button', { name: 'Add lead', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add lead' })
+  await dialog.getByLabel('Company name', { exact: true }).fill('Some other name')
+  await dialog.getByLabel('Email address', { exact: true }).fill('ALEX@example.com')
+  await expect(dialog.getByRole('status').filter({ hasText: 'This lead may already exist' })).toContainText('Acme Studio')
+  await expect(dialog.getByRole('status').filter({ hasText: 'This lead may already exist' })).toContainText('same email')
+})
+
+test('the list shows each lead’s contact, owner and needed-by date, and filters by search and source', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto('/app/leads')
+  const table = page.getByRole('table')
+  await expect(table.getByRole('columnheader')).toHaveText(['Company', 'Stage', 'Owner', 'Source', 'Needed by', 'Added'])
+  await expect(table).toContainText('Alex Smith · alex@example.com')
+  await expect(table.getByRole('cell', { name: 'Alex Smith', exact: true })).toBeVisible()
+  await expect(table.getByRole('cell', { name: 'Added by the team', exact: true })).toBeVisible()
+  await expect(table).toContainText(/Dec \d+, 2026|10 Dec 2026|Dec 10/)
+  const search = page.getByRole('searchbox', { name: 'Search leads' })
+  await expect(search).toHaveAttribute('placeholder', 'Company, contact or email…')
+  await search.fill('alex@example')
+  await expect.poll(() => state.requests.filter(item => item.url.pathname === `${base}/inquiries`).at(-1)?.url.searchParams.get('search')).toBe('alex@example')
+  await choose(page, 'Lead source filter', 'Trade show')
+  await expect.poll(() => state.requests.filter(item => item.url.pathname === `${base}/inquiries`).at(-1)?.url.searchParams.get('acquisitionSourceId')).toBe(tradeShow)
+  await expect(page).toHaveURL(new RegExp(`source=${tradeShow}`))
+})
+
+test('the owner list can be searched and paged when the team is large', async ({ page }) => {
+  const team = Array.from({ length: 60 }, (_, index) => ({ actorId: `507f1f77bcf86cd7994${String(index).padStart(5, '0')}`, label: `Member ${index + 1}` }))
+  const state = await setup(page, { team })
+  await page.goto(`/app/leads/${id}`)
+  await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit lead' })
+  const options = () => state.requests.filter(item => item.url.pathname === `${base}/assignment-options`).at(-1)?.url.searchParams
+  await expect(dialog.getByRole('button', { name: 'Lead owner', exact: true })).toContainText('Alex Smith')
+  await dialog.getByRole('button', { name: 'More members', exact: true }).click()
+  await expect.poll(() => options()?.has('before')).toBe(true)
+  await dialog.getByRole('button', { name: 'Previous members', exact: true }).click()
+  await dialog.getByRole('searchbox', { name: 'Find a team member' }).fill('Member 58')
+  await expect.poll(() => options()?.get('search')).toBe('Member 58')
+  expect(options().has('before')).toBe(false)
+  await choose(page, 'Lead owner', 'Member 58', dialog)
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, ownerId: team[57].actorId })
+})
+
+test('a converted lead opens its project from the reference the server sends', async ({ page }) => {
+  await setup(page, { lead: { stage: 'converted', clientId, projectId: '507f1f77bcf86cd799439055' } })
+  await page.goto(`/app/leads/${id}`)
+  await expect(page.getByText('Converted to project · PRJ-0123ABCD')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open project' })).toHaveAttribute('href', '/app/projects/PRJ-0123ABCD')
+})
+
+test('a converted lead without project access explains who can open it', async ({ page }) => {
+  const state = await setup(page, { grants: ['inquiries.view'], lead: { stage: 'converted', clientId, projectId: '507f1f77bcf86cd799439055', projectAvailable: false } })
+  await page.goto(`/app/leads/${id}`)
+  await expect(page.getByText('Converted to project', { exact: true })).toBeVisible()
+  await expect(page.getByText('Ask someone with access to projects to open it.')).toBeVisible()
+  expect(state.requests.some(item => item.url.pathname === `${base}/projects`)).toBe(false)
+})
+
+test('a former member still shows as the owner by name, never by id', async ({ page }) => {
+  await setup(page, { lead: { ownerId: '507f1f77bcf86cd799439077' } })
+  await page.goto(`/app/leads/${id}`)
+  const overview = page.getByRole('tabpanel', { name: 'Overview' })
+  await expect(overview.locator('dt', { hasText: 'Lead owner' }).locator('xpath=following-sibling::dd[1]')).toHaveText('Former member')
+  await expect(overview).not.toContainText('507f1f77bcf86cd799439077')
 })
 
 for (const mode of ['light', 'dark']) {

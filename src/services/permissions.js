@@ -10,7 +10,8 @@ const moduleActions = {
   projects: ['view', 'add', 'edit'],
   invoices: permissionActions,
   sage: ['view', 'add', 'edit'],
-  master_data: ['view'],
+  // Edit lets a member manage lead sources; the other reference lists stay owner-only.
+  master_data: ['view', 'edit'],
   diagnostics: ['view'],
 }
 

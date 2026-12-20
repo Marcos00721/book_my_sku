@@ -9,7 +9,7 @@ const entry = {
   status: 'active', revision: 3, source: { version: 2, key: 'education' },
 }
 
-async function setup(page, { owner = true, writesAllowed = true, respond } = {}) {
+async function setup(page, { owner = true, writesAllowed = true, grants = ['master_data.view'], respond } = {}) {
   const writes = []
   const reads = []
   await mockSignedIn(page)
@@ -22,7 +22,7 @@ async function setup(page, { owner = true, writesAllowed = true, respond } = {})
     if (url.pathname === '/api/v1/organizations')
       return reply({ items: [{ id: org, name: 'Acme workspace', status: 'active' }], next: null })
     if (url.pathname.endsWith('/permissions'))
-      return reply({ owner, grants: [{ key: 'master_data.view', scope: 'all' }] })
+      return reply({ owner, grants: grants.map(key => ({ key, scope: 'all' })) })
     if (url.pathname.endsWith('/access')) return reply({ writesAllowed, state: 'normal' })
     if (url.pathname.startsWith(root)) {
       if (request.method() === 'GET') reads.push(url)
@@ -589,4 +589,27 @@ test.describe('touch reference ordering', () => {
     await expect(page.getByRole('table').locator('tbody .reference-entry-name strong')).toHaveText(['Retail', 'Education', 'Healthcare'])
     await cdp.detach()
   })
+})
+
+test('members with Reference lists edit can manage lead sources, while other lists stay owner-only', async ({ page }) => {
+  const { writes } = await setup(page, { owner: false, grants: ['master_data.view', 'master_data.edit'] })
+  await page.goto('/app/master-data?category=lead_source')
+  await expect(page.getByRole('tab', { name: 'Lead sources', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await page.locator('.page-heading').getByRole('button', { name: 'Create lead source', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create lead source', exact: true })
+  await dialog.getByLabel('Name', { exact: true }).fill('Trade show')
+  await dialog.getByRole('button', { name: 'Create lead source', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes.at(-1)).toMatchObject({ path: `${root}/lead_source`, method: 'POST', body: { label: 'Trade show' } })
+  await expect(page.getByRole('button', { name: 'View history for Education', exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'Industries', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Create industry', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Only the workspace owner can change its entries.')).toBeVisible()
+})
+
+test('without edit permission, lead sources are view only', async ({ page }) => {
+  await setup(page, { owner: false })
+  await page.goto('/app/master-data?category=lead_source')
+  await expect(page.getByRole('button', { name: 'Create lead source', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Ask the workspace owner for Reference lists → Edit to change it.')).toBeVisible()
 })

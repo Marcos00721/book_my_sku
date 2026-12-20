@@ -1,21 +1,21 @@
 import { Fragment } from 'react'
 import { useFormContext } from 'react-hook-form'
-import { AlertCircle, Building2, ChevronDown, Flag, UserRound } from 'lucide-react'
+import { AlertCircle, Building2, ChevronDown, Flag, Megaphone, UserRound } from 'lucide-react'
 import { Badge } from '../common/Badge'
 import { AppFormProvider } from '../forms/AppFormProvider'
 import { Dialog } from '../workspace/Elements'
 import { leadFieldLabel, leadStages } from '../../services/leads'
-import { LeadCaptureFields, LeadFormSection } from './LeadCaptureFields'
+import { LeadCaptureFields, LeadFormSection, LeadNotesField } from './LeadCaptureFields'
 import '../../styles/leads.css'
 
 /**
- * The Add lead and Edit lead dialog. The main column holds what the customer told us; the
- * side column holds what the team decides (owner, stage, client). Header and footer stay in
- * view while the body scrolls, so Save is always reachable.
+ * The Add lead and Edit lead dialog. The main column holds what the customer told us and the
+ * team's notes; the side column holds what the team decides (owner, source, stage, client).
+ * Header and footer stay in view while the body scrolls, so Save is always reachable.
  */
 export function LeadFormDialog({
   title, description, stage = 'new', form, onSubmit, close, locked,
-  hasUnsavedChanges, captureDisabled, contactHints, owner, stageChange,
+  hasUnsavedChanges, captureDisabled, notesDisabled = false, contactHints, owner, source, stageChange,
   clientPicker, clientOpen = false, onClientOpenChange,
   clientHint = 'Link an existing client, or add one now. You need a client before the lead can become a project.',
   clientLabel = 'Optional', notices, feedback, footer,
@@ -29,12 +29,18 @@ export function LeadFormDialog({
           <div className="lead-create-main">
             {notices}
             <LeadCaptureFields disabled={captureDisabled} contactHints={contactHints} />
+            <LeadNotesField disabled={notesDisabled} />
             {feedback}
           </div>
           <aside className="lead-create-sidebar" aria-label="Lead setup">
             <LeadFormSection as="section" icon={UserRound} title="Owner" description="Who follows up with the customer.">
               {owner}
             </LeadFormSection>
+            {source && (
+              <LeadFormSection as="section" icon={Megaphone} title="Source" description="Where this lead came from.">
+                {source}
+              </LeadFormSection>
+            )}
             {stageChange && (
               <LeadFormSection as="section" icon={Flag} title="Stage" description="Move the lead forward, back, or close it.">
                 {stageChange}
