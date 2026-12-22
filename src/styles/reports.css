@@ -1,0 +1,211 @@
+/* Reports: one even grid of cards, then one shared layout for every report.
+   Spacing, colours and glass come from the theme tokens, like overview.css and leads.css. */
+
+/* ---- Reports page: 3 equal columns, 2 on tablets, 1 on phones ---- */
+.reports-page { display: grid; gap: var(--space-lg); min-width: 0; }
+.reports-page > .page-heading { margin-bottom: 0; }
+.reports-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reports-grid > li { display: flex; min-width: 0; }
+.report-card {
+  --report-tone: var(--color-primary);
+  --report-tone-ink: var(--color-primary-ink);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: var(--space-lg);
+  border: var(--border-width) solid var(--glass-border);
+  border-radius: var(--radius-panel);
+  background: var(--glass-bg);
+  box-shadow: var(--shadow-subtle);
+  color: rgb(var(--color-text-base));
+  text-decoration: none;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+.report-card--blue { --report-tone: var(--color-info); --report-tone-ink: var(--color-info); }
+.report-card--amber { --report-tone: var(--color-warning); --report-tone-ink: var(--color-warning); }
+.report-card:hover, .report-card:focus-visible { background: var(--glass-bg-hover); border-color: var(--glass-border-accent); }
+.report-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.report-card-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--radius-control);
+  background: rgb(var(--report-tone) / 0.12);
+  color: rgb(var(--report-tone-ink));
+}
+.report-card-title { font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
+.report-card-text { color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); line-height: var(--line-height-relaxed); }
+/* Pinned to the bottom so every card in a row lines up. */
+.report-card-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-tiny);
+  margin-top: auto;
+  padding-top: var(--space-sm);
+  color: rgb(var(--color-primary-ink));
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+/* ---- One report ---- */
+.report-page { display: grid; gap: var(--space-md); min-width: 0; }
+.report-page > .back-link { justify-self: start; margin-bottom: 0; }
+.report-page > .page-heading { flex-wrap: wrap; gap: var(--space-md) var(--space-lg); margin-bottom: 0; }
+.report-page > .page-heading > :first-child { flex: 1 1 22rem; min-width: 0; }
+.report-page > .page-heading > .actions { flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.report-switcher { width: auto; min-width: 12rem; }
+.report-download-note { margin: 0; background: rgb(var(--color-success-muted)); }
+.report-panel.panel { padding: 0; }
+
+.report-filters {
+  container: report-filters / inline-size;
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border-bottom: 1px solid rgb(var(--color-border-subtle) / 0.6);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: rgb(var(--color-surface-muted) / 0.22);
+}
+.report-filters-heading, .report-filters-title, .report-results-heading, .report-results-actions, .report-order {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.report-filters-heading { justify-content: space-between; gap: var(--space-xs); }
+.report-filters-title { flex-wrap: wrap; gap: var(--space-xs); color: rgb(var(--color-text-muted)); }
+.report-filters-title h2 { margin: 0; color: rgb(var(--color-text-base)); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.report-filter-count {
+  padding: var(--space-micro) var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: rgb(var(--color-primary-soft));
+  color: rgb(var(--color-primary-ink));
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+/* Search gets its own row. Below it, equal columns in one row: each select and
+   sort take one, the date pair takes two. Narrower panels fall back to 2 columns
+   (the date pair on its own row, an odd first field full width), then 1. */
+.report-filter-controls {
+  display: grid;
+  grid-template-columns: repeat(var(--report-filter-tracks, 4), minmax(0, 1fr));
+  gap: var(--space-md);
+  align-items: start;
+}
+.report-filter-controls > *, .report-date-range > * { min-width: 0; }
+.report-date-range {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+@container report-filters (max-width: 58rem) {
+  .report-filter-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-filter-controls--odd > :first-child { grid-column: 1 / -1; }
+}
+@container report-filters (max-width: 30rem) {
+  .report-filter-controls { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+  .report-date-range { grid-column: auto; gap: var(--space-sm); }
+}
+
+.report-chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.report-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-tiny);
+  min-height: 2rem;
+  padding: 0 var(--space-tiny) 0 var(--space-sm);
+  border: 1px solid rgb(var(--color-primary));
+  border-radius: var(--radius-pill);
+  background: rgb(var(--color-primary-soft));
+  color: rgb(var(--color-primary-ink));
+  font-size: var(--font-size-xs);
+}
+.report-chip button {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.report-chip button:hover { background: rgb(var(--color-primary) / 0.16); }
+.report-chip button:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 1px; }
+
+.report-results-heading { justify-content: space-between; flex-wrap: wrap; padding: var(--space-md) var(--space-lg); }
+.report-results-actions { flex-wrap: wrap; margin-left: auto; }
+.report-order { gap: var(--space-tiny); color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); white-space: nowrap; }
+.report-results { display: grid; gap: var(--space-md); padding: 0 var(--space-lg) var(--space-md); min-width: 0; }
+
+/* Summary tiles: one equal row on desktop, 2 × 2 on tablets and phones. */
+.report-summary { display: grid; gap: var(--space-xs); }
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(var(--report-metric-count, 4), minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+}
+/* The number sits at the bottom, so numbers line up even when a label wraps. */
+.report-metric { display: flex; flex-direction: column; gap: var(--space-tiny); margin: 0; }
+.report-metric dt { color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); }
+.report-metric dd { margin: auto 0 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.report-metric-placeholder {
+  display: block;
+  width: 4rem;
+  height: 1.5rem;
+  border-radius: var(--radius-control);
+  background: rgb(var(--color-surface-muted));
+}
+.report-scope { margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); }
+
+/* Like the directory tables: scroll sideways on small screens instead of squashing columns. */
+.report-results .data-table { min-width: 720px; }
+.report-results .data-table th { padding: var(--space-sm) var(--space-md); font-size: var(--font-size-sm); white-space: nowrap; }
+.report-results .data-table td { padding: var(--space-md); vertical-align: top; }
+.report-results .data-table .report-number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.report-results .table-bottom {
+  padding-top: var(--space-md);
+  border-top: 1px solid rgb(var(--color-border-subtle) / 0.6);
+  font-size: var(--font-size-sm);
+}
+.report-results .empty-state { padding-block: var(--space-2xl); }
+.report-results .empty-state p { font-size: var(--font-size-sm); }
+.report-cell-stack { display: grid; gap: var(--space-micro); min-width: 0; }
+.report-cell-stack > .muted { font-size: var(--font-size-xs); }
+.report-late { color: rgb(var(--color-danger)); font-weight: var(--font-weight-medium); }
+.report-blockers { display: inline-block; max-width: 16rem; }
+.report-reference { display: block; margin-top: var(--space-xs); color: rgb(var(--color-text-subtle)); }
+
+@media (max-width: 1100px) {
+  .reports-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Reports show 2 or 4 tiles, so 2 columns always stay even. */
+  .report-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .reports-grid { grid-template-columns: minmax(0, 1fr); }
+  .report-card { padding: var(--space-md); }
+  .report-page > .page-heading { flex-direction: column; align-items: stretch; }
+  .report-page > .page-heading > :first-child { flex: none; }
+  .report-page > .page-heading > .actions { justify-content: stretch; }
+  .report-page > .page-heading > .actions > * { flex: 1 1 100%; }
+  .report-filters { padding: var(--space-sm) var(--space-md) var(--space-md); }
+  .report-results-heading { padding: var(--space-md); }
+  .report-results-heading > .status-pills { flex: 1 1 100%; }
+  .report-results { padding-inline: var(--space-md); }
+  .report-results .data-table td, .report-results .data-table th { padding: var(--space-sm); }
+  .report-metric dd { font-size: var(--font-size-lg); }
+}

@@ -63,6 +63,21 @@ export function modulePermissionCatalog(items = []) {
     permissionActions.indexOf(modulePermissionAction(a.key)) - permissionActions.indexOf(modulePermissionAction(b.key)))
 }
 
+// The View grants each backend report checks (see the backend's docs/*-report*-api.md).
+// A report is only offered when every grant is present, so it never opens on a 403.
+const salesView = ['projects.view', 'products.view', 'master_data.view', 'clients.view']
+export const reportRequirements = Object.freeze({
+  inquiries: ['inquiries.view'],
+  quotes: [...salesView, 'contacts.view'],
+  'sales-orders': salesView,
+  'client-commercial': salesView,
+  'product-decoration-sales': salesView,
+  invoices: ['projects.view', 'clients.view', 'invoices.view', 'contacts.view'],
+  projects: ['projects.view'],
+  'purchase-orders': [...salesView, 'suppliers.view'],
+  fulfillment: [...salesView, 'suppliers.view'],
+})
+
 const routeModules = {
   leads: 'inquiries',
   projects: 'projects',
@@ -101,6 +116,11 @@ export function createWorkspacePermissions(permissions, access) {
       return parts.length === 1 && (parts[0] === 'success' || parts[0] === 'cancel') && can('invoices.view')
     }
     if (section === 'products' && parts[0] === 'sage') return parts.length === 1 && can('products.view') && can('sage.view')
+    if (section === 'reports') {
+      const allowed = (id) => Object.hasOwn(reportRequirements, id) && reportRequirements[id].every(can)
+      if (parts.length === 0) return Object.keys(reportRequirements).some(allowed)
+      return parts.length === 1 && allowed(parts[0])
+    }
     if (section === 'decoration-matrices') return owner && can('master_data.view')
     const module = routeModules[section]
     if (!module || !can(`${module}.view`)) return false

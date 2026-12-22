@@ -136,6 +136,8 @@ const ProductDetailPage = lazy(() =>
     default: page.CustomProductDetailPage,
   })),
 );
+const ReportsPage = lazy(() => import('./pages/workspace/ReportsPage').then(page => ({ default: page.ReportsPage })));
+const ReportDetailPage = lazy(() => import('./pages/workspace/ReportDetailPage').then(page => ({ default: page.ReportDetailPage })));
 const DecorationMatricesPage = lazy(() =>
   import("./pages/workspace/DecorationMatricesPage").then((page) => ({
     default: page.DecorationMatricesPage,
@@ -239,6 +241,8 @@ export default function App() {
             path="decoration-matrices/:matrixId"
             element={<DecorationMatrixDetailPage />}
           />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route path="reports/:reportId" element={<ReportDetailPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="roles" element={<RolesPage />} />
           <Route path="billing" element={<BillingPage />} />

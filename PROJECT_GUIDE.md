@@ -115,6 +115,7 @@ Products Images tab example: [`src/pages/workspace/ProductMedia.jsx`](src/pages/
 | `/app/decoration-matrices`, `.../:id` | Decoration |
 | `/app/master-data` | Master data |
 | `/app/team`, `/app/roles`, `/app/billing` | Team / roles / billing |
+| `/app/reports`, `/app/reports/:reportId` | Reports: a grid of the 9 backend reports, then one shared report screen (filters in the URL) |
 
 ## API layer
 - Base URL: `VITE_API_BASE_URL` or `/api/v1` (`src/services/api.js`)
@@ -123,6 +124,32 @@ Products Images tab example: [`src/pages/workspace/ProductMedia.jsx`](src/pages/
 - Writes: `useMutation` + `mutate()` in `src/services/workspace.js` (idempotency / conflict helpers)
 - Journey: `useJourneyStatus` → onboarding status for continue/setup
 - Typical paths: `/admin/me`, `/onboarding/me`, `/applications/:id/billing`, org-scoped workspace CRUD under selected org base URL
+
+## Reports (`/app/reports`)
+
+Read-only views over the backend's report endpoints (`GET {org}/reports/:id`). The backend has no export, so CSV is built in the browser.
+
+| Piece | Path / role |
+| ----- | ----------- |
+| Hub | `pages/workspace/ReportsPage.jsx`: one card per report the role can open (3 × 3 grid) |
+| Report screen | `pages/workspace/ReportDetailPage.jsx`: view tabs, filters, 2 or 4 summary tiles, table, pages, Download CSV |
+| Definitions | `components/reports/salesReports.jsx`, `invoicesReport.jsx`, `operationsReports.jsx`; list and order in `reportCatalog.js` |
+| Filters + request | `useReportQuery.js` (URL ⇄ API fields, cursor pages), `ReportFilters.jsx` |
+| States | `ReportSummary.jsx` (tiles + what the counts cover), `ReportProblem.jsx` (403/404/409/400/503 in plain words) |
+| CSV | `reportDownload.js`: follows `next` 50 rows at a time, stops at 1,000 rows; reuses `csvCell`/`downloadText` |
+| Access | `reportRequirements` in `services/permissions.js` (the View grants each backend report checks) |
+| Styles | `styles/reports.css` |
+
+Rules:
+- Each backend report rejects unknown query fields. A definition only names fields from its contract (`docs/*-report*-api.md` in the backend).
+- Calendar-day filters on instant fields send `[local start of from, local start of the day after to)`. Date-only fields send the dates as they are.
+- `timezone` (the browser's IANA zone) goes only to Projects and Invoices, which use it for "today" and "past due".
+- Most summaries cover the returned page only (`summary.scope = returned_page`); the screen says so under the tiles. Never sum pages into totals.
+
+### Add a report (short)
+1. Add its View grants to `reportRequirements`.
+2. Write a definition (`id` = the API path segment, `tabs`, `search`, `selects`, `dates`, `sorts`, `summary`, `columns` with `render` and `csv`, `rowKey`).
+3. List it in `reportCatalog.js`.
 
 ## Redux — clients
 - Store: `src/store/index.ts` (Provider in `src/main.jsx`)

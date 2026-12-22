@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   Building2,
   Boxes,
+  ChartColumn,
   CreditCard,
   FolderKanban,
   LayoutDashboard,
@@ -52,6 +53,7 @@ export function WorkspaceLayout() {
     { to: '/app/suppliers', label: 'Suppliers', Icon: Truck },
     { to: '/app/products', label: 'Products', Icon: Boxes },
     { to: '/app/decoration-matrices', label: 'Decoration matrices', Icon: Paintbrush },
+    { to: '/app/reports', label: 'Reports', Icon: ChartColumn },
     { to: '/app/master-data', label: 'Reference lists', description: 'Dropdown values used across records', Icon: ListTree },
     { to: '/app/team', label: 'Team', description: 'Invite and manage teammates', Icon: Users },
     { to: '/app/roles', label: 'Roles & permissions', description: 'Control who can see and do what', Icon: Shield },
@@ -68,6 +70,7 @@ export function WorkspaceLayout() {
     { label: 'Overview', paths: ['/app'] },
     { label: 'Relationships', paths: ['/app/leads', '/app/projects', '/app/clients', '/app/suppliers'] },
     { label: 'Catalog', paths: ['/app/products', '/app/decoration-matrices'] },
+    { label: 'Insights', paths: ['/app/reports'] },
   ].map(({ label, paths }) => ({ label, items: activeLinks.filter((link) => paths.includes(link.to)) }))
   // Administration pages live in the topbar Settings menu instead of the sidebar.
   const settingsSections = [
