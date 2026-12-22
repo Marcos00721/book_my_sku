@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { KeyRound } from 'lucide-react'
+import { Key, LoaderCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { AuthLayout } from '../components/auth/AuthLayout'
+import { AuthNotice } from '../components/auth/AuthNotice'
 import { AuthPageContent } from '../components/auth/AuthPageContent'
 import { AppFormProvider } from '../components/forms/AppFormProvider'
 import { FormPasswordField } from '../components/forms/FormPasswordField'
@@ -177,20 +178,15 @@ export function ResetPasswordPage() {
         }
       >
         {status === 'checking' && (
-          <p role="status" className="text-sm text-text-muted">
+          <AuthNotice icon={<LoaderCircle className="auth-spinner" />}>
             Checking your reset link…
-          </p>
+          </AuthNotice>
         )}
 
         {status === 'invalid' && (
-          <div className="space-y-md">
-            <p role="alert" className="rounded-control border border-danger bg-danger-muted p-md text-sm">
-              {error || invalidLinkMessage}
-            </p>
-            <Link to="/forgot-password" className="app-link inline-flex min-h-touch items-center gap-xs text-sm">
-              <KeyRound aria-hidden="true" className="h-icon-sm w-icon-sm" /> Request a new reset link
-            </Link>
-          </div>
+          <AuthNotice tone="error">
+            {error || invalidLinkMessage}
+          </AuthNotice>
         )}
 
         {status === 'ready' && (
@@ -202,9 +198,9 @@ export function ResetPasswordPage() {
             className="space-y-lg"
           >
             {error && (
-              <p role="alert" className="rounded-control border border-danger bg-danger-muted p-md text-sm">
+              <AuthNotice tone="error" icon>
                 {error}
-              </p>
+              </AuthNotice>
             )}
             <FormPasswordField
               name="password"
@@ -219,30 +215,30 @@ export function ResetPasswordPage() {
               autoComplete="new-password"
               required
             />
-            <FormSubmitButton pendingLabel="Updating password…">
+            <FormSubmitButton pendingLabel="Updating password…" showArrow={false}>
               Update password
             </FormSubmitButton>
           </AppFormProvider>
         )}
 
         {status === 'complete' && (
-          <div className="space-y-md">
-            <p role="status" className="rounded-control border border-border-subtle bg-surface-muted p-md text-sm leading-relaxed">
-              {signOutFailed
-                ? 'Your password changed, but this browser could not end the recovery session. Sign out, then sign in with your new password to continue to your account.'
-                : 'Sign in with your new password to continue to your account.'}
-            </p>
-            <Link to="/login" className="app-link inline-flex min-h-touch items-center text-sm">
-              Back to sign in
-            </Link>
-          </div>
+          <AuthNotice>
+            {signOutFailed
+              ? 'Your password changed, but this browser could not end the recovery session. Sign out, then sign in with your new password to continue to your account.'
+              : 'Sign in with your new password to continue to your account.'}
+          </AuthNotice>
         )}
 
-        {status !== 'complete' && (
-          <Link to="/login" className="app-link mt-lg inline-flex min-h-touch items-center text-sm">
+        <div className="auth-links">
+          {status === 'invalid' && (
+            <Link to="/forgot-password" className="app-link auth-link">
+              <Key aria-hidden="true" /> Request a new reset link
+            </Link>
+          )}
+          <Link to="/login" className="app-link auth-link">
             Back to sign in
           </Link>
-        )}
+        </div>
       </AuthPageContent>
     </AuthLayout>
   )

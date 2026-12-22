@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { Link, Navigate } from 'react-router-dom'
 import { AuthLayout } from '../components/auth/AuthLayout'
+import { AuthNotice } from '../components/auth/AuthNotice'
 import { AuthPageContent } from '../components/auth/AuthPageContent'
 import { RegistrationIdentity } from '../components/auth/RegistrationIdentity'
 import { UnifiedRegistration } from '../components/auth/UnifiedRegistration'
@@ -61,9 +62,9 @@ export function RegisterPage() {
         description={invitationSignup ? 'Create your sign-in to accept your team invitation.' : 'Check your application status and continue setting up your workspace.'}
       >
         {error && (
-          <p role="alert" className="text-sm text-danger">
+          <AuthNotice tone="error" icon>
             {error.message}
-          </p>
+          </AuthNotice>
         )}
         {loading ? (
           <p role="status">Loading your account...</p>
@@ -75,12 +76,9 @@ export function RegisterPage() {
         ) : (
           <RegistrationIdentity session={session} invitation={invitationSignup} />
         )}
-        <p className="mt-lg text-center text-sm leading-relaxed text-text-muted">
+        <p className="auth-switch">
           Already have an account?{' '}
-          <Link
-            to="/login"
-            className="app-link inline-flex min-h-touch items-center"
-          >
+          <Link to="/login" className="app-link">
             Sign in
           </Link>
         </p>
@@ -248,13 +246,10 @@ function RegistrationApplication({ session }) {
   return (
     <div className="space-y-lg">
       {error && (
-        <div
-          role="alert"
-          className="space-y-xs rounded-control border border-danger bg-danger-muted p-md text-sm"
-        >
+        <AuthNotice tone="error" icon>
           <p>{error.message}</p>
           {error.requestId && (
-            <p className="break-all text-xs">
+            <p className="auth-notice-detail break-all">
               Support reference: {error.requestId}
             </p>
           )}
@@ -263,7 +258,7 @@ function RegistrationApplication({ session }) {
               Sign in again to continue
             </Link>
           )}
-        </div>
+        </AuthNotice>
       )}
       {loading ? (
         <p role="status">Loading your application...</p>
@@ -302,9 +297,8 @@ function RegistrationApplication({ session }) {
           </div>
         </>
       ) : phase === 'awaiting_email_verification' && !recovery ? (
-        <section role="status" className="space-y-md rounded-card border border-border-subtle bg-surface-muted p-lg">
-          <h2 className="text-xl font-semibold">We’re checking your application</h2>
-          <p className="text-sm">Your email is verified. Your saved registration details are still being processed. Check the status again in a minute.</p>
+        <AuthNotice title="We’re checking your application">
+          <p>Your email is verified. Your saved registration details are still being processed. Check the status again in a minute.</p>
           <Button
             variant="secondary"
             disabled={refreshing}
@@ -318,11 +312,10 @@ function RegistrationApplication({ session }) {
             />
             {refreshing ? 'Refreshing…' : 'Refresh application status'}
           </Button>
-        </section>
+        </AuthNotice>
       ) : recovery === 'retry_or_contact_support' ? (
-        <section role="status" className="space-y-md rounded-card border border-border-subtle bg-surface-muted p-lg">
-          <h2 className="text-xl font-semibold">We’re checking your request</h2>
-          <p className="text-sm">Please refresh later or contact support. We will not create another application automatically.</p>
+        <AuthNotice title="We’re checking your request">
+          <p>Please refresh later or contact support. We will not create another application automatically.</p>
           <Button
             variant="secondary"
             disabled={refreshing}
@@ -336,7 +329,7 @@ function RegistrationApplication({ session }) {
             />
             {refreshing ? 'Refreshing…' : 'Refresh application status'}
           </Button>
-        </section>
+        </AuthNotice>
       ) : !termsVersion ? (
         <Button
           variant="secondary"
@@ -359,7 +352,7 @@ function RegistrationApplication({ session }) {
           aria-labelledby="register-title"
           className="space-y-lg"
         >
-          {recovery === 'accept_current_terms' && <p className="notice">Review and accept the current terms before resubmitting your application.</p>}
+          {recovery === 'accept_current_terms' && <AuthNotice>Review and accept the current terms before resubmitting your application.</AuthNotice>}
           <div className="grid grid-cols-1 gap-lg sm:grid-cols-2">
             <FormTextField
               name="firstName"
@@ -396,6 +389,8 @@ function RegistrationApplication({ session }) {
           <FormPhoneField
             name="contactNumber"
             label="Phone"
+            placeholder=""
+            showCountryCode={false}
             required
           />
           <FormTextField
@@ -415,23 +410,25 @@ function RegistrationApplication({ session }) {
             icon={<Globe />}
             maxLength={500}
           />
-          <FormCheckbox name="termsAccepted">
-            I accept the registration terms ({termsVersion}).
-            {import.meta.env.VITE_REGISTRATION_TERMS_URL && (
-              <>
-                {' '}
-                <a
-                  className="app-link"
-                  href={import.meta.env.VITE_REGISTRATION_TERMS_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Read terms
-                </a>
-              </>
-            )}
-          </FormCheckbox>
-          <FormSubmitButton pendingLabel="Submitting application…">
+          <div className="auth-terms">
+            <FormCheckbox name="termsAccepted">
+              I accept the registration terms ({termsVersion}).
+              {import.meta.env.VITE_REGISTRATION_TERMS_URL && (
+                <>
+                  {' '}
+                  <a
+                    className="app-link"
+                    href={import.meta.env.VITE_REGISTRATION_TERMS_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Read terms
+                  </a>
+                </>
+              )}
+            </FormCheckbox>
+          </div>
+          <FormSubmitButton pendingLabel="Submitting application…" showArrow={false}>
             {editing ? 'Resubmit application' : 'Submit application'}
           </FormSubmitButton>
         </AppFormProvider>
@@ -442,20 +439,17 @@ function RegistrationApplication({ session }) {
 
 function RegistrationResult({ application }) {
   return (
-    <section
-      role="status"
-      aria-live="polite"
-      className="space-y-md rounded-card border border-border-subtle bg-surface-muted p-lg"
-    >
-      <h2 className="text-xl font-semibold">
-        {application.status === 'pending'
+    <AuthNotice
+      title={
+        application.status === 'pending'
           ? 'Application received'
-          : 'Your application'}
-      </h2>
-      <p className="break-words text-sm">
+          : 'Your application'
+      }
+    >
+      <p className="break-words">
         {application.companyName} · {application.email}
       </p>
-      <p className="text-sm text-text-muted">
+      <p className="auth-notice-muted">
         {application.status === 'pending'
           ? 'Your application is pending review.'
           : application.status === 'approved'
@@ -463,8 +457,8 @@ function RegistrationResult({ application }) {
             : 'Your existing application needs corrections before it can be reviewed again.'}
       </p>
       {application.status === 'rejected' && application.reason && (
-        <p className="text-sm">Review feedback: {application.reason}</p>
+        <p>Review feedback: {application.reason}</p>
       )}
-    </section>
+    </AuthNotice>
   )
 }

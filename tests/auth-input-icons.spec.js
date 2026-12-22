@@ -91,9 +91,7 @@ for (const theme of ['light', 'dark']) {
       await page.route('https://fonts.gstatic.com/**', (route) => route.abort())
       await page.goto('/login')
       await expect(
-        page.getByRole('button', {
-          name: `Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`,
-        }),
+        page.getByRole('heading', { name: 'Welcome back.' }),
       ).toBeVisible()
       await checkInputIcons(page)
       const email = page.getByLabel('Email address', { exact: true })

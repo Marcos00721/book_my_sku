@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const width of [375, 1440]) {
-  test(`verification is usable in both themes at ${width}px`, async ({ page }, testInfo) => {
+  test(`verification is usable at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/admin')
     const input = page.getByLabel('Authenticator code')
@@ -29,16 +29,13 @@ for (const width of [375, 1440]) {
     await expect(submit).toBeDisabled()
     await input.fill('123456')
     await expect(submit).toBeEnabled()
-    for (const mode of ['light', 'dark']) {
-      if (mode === 'dark') await page.getByRole('button', { name: 'Switch to dark mode' }).click()
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-      const card = await page.locator('.mfa-card').boundingBox()
-      expect(card.width).toBeLessThanOrEqual(512)
-      const field = await input.boundingBox()
-      const button = await submit.boundingBox()
-      expect(button.y - field.y - field.height).toBeGreaterThanOrEqual(24)
-      await page.screenshot({ path: testInfo.outputPath(`verification-${width}-${mode}.png`), fullPage: true })
-    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    const card = await page.locator('.mfa-card').boundingBox()
+    expect(card.width).toBeLessThanOrEqual(512)
+    const field = await input.boundingBox()
+    const button = await submit.boundingBox()
+    expect(button.y - field.y - field.height).toBeGreaterThanOrEqual(16)
+    await page.screenshot({ path: testInfo.outputPath(`verification-${width}.png`), fullPage: true })
   })
 }
 

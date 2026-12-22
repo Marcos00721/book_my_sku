@@ -4,6 +4,7 @@ import { FormTextField } from './FormTextField';
 
 export function FormPhoneField({
   international = false,
+  showCountryCode = !international,
   icon = <Phone />,
   autoComplete = 'tel-national',
   placeholder = '123-456-7890',
@@ -18,7 +19,7 @@ export function FormPhoneField({
       autoComplete={autoComplete}
       placeholder={placeholder}
       icon={icon}
-      prefix={international ? undefined : '+1'}
+      prefix={showCountryCode ? '+1' : undefined}
       // hint={hint}
       formatValue={formatNumber}
     />

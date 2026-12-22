@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { LoaderCircle } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AuthLayout } from '../components/auth/AuthLayout'
+import { AuthNotice } from '../components/auth/AuthNotice'
 import { AuthPageContent } from '../components/auth/AuthPageContent'
 import { exchangeAuthCode, getAuthClient } from '../services/auth'
 import { hasPendingInvitation } from '../services/invitation'
@@ -119,19 +121,23 @@ export function AuthCallbackPage() {
         description="We’ll check your application status and take you to your next step."
       >
         {error ? (
-          <div className="space-y-md">
-            <div role="alert" className="space-y-xs text-sm text-danger">
+          <>
+            <AuthNotice tone="error">
               <p>{error.message}</p>
               {error.code && (
-                <p className="text-xs">Verification issue: {error.code}</p>
+                <p className="auth-notice-detail">Verification issue: {error.code}</p>
               )}
+            </AuthNotice>
+            <div className="auth-links">
+              <Link className="app-link auth-link" to="/login">
+                Back to sign in
+              </Link>
             </div>
-            <Link className="app-link" to="/login">
-              Back to sign in
-            </Link>
-          </div>
+          </>
         ) : (
-          <p role="status">Confirming your email...</p>
+          <AuthNotice icon={<LoaderCircle className="auth-spinner" />}>
+            Confirming your email...
+          </AuthNotice>
         )}
       </AuthPageContent>
     </AuthLayout>

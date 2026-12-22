@@ -1,7 +1,9 @@
 import { useEffect, useId, useState } from 'react'
-import { KeyRound, LoaderCircle, LockKeyhole, ShieldCheck, Smartphone } from 'lucide-react'
+import { LoaderCircle, ShieldCheck, Smartphone } from 'lucide-react'
 import { getAuthClient } from '../../services/auth'
-import { Action, ErrorNotice, Field } from './Elements'
+import { AuthNotice } from '../auth/AuthNotice'
+import { CodeInput } from '../auth/CodeInput'
+import { Action, Field } from './Elements'
 import '../../styles/mfa.css'
 
 export function MfaChallenge({ verified }) {
@@ -88,34 +90,39 @@ export function MfaChallenge({ verified }) {
       setBusy(false)
     }
   }
+  const settingUp = Boolean(enrollment) || (!loadingFactors && !factorLoadFailed && !factorId)
   return (
     <section className="mfa-card" aria-labelledby={titleId} aria-busy={busy || loadingFactors}>
       <header className="mfa-heading">
-        <span className="mfa-emblem"><ShieldCheck size={28} strokeWidth={1.6} aria-hidden="true" /></span>
-        <span className="mfa-badge">Two-step verification</span>
-        <h2 id={titleId}>Confirm with your authenticator</h2>
-        <p>One last step to keep your platform secure. Open your authenticator app to continue.</p>
+        <span className="mfa-badge"><ShieldCheck aria-hidden="true" />Two-step verification</span>
+        <h1 id={titleId}>{settingUp ? 'Set up your authenticator' : 'Confirm with your authenticator'}</h1>
+        <p>
+          {settingUp
+            ? 'Connect an authenticator app, such as Google Authenticator or Microsoft Authenticator, to protect your admin access.'
+            : 'One last step to keep your platform secure. Open your authenticator app to continue.'}
+        </p>
       </header>
-      <ErrorNotice error={error} retry={factorLoadFailed ? retryFactors : undefined} />
+      {error && (
+        <AuthNotice tone="error" icon>
+          {error.message || 'This request could not be completed.'}
+        </AuthNotice>
+      )}
       {loadingFactors ? (
-        <div className="mfa-loading" role="status"><LoaderCircle className="mfa-spinner" size={20} aria-hidden="true" /> Loading your authenticators…</div>
+        <AuthNotice icon={<LoaderCircle className="auth-spinner" />}>Loading your authenticators…</AuthNotice>
       ) : factorLoadFailed ? (
-        <p className="mfa-help">We couldn’t load your authenticators. Please try again.</p>
+        <Action className="mfa-submit" onClick={retryFactors}>Try again</Action>
       ) : !factorId ? (
-        <div className="mfa-setup">
-          <p>Connect an authenticator app, such as Google Authenticator or Microsoft Authenticator, to protect your admin access.</p>
-          <Action className="mfa-submit" disabled={busy} onClick={enroll}>
-            {busy ? <LoaderCircle className="mfa-spinner" size={18} aria-hidden="true" /> : <KeyRound size={18} aria-hidden="true" />}
-            {busy ? 'Setting up…' : 'Set up authenticator'}
-          </Action>
-        </div>
+        <Action className="mfa-submit" disabled={busy} onClick={enroll}>
+          {busy && <LoaderCircle className="auth-spinner" aria-hidden="true" />}
+          {busy ? 'Setting up…' : 'Set up authenticator'}
+        </Action>
       ) : (
         <form className="mfa-form" onSubmit={submit}>
           {enrollment?.totp?.qr_code && (
             <div className="mfa-enrollment">
               <img
-                width="200"
-                height="200"
+                width="150"
+                height="150"
                 alt="Scan this QR code with your authenticator app"
                 src={
                   enrollment.totp.qr_code.startsWith('data:')
@@ -123,10 +130,7 @@ export function MfaChallenge({ verified }) {
                     : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(enrollment.totp.qr_code)}`
                 }
               />
-              <p>
-                Scan the code, then enter the six-digit code from your
-                authenticator app.
-              </p>
+              <p>Scan the code, then enter the six-digit code from your app.</p>
             </div>
           )}
           {factors.length > 1 && (
@@ -143,30 +147,16 @@ export function MfaChallenge({ verified }) {
               ))}
             </Field>
           )}
-          <Field
-            label="Authenticator code"
-            className="mfa-code-field"
-            controlClassName="mfa-code-input"
-            hint="Enter the 6-digit code shown in your app."
-            placeholder="000000"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            minLength={6}
-            maxLength={6}
-            required
-            disabled={busy}
-            value={code}
-            onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-          />
+          <CodeInput label="Authenticator code" value={code} onChange={setCode} disabled={busy} />
           <Action className="mfa-submit" type="submit" disabled={busy || code.length !== 6}>
-            {busy ? <LoaderCircle className="mfa-spinner" size={18} aria-hidden="true" /> : <LockKeyhole size={17} aria-hidden="true" />}
+            {busy && <LoaderCircle className="auth-spinner" aria-hidden="true" />}
             {busy ? 'Verifying…' : 'Verify and continue'}
           </Action>
-          <p className="mfa-help"><Smartphone size={16} aria-hidden="true" /> Codes refresh automatically. Use the latest one in your app.</p>
+          {!enrollment && (
+            <p className="mfa-help"><Smartphone aria-hidden="true" /> Codes refresh automatically. Use the latest one in your app.</p>
+          )}
         </form>
       )}
-      <footer className="mfa-footer"><LockKeyhole size={14} aria-hidden="true" /> Protected access to platform administration</footer>
     </section>
   )
 }

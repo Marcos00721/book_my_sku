@@ -19,3 +19,5 @@
 .brand-mark-logo-dark,
 .dark .brand-mark-logo-light { display: none !important; }
 .dark .brand-mark-logo-dark { display: block !important; }
+.dark .theme-light .brand-mark-logo-light { display: block !important; }
+.dark .theme-light .brand-mark-logo-dark { display: none !important; }

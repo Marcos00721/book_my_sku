@@ -1,20 +1,25 @@
 import { expect, test } from '@playwright/test'
 import { contrastRatio } from './helpers/contrast'
 
-test('password and theme icons remain clear against dark authentication surfaces', async ({
+test('sign-in stays light with a clear password icon when the saved theme is dark', async ({
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/login')
-  for (const label of ['Show password', 'Switch to light mode']) {
-    const icon = page
-      .getByRole('button', { name: label, exact: true })
-      .locator('svg')
-    await expect(icon).toBeVisible()
-    const contrast = await contrastRatio(icon, 'stroke')
-    expect(contrast).toBeGreaterThanOrEqual(3)
-  }
+  await expect(page.getByRole('button', { name: /Switch to (light|dark) mode/ })).toHaveCount(0)
+  const card = await page
+    .locator('.auth-form')
+    .evaluate((element) => getComputedStyle(element).backgroundColor)
+  const [red, green, blue] = card.match(/[\d.]+/g).map(Number)
+  expect(Math.min(red, green, blue)).toBeGreaterThan(230)
+  const icon = page
+    .getByRole('button', { name: 'Show password', exact: true })
+    .locator('svg')
+  await expect(icon).toBeVisible()
+  expect(await contrastRatio(icon, 'stroke')).toBeGreaterThanOrEqual(3)
+  // The saved dark theme still applies after sign-in.
+  await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/)
 })
 
 test('login validates accessibly and shows provider errors without logging credentials', async ({

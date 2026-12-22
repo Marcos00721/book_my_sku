@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Building2, Globe, Mail, UserRound } from 'lucide-react'
 import { AuthLayout } from './AuthLayout'
+import { AuthNotice } from './AuthNotice'
 import { AuthPageContent } from './AuthPageContent'
 import { AppFormProvider } from '../forms/AppFormProvider'
 import { FormCheckbox } from '../forms/FormCheckbox'
@@ -93,45 +94,41 @@ export function UnifiedRegistration({ session }) {
   const awaitingConfirmation = Boolean(session || message)
 
   return (
-    <AuthLayout variant="register" tone="lagoon">
+    <AuthLayout variant="register" tone="lagoon" wide={!awaitingConfirmation}>
       <AuthPageContent
         id="register-title"
-        eyebrow=""
         title="A clear start for your business"
         description="Create your sign-in and send your company details together."
       >
-        {!termsVersion && <p role="alert" className="text-sm text-danger">Registration is not available because the current terms version is not configured.</p>}
-        {error && <p role="alert" className="text-sm text-danger">{error.message}</p>}
-        {!authConfigured && <p role="alert" className="text-sm text-danger">Account registration is not configured. Please contact support.</p>}
+        {!termsVersion && <AuthNotice tone="error" icon>Registration is not available because the current terms version is not configured.</AuthNotice>}
+        {error && <AuthNotice tone="error" icon>{error.message}</AuthNotice>}
+        {!authConfigured && <AuthNotice tone="error" icon>Account registration is not configured. Please contact support.</AuthNotice>}
         {awaitingConfirmation ? (
-          <section role="status" className="space-y-md rounded-card border border-border-subtle bg-surface-muted p-lg">
-            <h2 className="text-xl font-semibold">{session ? 'Confirm your email' : 'Check your email'}</h2>
-            <p className="wrap-break-words text-sm">
+          <AuthNotice title={session ? 'Confirm your email' : 'Check your email'}>
+            <p className="wrap-break-words">
               {message || `Confirm your email so we can review your account request. Check ${confirmationEmail}; the confirmation link will take you to your application status.`}
             </p>
             <button
               type="button"
-              className="app-link min-h-touch"
+              className="app-link auth-resend"
               disabled={resendWait > 0 || resending}
               onClick={() => { void resend(confirmationEmail) }}
             >
               {resendWait ? `Try again in ${resendWait}s` : resending ? 'Sending…' : 'Resend confirmation email'}
             </button>
-            <p className="text-sm text-text-muted">If you already confirmed your email, <Link className="app-link" to="/login">sign in to check your status</Link>.</p>
-          </section>
+            <p className="auth-notice-muted">If you already confirmed your email, <Link className="app-link" to="/login">sign in to check your status</Link>.</p>
+          </AuthNotice>
         ) : (
-          <AppFormProvider form={form} onSubmit={submit} animated={false} aria-labelledby="register-title" className="auth-signup-grid space-y-lg">
-            <div className="auth-signup-name-fields grid gap-md sm:grid-cols-2">
-              <FormTextField name="firstName" label="First name" autoComplete="given-name" icon={<UserRound />} maxLength={80} required />
-              <FormTextField name="lastName" label="Last name (optional)" autoComplete="family-name" icon={<UserRound />} maxLength={80} />
-            </div>
-            <FormTextField name="email" label="Email address" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} icon={<Mail />} maxLength={254} required />
-            <FormPhoneField name="contactNumber" label="Phone" required />
+          <AppFormProvider form={form} onSubmit={submit} animated={false} aria-labelledby="register-title" className="auth-signup-grid">
+            <FormTextField name="firstName" label="First name" autoComplete="given-name" icon={<UserRound />} maxLength={80} required />
+            <FormTextField name="lastName" label="Last name (optional)" autoComplete="family-name" icon={<UserRound />} maxLength={80} />
+            <FormTextField className="auth-signup-full" name="email" label="Email address" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} icon={<Mail />} maxLength={254} required />
+            <FormPhoneField className="auth-signup-full" name="contactNumber" label="Phone" placeholder="" showCountryCode={false} required />
             <FormTextField name="companyName" label="Company name" autoComplete="organization" icon={<Building2 />} maxLength={160} required />
             <FormTextField name="companyWebsite" label="Company website (optional)" autoComplete="url" placeholder="https://example.com" icon={<Globe />} maxLength={500} />
             <FormPasswordField name="password" label="Password" autoComplete="new-password" hint="Use at least 8 characters." required />
             <FormPasswordField name="confirmPassword" label="Confirm password" autoComplete="new-password" required />
-            <div className="auth-signup-notice auth-signup-terms">
+            <div className="auth-signup-full auth-terms">
               <FormCheckbox name="termsAccepted">
                 I accept the registration terms ({termsVersion}).
                 {import.meta.env.VITE_REGISTRATION_TERMS_URL && (
@@ -139,12 +136,12 @@ export function UnifiedRegistration({ session }) {
                 )}
               </FormCheckbox>
             </div>
-            <div className="auth-signup-notice">
-              <FormSubmitButton disabled={!termsVersion || !authConfigured} pendingLabel="Sending your application…">Create account and apply</FormSubmitButton>
+            <div className="auth-signup-full">
+              <FormSubmitButton disabled={!termsVersion || !authConfigured} pendingLabel="Sending your application…" showArrow={false}>Create account and apply</FormSubmitButton>
             </div>
           </AppFormProvider>
         )}
-        <p className="auth-signup-login mt-lg text-center text-sm text-text-muted">Already have an account? <Link to="/login" className="app-link">Sign in</Link></p>
+        <p className="auth-switch">Already have an account? <Link to="/login" className="app-link">Sign in</Link></p>
       </AuthPageContent>
     </AuthLayout>
   )

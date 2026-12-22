@@ -1,3 +1,5 @@
+/* Sign-in screens: one light card on the canvas. AuthLayout adds .theme-light,
+   so these screens stay light even when the workspace uses the dark theme. */
 .auth-shell {
   min-height: 100svh;
   background: var(--background-canvas);
@@ -5,24 +7,58 @@
   color: rgb(var(--color-text-base));
 }
 
+/* The page scrollbar follows the card, not the saved dark theme. */
+:root:has(.auth-shell.theme-light) {
+  color-scheme: light;
+}
+
 .auth-main {
-  position: relative;
-  isolation: isolate;
   display: flex;
   width: min(100%, 54rem);
   min-width: 0;
   min-height: 100svh;
   flex-direction: column;
   margin-inline: auto;
-  padding: var(--space-ml) clamp(var(--space-md), 4vw, var(--space-xl));
-  background: transparent;
+  padding: var(--space-sm) clamp(var(--space-md), 4vw, var(--space-xl)) var(--space-md);
 }
 
-.auth-theme {
-  position: fixed;
-  top: 1rem;
-  right: 1rem;
-  z-index: 2;
+/* The card sits in the middle of the space above the footer. */
+.auth-shell .auth-form-wrap {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding-block: var(--space-sm);
+}
+
+.auth-shell .auth-form {
+  width: 100%;
+  max-width: 34rem;
+  padding: 2.25rem 2.5rem;
+  border: var(--border-width) solid rgb(var(--color-border-subtle) / 0.8);
+  border-radius: var(--radius-card);
+  background: rgb(var(--color-surface));
+  box-shadow: 0 24px 64px -32px rgb(var(--color-overlay) / 0.22),
+    0 2px 6px rgb(var(--color-overlay) / 0.04);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.auth-wide .auth-form {
+  max-width: 40rem;
+}
+
+/* Sign-up with errors: tighter spacing, so the form still fits on one screen. */
+.auth-wide .auth-form:has([aria-invalid='true']) {
+  padding-block: var(--space-lg);
+}
+
+.auth-wide .auth-form:has([aria-invalid='true']) .auth-brand {
+  margin-bottom: var(--space-sm);
+}
+
+.auth-wide .auth-form:has([aria-invalid='true']) .auth-header {
+  margin-bottom: 0.8125rem;
 }
 
 .auth-brand {
@@ -35,134 +71,405 @@
   width: min(9.5rem, 56vw);
 }
 
-.auth-register.auth-shell {
-  height: auto;
-  overflow: visible;
+.auth-header {
+  margin-bottom: 1.375rem;
 }
 
-.auth-register .auth-form-wrap {
-  position: relative;
-  inset: auto;
-  transform: none;
-  padding-inline: 0;
-  margin-block: auto;
-}
-
-.auth-form-wrap {
-  position: absolute;
-  inset: 50% 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-md) clamp(var(--space-md), 4vw, var(--space-xl));
-  transform: translateY(-50%);
-}
-
-.auth-form {
-  width: 100%;
-  max-width: 34rem;
-  padding: clamp(var(--space-ml), 2.5vw, var(--space-xl));
-  border: var(--border-width) solid var(--glass-border);
-}
-
-.auth-form h1 {
-}
-
-.auth-form header {
-  margin-bottom: var(--space-ml);
-}
-
-.auth-form header > p:last-child {
-  font-size: var(--font-size-sm);
-}
-
-.auth-form form.space-y-lg > :not(:last-child) {
-  margin-block-end: var(--space-sm);
-}
-
-.auth-form label {
-}
-
-.auth-form input,
-.auth-form select {
-  font-size: var(--font-size-sm);
-  background: var(--glass-bg-muted);
-}
-
-.auth-form input:focus-visible,
-.auth-form select:focus-visible {
-  box-shadow: var(--shadow-focus);
-}
-
-.auth-footer {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-tiny);
-  text-align: center;
-}
-
-.auth-signup-terms label {
-  gap: var(--space-xs);
+.auth-header h1 + p {
   line-height: 1.5;
 }
 
-.auth-signup-terms input[type='checkbox'] {
-  width: var(--size-icon-sm);
-  height: var(--size-icon-sm);
-  padding: 0;
-  margin: calc((1.5em - var(--size-icon-sm)) / 2) 0 0;
+.auth-eyebrow {
+  margin: 0 0 var(--space-micro);
+  color: rgb(var(--color-primary-ink));
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-semibold);
 }
 
-.auth-signup-terms label > span {
+/* Forms */
+.auth-form form.space-y-lg > :not(:last-child) {
+  margin-block-end: 0.875rem;
+}
+
+.auth-form .crm-label {
+  margin-bottom: var(--space-micro);
+  line-height: 1.5;
+}
+
+/* Every field is required unless its label says "optional". */
+.auth-form .required-mark {
+  display: none;
+}
+
+.auth-form input:not([type='checkbox']) {
+  border-color: rgb(var(--color-border-control) / 0.75);
+  background: rgb(var(--color-surface-raised));
+}
+
+.auth-form input:not([type='checkbox']):focus-visible {
+  outline: none;
+  border-color: rgb(var(--color-primary-ink));
+  box-shadow: var(--shadow-focus);
+}
+
+/* Field icons are small and quiet. */
+.auth-form .form-control-leading:has(> svg:only-child) {
+  width: 2.375rem;
+  justify-content: flex-start;
+  padding-left: var(--space-md);
+  color: rgb(var(--color-text-subtle));
+}
+
+.auth-form .form-control-trailing {
+  width: 3rem;
+  color: rgb(var(--color-text-subtle));
+}
+
+.auth-form .form-control-trailing:hover {
+  color: rgb(var(--color-primary));
+}
+
+.auth-form .form-control-leading:has(> svg:only-child) ~ input {
+  padding-left: 2.625rem;
+}
+
+.auth-form input:has(~ .form-control-trailing) {
+  padding-right: 3rem;
+}
+
+.auth-form .form-control-leading > svg,
+.auth-form .form-control-trailing > svg {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.auth-form input[aria-invalid='true']:not([type='checkbox']) {
+  border-color: rgb(var(--color-danger));
+  box-shadow: 0 0 0 var(--border-width) rgb(var(--color-danger));
+}
+
+.auth-form input[aria-invalid='true']:not([type='checkbox']):focus-visible {
+  outline: none;
+  border-color: rgb(var(--color-danger));
+  box-shadow: 0 0 0 var(--border-width) rgb(var(--color-danger)),
+    0 0 0 calc(var(--border-width) + var(--focus-offset)) rgb(var(--color-surface)),
+    0 0 0 calc(var(--border-width) + var(--focus-offset) + var(--focus-width)) rgb(var(--color-danger));
+}
+
+.auth-form p[id$='-hint'] {
+  margin-top: var(--space-micro);
+  color: rgb(var(--color-text-subtle));
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.auth-form p[id$='-error'] {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin-top: 0.1875rem;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+}
+
+.auth-form p[id$='-error']::before {
+  content: '';
+  flex: none;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  margin-top: 0.1875rem;
+  background: currentColor;
+  -webkit-mask: var(--auth-alert-icon) center / contain no-repeat;
+  mask: var(--auth-alert-icon) center / contain no-repeat;
+}
+
+.auth-form {
+  --auth-alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 8v4M12 16h.01'/%3E%3C/svg%3E");
+}
+
+.auth-terms label {
+  line-height: 1.5rem;
+}
+
+.auth-terms input[type='checkbox'] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.1875rem 0 0;
+}
+
+/* Line the terms error up with the checkbox text. */
+.auth-form .auth-terms p[id$='-error'] {
+  margin: 0.0625rem 0 var(--space-micro);
+  padding-inline-start: calc(1.125rem + var(--space-sm));
+}
+
+.auth-form [type='submit'],
+.auth-form .mfa-submit {
+  height: 2.875rem;
+  min-height: 2.875rem;
+  font-size: 0.9375rem;
+  font-weight: var(--font-weight-semibold);
+}
+
+.auth-form .mfa-submit:disabled {
+  background: rgb(var(--color-primary-disabled));
+  opacity: 1;
+}
+
+/* Sign-up: two columns on wide screens, compact fields. */
+.auth-signup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem 0.875rem;
+}
+
+.auth-signup-grid input:not([type='checkbox']) {
+  height: 2.5rem;
+}
+
+.auth-signup-grid p[id$='-error'] {
+  margin-top: 0;
+}
+
+@media (min-width: 40rem) {
+  .auth-signup-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .auth-signup-full {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Links */
+.auth-link {
+  display: inline-flex;
+  min-height: 2rem;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-size-sm);
+}
+
+.auth-link svg {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.auth-form form .auth-link {
+  margin-top: var(--space-micro);
+}
+
+.auth-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 0.625rem;
+}
+
+form + .auth-links {
+  margin-top: 0.875rem;
+}
+
+.auth-switch {
+  margin: 1.25rem 0 0;
+  color: rgb(var(--color-text-muted));
+  font-size: var(--font-size-sm);
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.auth-wide .auth-switch {
+  margin-top: 0.875rem;
+}
+
+.auth-resend {
+  font-size: var(--font-size-sm);
+}
+
+.auth-resend:disabled {
+  color: rgb(var(--color-text-subtle));
+  opacity: 1;
+  font-weight: var(--font-weight-normal);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* Message boxes (AuthNotice) */
+.auth-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  border: var(--border-width) solid;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.auth-notice + .auth-notice,
+.auth-notice + form {
+  margin-top: var(--space-sm);
+}
+
+/* A little more room under the heading when a message comes first.
+   This margin merges with the header's own bottom margin. */
+.auth-header + .auth-notice,
+.auth-header + form > .auth-notice:first-child {
+  margin-top: 1.625rem;
+}
+
+.auth-notice-error {
+  padding: var(--space-sm) 0.875rem;
+  border-color: rgb(var(--color-danger));
+  border-radius: var(--radius-control);
+  background: rgb(var(--color-danger-muted));
+  color: rgb(var(--color-danger-ink));
+}
+
+.auth-notice-info {
+  padding: var(--space-md) 1.125rem;
+  border-color: rgb(var(--color-border-subtle));
+  border-radius: var(--radius-panel);
+  background: rgb(var(--color-surface-muted));
+  color: rgb(var(--color-text-base));
+  line-height: 1.375rem;
+}
+
+/* Boxes with a title or a spinner get more room. */
+.auth-notice-info:has(h2) {
+  padding: 1.3125rem 1.375rem 1.3125rem;
+}
+
+.auth-notice-info:has(.auth-notice-icon) {
+  gap: var(--space-md);
+  padding: 1.375rem;
+}
+
+.auth-notice-body {
   min-width: 0;
   flex: 1;
 }
 
-@media (min-width: 821px) and (min-height: 768px) {
-  .auth-shell {
-    height: 100svh;
-    overflow: hidden;
-  }
+.auth-notice-body > * + * {
+  margin-top: 0.6875rem;
+}
 
-  .auth-form-wrap {
-    min-height: 0;
-  }
+.auth-notice-body > h2 + * {
+  margin-top: 0.4375rem;
+}
 
-  .auth-signup-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    column-gap: var(--space-md);
-    row-gap: var(--space-sm);
-  }
+.auth-notice h2 {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3;
+}
 
-  .auth-signup-grid > :not(:last-child) {
-    margin-block-end: 0;
-  }
+.auth-notice-muted {
+  color: rgb(var(--color-text-muted));
+}
 
-  .auth-signup-name-fields,
-  .auth-signup-notice {
-    grid-column: 1 / -1;
-  }
+.auth-notice-detail {
+  font-size: var(--font-size-xs);
+  opacity: 0.8;
+}
 
-  .auth-signup-grid input:not([type='checkbox']) {
-    height: 2.45rem;
-    padding-block: var(--space-tiny);
-  }
+.auth-notice-icon {
+  display: flex;
+  flex: none;
+  padding-top: 0.0625rem;
+}
 
-  .auth-signup-grid label {
-    margin-bottom: var(--space-micro);
-  }
+.auth-notice-icon svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
 
-  .auth-signup-login {
-    margin-top: var(--space-sm);
+.auth-notice-error .auth-notice-icon {
+  padding-top: 0.15625rem;
+}
+
+.auth-notice-error .auth-notice-icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.auth-notice-info .auth-notice-icon {
+  color: rgb(var(--color-primary));
+}
+
+.auth-spinner {
+  animation: auth-spin 900ms linear infinite;
+}
+
+@keyframes auth-spin {
+  to {
+    transform: rotate(360deg);
   }
+}
+
+/* Code boxes (CodeInput): one hidden input over six boxes. */
+.code-input-boxes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.code-input-boxes input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: text;
+  /* 16px stops phones from zooming in on focus. */
+  font-size: var(--font-size-base);
+}
+
+.code-input-box {
+  display: grid;
+  height: 3.375rem;
+  place-items: center;
+  border: var(--border-width) solid rgb(var(--color-border-control) / 0.75);
+  border-radius: var(--radius-control);
+  background: rgb(var(--color-surface-raised));
+  color: rgb(var(--color-text-base));
+  font-size: 1.625rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+}
+
+.code-input-box[data-current] {
+  border-color: rgb(var(--color-primary-ink));
+  box-shadow: var(--shadow-focus);
+}
+
+.code-input-boxes input:disabled ~ .code-input-box {
+  opacity: 0.6;
+}
+
+.auth-shell .auth-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-tiny);
+  color: rgb(var(--color-text-muted));
+  font-size: 0.8125rem;
+  text-align: center;
 }
 
 @media (max-width: 480px) {
-  .auth-form {
-    padding: var(--space-md);
+  .auth-shell .auth-form {
+    padding: var(--space-lg) var(--space-md);
+  }
+
+  .code-input-boxes {
+    gap: var(--space-xs);
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .auth-spinner {
+    animation: none;
+  }
+}

@@ -7,6 +7,7 @@ export function FormSubmitButton({
   children,
   pendingLabel = 'Submitting…',
   disabled = false,
+  showArrow = true,
   className = '',
 }) {
   const { formState } = useFormContext();
@@ -29,9 +30,9 @@ export function FormSubmitButton({
       <span aria-live="polite">{formState.isSubmitting ? pendingLabel : children}</span>
       {formState.isSubmitting ? (
         <LoaderCircle aria-hidden="true" className="size-icon motion-safe:animate-spin" />
-      ) : (
+      ) : showArrow ? (
         <ArrowRight aria-hidden="true" className="size-icon-sm" />
-      )}
+      ) : null}
     </motion.button>
   );
 }

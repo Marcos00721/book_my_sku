@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Mail } from "lucide-react";
 import { Link } from "react-router-dom";
+import { AuthNotice } from "./AuthNotice";
 import { AppFormProvider } from "../forms/AppFormProvider";
 import { FormPasswordField } from "../forms/FormPasswordField";
 import { FormSubmitButton } from "../forms/FormSubmitButton";
@@ -34,23 +35,19 @@ export function RegistrationIdentity({ session, invitation = false }) {
 
   if (emailSent || session) {
     return (
-      <section
-        role="status"
-        className="space-y-md rounded-card border border-border-subtle bg-surface-muted p-lg"
-      >
-        <h2 className="text-xl font-semibold">Check your email</h2>
-        <p className="wrap-break-words text-sm">
+      <AuthNotice title="Check your email">
+        <p className="wrap-break-words">
           Open the confirmation link sent to {emailSent || session.user.email}{" "}
           {invitation ? 'in this browser, then return to your invitation.' : 'in this browser, then continue with your company details.'}
         </p>
-        <p className="text-sm text-text-muted">
+        <p className="auth-notice-muted">
           If you already confirmed your email,{" "}
           <Link className="app-link" to="/login">
             sign in to continue
           </Link>
           .
         </p>
-      </section>
+      </AuthNotice>
     );
   }
 
@@ -68,14 +65,14 @@ export function RegistrationIdentity({ session, invitation = false }) {
           : 'First create your sign-in and confirm your email. Then submit your company application for review.'}
       </p>
       {!authConfigured && (
-        <p role="alert" className="text-sm text-danger">
+        <AuthNotice tone="error" icon>
           Sign-in is not configured. Please contact support.
-        </p>
+        </AuthNotice>
       )}
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <AuthNotice tone="error" icon>
           {error}
-        </p>
+        </AuthNotice>
       )}
       <FormTextField
         name="email"
@@ -104,6 +101,7 @@ export function RegistrationIdentity({ session, invitation = false }) {
       <FormSubmitButton
         disabled={!authConfigured}
         pendingLabel="Creating sign-in..."
+        showArrow={false}
       >
         Create account
       </FormSubmitButton>

@@ -1,8 +1,10 @@
 import { z } from 'zod';
-import { toE164USPhoneNumber } from '../utils/phone';
-import { emailFieldSchema, phoneFieldSchema, textField, websiteField } from './fieldSchemas';
+import { isValidPhoneNumber, toE164USPhoneNumber } from '../utils/phone';
+import { emailFieldSchema, textField, websiteField } from './fieldSchemas';
 
-const contactNumberFieldSchema = phoneFieldSchema
+// The sign-up forms show no +1, so the message names the country instead.
+const contactNumberFieldSchema = z.string().trim()
+  .refine(value => isValidPhoneNumber(value), 'Enter a valid US phone number.')
   .transform(toE164USPhoneNumber);
 
 export const loginFormSchema = z.object({

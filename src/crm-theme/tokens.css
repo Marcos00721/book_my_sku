@@ -1,5 +1,7 @@
-/* Single source of literal design tokens. CSS and Tailwind consume these values. */
-:root {
+/* Single source of literal design tokens. CSS and Tailwind consume these values.
+   .theme-light keeps a screen light inside the dark theme (the sign-in screens). */
+:root,
+.theme-light {
   color-scheme: light;
   --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
   --font-display: var(--font-sans);
@@ -109,6 +111,8 @@
   --color-border-control: 122 135 155;
   --color-danger: 171 37 48;
   --color-danger-muted: 255 236 238;
+  /* Text inside a danger-muted box. */
+  --color-danger-ink: 122 26 34;
   --color-on-danger: 255 255 255;
   --color-success: 20 108 67;
   --color-success-muted: 228 245 235;
@@ -211,6 +215,7 @@
   --color-border-control: 153 165 184;
   --color-danger: 255 163 169;
   --color-danger-muted: 61 29 34;
+  --color-danger-ink: 255 196 200;
   --color-success: 110 222 159;
   --color-success-muted: 20 48 33;
   --color-warning: 248 205 116;

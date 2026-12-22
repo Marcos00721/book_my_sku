@@ -126,7 +126,7 @@ test('registration validates required fields, permits optional fields and locks 
   await phone.fill('415555012')
   await phone.press('Tab')
   await expect(
-    page.getByText('Enter a valid 10-digit phone number.'),
+    page.getByText('Enter a valid US phone number.'),
   ).toBeVisible()
   await expect(page.getByRole('checkbox')).toHaveAttribute(
     'aria-invalid',

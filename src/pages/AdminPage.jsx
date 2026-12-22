@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { Controller, useForm, useWatch } from 'react-hook-form'
+import { AuthLayout } from '../components/auth/AuthLayout'
 import { BrandMark } from '../components/auth/BrandMark'
 import { ThemeToggle } from '../components/ui/ThemeToggle'
 import { ButtonLink } from '../components/common/ButtonLink'
@@ -58,6 +59,12 @@ export function AdminPage() {
   ]
   const requested = parameters.get('section') || 'overview'
   const tab = sections.includes(requested) ? requested : 'overview'
+  if (!identity.loading && identity.error?.code === 'ADMIN_MFA_REQUIRED')
+    return (
+      <AuthLayout variant="mfa">
+        <MfaChallenge verified={identity.reload} />
+      </AuthLayout>
+    )
   if (identity.loading || identity.error)
     return (
       <div className="setup-layout admin-access">
@@ -78,8 +85,6 @@ export function AdminPage() {
           />
           {identity.loading ? (
             <Loading label="Checking your access…" />
-          ) : identity.error?.code === 'ADMIN_MFA_REQUIRED' ? (
-            <MfaChallenge verified={identity.reload} />
           ) : identity.error ? (
             <ErrorNotice error={identity.error} retry={identity.reload} />
           ) : null}

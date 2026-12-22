@@ -8,8 +8,8 @@ export function AuthPageContent({ id, title, eyebrow, description, children }) {
 
   return (
     <div>
-      <header className="mb-xl">
-        <p className={theme.pageEyebrow}>{eyebrow}</p>
+      <header className="auth-header">
+        {eyebrow && <p className="auth-eyebrow">{eyebrow}</p>}
         <h1 id={id} className={theme.cx(theme.pageTitle, 'leading-tight')}>
           {title}
         </h1>

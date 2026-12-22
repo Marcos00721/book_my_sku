@@ -19,7 +19,8 @@
       rel="stylesheet"
     />
 
-    <!-- Use the dark glass theme by default and apply saved choices before paint. -->
+    <!-- Use the dark glass theme by default and apply saved choices before paint.
+         Sign-in pages are always light; their layout puts the saved choice back. -->
     <script>
       ;(function () {
         var t
@@ -28,7 +29,10 @@
         } catch {
           /* Storage may be unavailable. */
         }
-        if (t !== 'light') {
+        var signIn = /^\/(login|register|forgot-password|reset-password|auth\/callback)\/?$/.test(
+          location.pathname,
+        )
+        if (t !== 'light' && !signIn) {
           document.documentElement.classList.add('dark')
         }
       })()

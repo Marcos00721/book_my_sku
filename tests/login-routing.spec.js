@@ -127,7 +127,7 @@ test('an allowlisted admin needing MFA reaches the challenge before administrati
   await page.goto('/continue')
   await expect(page).toHaveURL('/admin')
   await expect(
-    page.getByRole('heading', { name: 'Confirm with your authenticator' }),
+    page.getByRole('heading', { name: 'Set up your authenticator' }),
   ).toBeVisible()
   await expect(
     page.getByRole('navigation', { name: 'Platform administration' }),

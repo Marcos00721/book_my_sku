@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Mail } from 'lucide-react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { theme } from '@/crm-theme'
 import { AuthLayout } from '../components/auth/AuthLayout'
+import { AuthNotice } from '../components/auth/AuthNotice'
 import { AuthPageContent } from '../components/auth/AuthPageContent'
 import { AppFormProvider } from '../components/forms/AppFormProvider'
 import { FormPasswordField } from '../components/forms/FormPasswordField'
@@ -59,9 +59,9 @@ export function LoginPage({ returnTo }) {
           className="space-y-lg"
         >
           {error && (
-            <p role="alert" className={theme.notice.error}>
+            <AuthNotice tone="error" icon>
               {error}
-            </p>
+            </AuthNotice>
           )}
           <FormTextField
             name="email"
@@ -74,7 +74,7 @@ export function LoginPage({ returnTo }) {
             icon={<Mail />}
             required
           />
-          <div className="space-y-xs">
+          <div>
             <FormPasswordField
               name="password"
               label="Password"
@@ -83,24 +83,18 @@ export function LoginPage({ returnTo }) {
               required
             />
             <div className="flex justify-end">
-              <Link
-                to="/forgot-password"
-                className="app-link inline-flex min-h-touch items-center text-sm"
-              >
+              <Link to="/forgot-password" className="app-link auth-link">
                 Forgot password?
               </Link>
             </div>
           </div>
-          <FormSubmitButton pendingLabel="Signing in…">
+          <FormSubmitButton pendingLabel="Signing in…" showArrow={false}>
             Sign in
           </FormSubmitButton>
         </AppFormProvider>
-        <p className={theme.cx('mt-xl text-center text-sm leading-relaxed', theme.text.muted)}>
+        <p className="auth-switch">
           New to BookMySKU?{' '}
-          <Link
-            to="/register"
-            className={theme.cx('app-link', 'inline-flex min-h-touch items-center')}
-          >
+          <Link to="/register" className="app-link">
             Create an account
           </Link>
         </p>
