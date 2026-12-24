@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Copy, Eye, EyeOff, Link2, LoaderCircle, Power, RefreshCw, ShieldCheck, Unplug, UserRound } from 'lucide-react'
+import { Check, Copy, Eye, EyeOff, Link2, LoaderCircle, Power, RefreshCw, UserRound } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
@@ -18,6 +18,7 @@ export function LeadFormSettings({ close }) {
   const latest = useResource(mutation.error?.status === 409 ? `${workspace.base}/inquiry-form` : null)
   const locked = mutation.pending || mutation.uncertain
   const writable = workspace.owner && workspace.writesAllowed
+  const conflict = mutation.error?.status === 409
   const record = resource.data
   if (!workspace.owner) return null
 
@@ -32,78 +33,94 @@ export function LeadFormSettings({ close }) {
       expectedRevision: reviewedRevision ?? record.revision,
       ...(kind === 'owner' ? { ownerId } : kind === 'disable' ? { enabled: false } : kind === 'enable' ? { enabled: true } : {}),
     })
-    if (result) {
-      setOwnerId('')
-      setRevealed(false)
-      setReviewedRevision(null)
-      setMessage('Intake settings updated.')
-      resource.accept(null)
-      resource.reload()
-    }
+    if (result) done()
   }
 
-  const linkStatus = ({ available: 'Available', 'owner-unavailable': 'Owner unavailable', 'signing-unavailable': 'Configuration unavailable' })[record?.linkState] || 'Unavailable'
+  function done() {
+    setOwnerId('')
+    setRevealed(false)
+    setReviewedRevision(null)
+    setMessage('Intake settings updated.')
+    resource.accept(null)
+    resource.reload()
+  }
+
+  const currentOwnerId = record?.owner?.id || ''
+  const linkProblem = record && record.linkState !== 'available' && (({
+    'owner-unavailable': 'Choose an eligible owner to recover this link.',
+    'signing-unavailable': 'Signing configuration is unavailable. Regenerate after configuration is restored.',
+  })[record.linkState] || 'The link is unavailable right now.')
+
+  // One main action at a time in the footer: recover an uncertain save, save a new owner,
+  // or turn the form off or on.
+  function mainAction() {
+    if (mutation.uncertain) {
+      return <Action disabled={mutation.pending || !writable} onClick={async () => { if (await mutation.run()) done() }}>Retry same request</Action>
+    }
+    if (ownerId) {
+      return <Action disabled={!writable || locked || conflict} onClick={() => save('owner')}>
+        {mutation.pending && <LoaderCircle className="lead-intake-spinner" size={16} aria-hidden="true" />}Save form owner
+      </Action>
+    }
+    if (record.enabled) {
+      return <Action variant="secondary" className="lead-intake-danger" disabled={!writable || locked || conflict} onClick={() => save('disable')}>
+        <Power size={16} aria-hidden="true" />Disable form
+      </Action>
+    }
+    if (record.publicIntakeAvailable) {
+      return <Action disabled={!writable || locked || record.linkState !== 'available' || conflict} onClick={() => save('enable')}>
+        <Power size={16} aria-hidden="true" />Turn on form
+      </Action>
+    }
+    return null
+  }
 
   return <Dialog title="Lead intake settings" description="Manage the form owner and private intake link for your workspace."
     className="lead-intake-dialog" size="md" close={close} locked={locked} hasUnsavedChanges={Boolean(ownerId) || mutation.uncertain}>
     <div className="lead-intake-content">
     {record && <div className="lead-intake-notice" role="status">
-      <ShieldCheck size={19} aria-hidden="true" />
-      <div><strong>{formStatus(record).title}</strong><p>{formStatus(record).detail}</p></div>
+      <strong>{formStatus(record).title}</strong><p>{formStatus(record).detail}</p>
     </div>}
     <ErrorNotice error={resource.error?.code === 'INQUIRY_FORM_NOT_PROVISIONED'
       ? { ...resource.error, message: 'Form was not provisioned.' } : resource.error} retry={resource.reload} />
     {resource.loading || (!record && !resource.error) ? <Loading variant="form" label="Loading intake settings…" /> : record && <div className="lead-intake-sections">
       <section className="lead-intake-section" aria-label="Form ownership">
-        <div className="lead-intake-section-heading"><UserRound size={18} aria-hidden="true" /><h3>Form ownership</h3></div>
+        <h3 className="lead-intake-section-heading"><UserRound size={17} aria-hidden="true" />Form ownership</h3>
         <p className="lead-intake-help">Choose the workspace member responsible for this intake form.</p>
-        <div className="lead-intake-owner-settings">
-        <div className="lead-intake-owner">
-          <span className="lead-intake-avatar"><UserRound size={20} aria-hidden="true" /></span>
-          <div><span className="lead-intake-label">Current owner</span><strong>{record.owner?.label || 'Unavailable'}</strong></div>
-          {record.owner?.eligible === false && <span className="lead-intake-badge">Unavailable</span>}
-        </div>
-        {workspace.can('inquiries.edit') && <div className="lead-intake-owner-field">
-          <LeadOwnerPicker label="Form owner" value={ownerId} onChange={setOwnerId} disabled={locked || !writable} compact />
-          <p className="lead-intake-help">Only eligible workspace members are available.</p>
-        </div>}
-        </div>
+        {workspace.can('inquiries.edit')
+          ? <LeadOwnerPicker label="Form owner" compact disabled={locked || !writable}
+              value={ownerId || currentOwnerId} selectedLabel={record.owner?.label}
+              emptyLabel={currentOwnerId ? false : 'Choose an owner'}
+              onChange={value => setOwnerId(value === currentOwnerId ? '' : value)} />
+          : <p className="lead-intake-owner"><span>Form owner</span><strong>{record.owner?.label || 'Unavailable'}</strong></p>}
+        {record.owner?.eligible === false && <p className="lead-intake-help lead-intake-warn">This owner can no longer take requests. Choose another member.</p>}
       </section>
       <section className="lead-intake-section" aria-label="Private intake link">
-        <div className="lead-intake-section-heading"><Link2 size={18} aria-hidden="true" /><h3>Private intake link</h3>
-          <span className={`lead-intake-badge${record.linkState === 'available' ? ' lead-intake-badge--ready' : ''}`}>{linkStatus}</span>
-        </div>
+        <h3 className="lead-intake-section-heading"><Link2 size={17} aria-hidden="true" />Private intake link</h3>
         <p className="lead-intake-help">Keep this link private. Reveal or copy it when you need it.</p>
-        {record.linkState === 'owner-unavailable' && <p className="lead-intake-help">Choose an eligible owner to recover this link.</p>}
-        {record.linkState === 'signing-unavailable' && <p className="lead-intake-help">Signing configuration is unavailable. Regenerate after configuration is restored.</p>}
+        {linkProblem && <p className="lead-intake-help lead-intake-warn">{linkProblem}</p>}
         {record.url && <div className="lead-intake-link">
-        <Field label="Private intake URL" type={revealed ? 'text' : 'password'} value={record.url} readOnly autoComplete="off" spellCheck={false} />
-        <div className="lead-intake-link-actions">
-          <Action variant="secondary" aria-label={revealed ? 'Hide link' : 'Reveal link'} title={revealed ? 'Hide link' : 'Reveal link'} aria-pressed={revealed} onClick={() => setRevealed(value => !value)}>
+          <Field label="Private intake URL" className="lead-intake-url" type={revealed ? 'text' : 'password'} value={record.url} readOnly autoComplete="off" spellCheck={false} />
+          <Action variant="secondary" className="lead-intake-reveal" aria-label={revealed ? 'Hide link' : 'Reveal link'} title={revealed ? 'Hide link' : 'Reveal link'} aria-pressed={revealed} onClick={() => setRevealed(value => !value)}>
             {revealed ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
           </Action>
-          <Action variant="secondary" onClick={async () => {
+          <Action variant="secondary" aria-label="Copy link" onClick={async () => {
             try { await navigator.clipboard.writeText(record.url); setMessage('Link copied.') }
             catch { setMessage('Copy is unavailable. Reveal the link and copy it manually.') }
-          }}><Copy size={16} aria-hidden="true" />Copy link</Action>
-        </div>
+          }}><Copy size={16} aria-hidden="true" />Copy</Action>
         </div>}
         <div className="lead-intake-maintenance">
-          <div><h4>Regenerate link</h4><p className="lead-intake-help">Replace this link and immediately invalidate the previous one.</p></div>
-          <Action variant="secondary" disabled={!writable || locked || record.enabled || mutation.error?.status === 409} onClick={() => save('rotate')}><RefreshCw size={16} aria-hidden="true" />Regenerate link</Action>
+          <div>
+            <h4>Regenerate link</h4>
+            <p className="lead-intake-help">Replace this link and immediately invalidate the previous one.{record.enabled && ' Turn the form off first.'}</p>
+          </div>
+          <Action variant="secondary" className="lead-intake-danger" aria-label="Regenerate link" disabled={!writable || locked || record.enabled || conflict} onClick={() => save('rotate')}>
+            <RefreshCw size={16} aria-hidden="true" />Regenerate
+          </Action>
         </div>
-        {record.enabled && <p className="lead-intake-help">Turn the form off before making a new link.</p>}
       </section>
-      {!record.enabled && record.publicIntakeAvailable && <section className="lead-intake-maintenance" aria-label="Turn on intake form">
-        <div><h3>Turn on form</h3><p className="lead-intake-help">Start taking requests through the link. Each one shows up here in Leads.</p></div>
-        <Action disabled={!writable || locked || record.linkState !== 'available' || mutation.error?.status === 409} onClick={() => save('enable')}><Power size={16} aria-hidden="true" />Turn on form</Action>
-      </section>}
-      {record.enabled && <section className="lead-intake-maintenance lead-intake-disable" aria-label="Disable intake form">
-        <div><h3>Disable form</h3><p className="lead-intake-help">Stop accepting submissions through this form.</p></div>
-        <Action variant="secondary" className="lead-intake-disable-button" disabled={!writable || locked || mutation.error?.status === 409} onClick={() => save('disable')}><Unplug size={16} aria-hidden="true" />Disable form</Action>
-      </section>}
       <ErrorNotice error={mutation.error} />
-      {mutation.error?.status === 409 && <section className="notice" aria-label="Review settings conflict">
+      {conflict && <section className="notice" aria-label="Review settings conflict">
         <p>Your selection is preserved. Review the current form before retrying.</p>
         <ErrorNotice error={latest.error} retry={latest.reload} />
         {latest.data && <><p>Current owner: {latest.data.owner?.label || 'Unavailable'}</p><Action variant="secondary" onClick={() => {
@@ -113,17 +130,19 @@ export function LeadFormSettings({ close }) {
           mutation.reset()
         }}>Use latest settings revision</Action></>}
       </section>}
-      {message && <p className="lead-intake-feedback" role="status"><Check size={16} aria-hidden="true" />{message}</p>}
+      {message && <p className="notice lead-success lead-intake-feedback" role="status"><Check size={16} aria-hidden="true" />{message}</p>}
       {mutation.uncertain && <p className="notice">The outcome is uncertain. Retry the same request to recover it safely.</p>}
     </div>}
     </div>
     {record && <footer className="lead-intake-footer">
       <p>{mutation.uncertain ? 'Recover the last request to continue.' : ownerId ? 'Owner change is not saved yet.' : 'Settings apply to this workspace.'}</p>
-      {mutation.uncertain ? <Action disabled={mutation.pending || !writable} onClick={async () => {
-        if (await mutation.run()) { setOwnerId(''); setRevealed(false); setReviewedRevision(null); resource.accept(null); resource.reload(); setMessage('Intake settings updated.') }
-      }}>Retry same request</Action> : <Action disabled={!writable || locked || !ownerId || mutation.error?.status === 409} onClick={() => save('owner')}>
-        {mutation.pending && <LoaderCircle className="lead-intake-spinner" size={16} aria-hidden="true" />}Save form owner
-      </Action>}
+      <div className="lead-intake-footer-actions">
+        <Action variant="secondary" disabled={locked} onClick={async () => {
+          if (!ownerId || await askConfirm({ title: 'Discard changes?', message: 'The new form owner is not saved yet. Close anyway?',
+            confirmLabel: 'Discard', cancelLabel: 'Keep editing', tone: 'danger' })) close()
+        }}>Close</Action>
+        {mainAction()}
+      </div>
     </footer>}
   </Dialog>
 }
@@ -134,5 +153,5 @@ function formStatus(record) {
   if (!record.publicIntakeAvailable) {
     return { title: 'Public forms are switched off on the server', detail: 'Your developer needs to switch them on before this form can take requests.' }
   }
-  return { title: 'Your form is off', detail: 'Turn it on below to start taking requests through the link.' }
+  return { title: 'Your form is off', detail: 'Turn it on to start taking requests through the link.' }
 }

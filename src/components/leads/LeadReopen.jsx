@@ -11,7 +11,7 @@ import { useAppForm } from '../forms/useAppForm'
 import { Action, Dialog, ErrorNotice, SaveFooter } from '../workspace/Elements'
 
 /**
- * Brings a closed lead back to Reviewing. The server takes the reopen on its own (no other
+ * Brings a closed lead back to New. The server takes the reopen on its own (no other
  * change in the same save) and keeps the original close in the lead's history.
  * `saved(message)` reloads the lead page; the message is set when someone else got there first.
  */
@@ -52,8 +52,8 @@ export function LeadReopen({ path, lead, close, saved }) {
   }
 
   return (
-    <Dialog title="Reopen lead" size="md" close={close} locked={locked} hasUnsavedChanges={form.formState.isDirty || mutation.uncertain}
-      description="The lead goes back to Reviewing so the team can pick it up again. The workspace owner is told it was reopened.">
+    <Dialog title="Reopen lead" size="md" className="lead-small-dialog" close={close} locked={locked} hasUnsavedChanges={form.formState.isDirty || mutation.uncertain}
+      description="The lead goes back to New so the team can pick it up again. The workspace owner is told it was reopened.">
       <AppFormProvider form={form} onSubmit={submit} animated={false} className="lead-form">
         {lead.closeReason && <p className="muted">It was closed because: <span>{lead.closeReason}</span></p>}
         <FormTextField name="reason" label="Reason for reopening" required maxLength={500} disabled={locked}
@@ -75,7 +75,7 @@ export function LeadReopen({ path, lead, close, saved }) {
             </Action>
           </section>
         )}
-        <SaveFooter mutation={mutation} close={close} label="Reopen lead"
+        <SaveFooter mutation={mutation} close={close} label="Reopen lead" clearable={false} arrow={false}
           disabled={!mutation.uncertain && (conflict || !workspace.writesAllowed)} />
       </AppFormProvider>
     </Dialog>

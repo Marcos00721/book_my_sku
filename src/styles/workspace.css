@@ -1373,6 +1373,15 @@
   color: rgb(var(--color-text-muted));
   font-size: var(--font-size-xs);
 }
+/* A simple editor (toolbar="simple") has no word count: its footer shows only while it has a message. */
+/* toolbar="simple": a light row of a few tools, set off from the text by an inset line. */
+.text-editor--simple .text-editor-toolbar { gap: var(--space-micro); margin: 0 var(--space-sm); padding: var(--space-tiny) 0; border-bottom-color: rgb(var(--color-border-subtle)); background: transparent; }
+.text-editor--simple .text-editor-tool-group + .text-editor-tool-group { padding-left: 0; border-left: 0; }
+.text-editor--simple .text-editor-tool { width: 1.75rem; height: 1.75rem; }
+.text-editor--simple .text-editor-tool:has(> span) { width: auto; gap: var(--space-micro); padding: 0 var(--space-tiny); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.text-editor--simple .text-editor-tool:hover:not(:disabled) { background: rgb(var(--color-surface-muted)); }
+.text-editor-footer--quiet { padding: 0; border-top: 0; }
+.text-editor-footer--quiet:has(.text-editor-notice:not(:empty)) { padding: var(--space-xs) var(--space-sm); border-top: 1px solid rgb(var(--color-border-subtle)); }
 .text-editor-link-panel {
   display: flex;
   flex-wrap: wrap;

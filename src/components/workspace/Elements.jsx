@@ -316,6 +316,9 @@ export function SaveFooter({
   close,
   disabled = false,
   onClear,
+  // Some forms show only Cancel and the save button: no Clear and no arrow.
+  clearable = true,
+  arrow = true,
 }) {
   const form = useFormContext()
   return (
@@ -327,7 +330,7 @@ export function SaveFooter({
         </p>
       )}
       <div className="dialog-footer">
-        {form || onClear ? (
+        {clearable && (form || onClear) ? (
           <ClearFormButton
             disabled={mutation.pending || mutation.uncertain}
             onClear={() => {
@@ -370,7 +373,7 @@ export function SaveFooter({
               : label}
           {mutation.pending
             ? <LoaderCircle size={16} aria-hidden="true" className="motion-safe:animate-spin" />
-            : <ArrowRight size={16} aria-hidden="true" />}
+            : arrow && <ArrowRight size={16} aria-hidden="true" />}
         </Action>
       </div>
     </>

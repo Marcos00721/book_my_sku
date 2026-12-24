@@ -112,7 +112,7 @@ function readState(editor) {
 export function TextEditor({
   label, hint, error, required = false, id, name, className = '', disabled = false,
   rows = 5, placeholder = 'Start typing…', value = '', onChange, onBlur, compactToolbar = true,
-  profile,
+  profile, toolbar,
 }) {
   const autoId = useId()
   const fieldId = id || autoId
@@ -123,7 +123,10 @@ export function TextEditor({
   const [expandedToolbar, setExpandedToolbar] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const descriptionProfile = profile === 'description'
-  const showAllTools = !descriptionProfile && (!compactToolbar || expandedToolbar || fullscreen)
+  // toolbar="simple": only bold, italic and bullets, and no word count. The content rules (and
+  // keyboard shortcuts) stay those of the profile, so saved formatting is never lost.
+  const simpleToolbar = toolbar === 'simple'
+  const showAllTools = !descriptionProfile && !simpleToolbar && (!compactToolbar || expandedToolbar || fullscreen)
   const minHeight = Math.max(4, Number(rows) || 5) * 1.5
   const describedBy = [
     hint && !error && `${fieldId}-hint`, error && `${fieldId}-error`, `${fieldId}-status`,
@@ -315,7 +318,7 @@ export function TextEditor({
         <div
           ref={rootRef}
           className={theme.cx('text-editor text-editor--rich', invalid && 'text-editor--invalid', disabled && 'text-editor--disabled',
-            fullscreen && 'text-editor--fullscreen')}
+            fullscreen && 'text-editor--fullscreen', simpleToolbar && 'text-editor--simple')}
           onKeyDown={(event) => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
               event.preventDefault()
@@ -325,10 +328,10 @@ export function TextEditor({
           }}
         >
           <div className="text-editor-toolbar" role="toolbar" aria-label={`${label || 'Editor'} formatting`}>
-            <div className="text-editor-tool-group" role="group" aria-label="History">
+            {!simpleToolbar && <div className="text-editor-tool-group" role="group" aria-label="History">
               <ToolbarButton label="Undo" keys="Z" disabled={locked || !state?.undo} onClick={() => run('undo')}><Undo2 size={16} /></ToolbarButton>
               <ToolbarButton label="Redo" keys="Shift+Z" disabled={locked || !state?.redo} onClick={() => run('redo')}><Redo2 size={16} /></ToolbarButton>
-            </div>
+            </div>}
             {showAllTools && <div className="text-editor-tool-group" role="group" aria-label="Text size">
               <select className="text-editor-style-select" aria-label="Text style" disabled={locked} value={state?.block || ''}
                 onChange={(event) => {
@@ -349,8 +352,8 @@ export function TextEditor({
               </select>
             </div>}
             <div className="text-editor-tool-group" role="group" aria-label="Text formatting">
-              {formats.filter((format) => descriptionProfile
-                ? ['bold', 'italic', 'underline', 'strike'].includes(format.mark)
+              {formats.filter((format) => simpleToolbar ? ['bold', 'italic'].includes(format.mark)
+                : descriptionProfile ? ['bold', 'italic', 'underline', 'strike'].includes(format.mark)
                 : showAllTools || format.compact).map(({ label: actionLabel, mark, command, icon: Icon, keys }) => (
                 <ToolbarButton key={mark} label={actionLabel} keys={keys} active={Boolean(state?.active[mark])} disabled={locked}
                   onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
@@ -371,9 +374,10 @@ export function TextEditor({
               ))}
             </div>}
             <div className="text-editor-tool-group" role="group" aria-label="Lists">
-              {lists.filter((list) => !descriptionProfile && (showAllTools || list.compact) || (descriptionProfile && list.mark !== 'taskList' && list.compact)).map(({ label: actionLabel, mark, command, icon: Icon }) => (
+              {lists.filter((list) => simpleToolbar ? list.mark === 'bulletList'
+                : !descriptionProfile && (showAllTools || list.compact) || (descriptionProfile && list.mark !== 'taskList' && list.compact)).map(({ label: actionLabel, mark, command, icon: Icon }) => (
                 <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked}
-                  onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
+                  onClick={() => run(command)}><Icon size={16} aria-hidden="true" />{simpleToolbar && <span aria-hidden="true">List</span>}</ToolbarButton>
               ))}
               {showAllTools && <>
                 <ToolbarButton label="Indent list item" disabled={locked || !state?.indent}
@@ -382,7 +386,7 @@ export function TextEditor({
                   onClick={() => run('liftListItem', editor.isActive('taskItem') ? 'taskItem' : 'listItem')}><IndentDecrease size={16} /></ToolbarButton>
               </>}
             </div>
-            <div className="text-editor-tool-group" role="group" aria-label="Insert">
+            {!simpleToolbar && <div className="text-editor-tool-group" role="group" aria-label="Insert">
               <ToolbarButton label={state?.active.link ? 'Edit link' : 'Insert link'} keys="K" active={Boolean(state?.active.link)} disabled={locked}
                 onClick={openLink}><Link2 size={16} /></ToolbarButton>
               {showAllTools && <ToolbarButton label="Remove link" disabled={locked || !state?.active.link}
@@ -401,7 +405,7 @@ export function TextEditor({
                 ))}
                 <ToolbarButton label="Insert divider" disabled={locked} onClick={() => run('setHorizontalRule')}><Minus size={16} /></ToolbarButton>
               </>}
-            </div>
+            </div>}
             {showAllTools && <div className="text-editor-tool-group" role="group" aria-label="Cleanup and view">
               <ToolbarButton label="Clear formatting" disabled={locked}
                 onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().unsetTextAlign().run()}>
@@ -410,7 +414,7 @@ export function TextEditor({
               {canFullscreen && <ToolbarButton label={fullscreen ? 'Exit full screen' : 'Full screen'} active={fullscreen} disabled={!editor}
                 onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</ToolbarButton>}
             </div>}
-            {compactToolbar && !fullscreen && !descriptionProfile && <ToolbarButton label={expandedToolbar ? 'Less formatting' : 'More formatting'} active={expandedToolbar}
+            {compactToolbar && !fullscreen && !descriptionProfile && !simpleToolbar && <ToolbarButton label={expandedToolbar ? 'Less formatting' : 'More formatting'} active={expandedToolbar}
               disabled={locked} onClick={() => setExpandedToolbar((open) => !open)}><MoreHorizontal size={16} /></ToolbarButton>}
             {state?.image && !locked && <div className="text-editor-tool-group text-editor-context-tools" role="group" aria-label="Image">
               <ToolbarButton label="Image description" active={panel?.type === 'alt'} onClick={() => togglePanel('alt')}><Captions size={16} /></ToolbarButton>
@@ -441,11 +445,11 @@ export function TextEditor({
           }}>
             <EditorContent editor={editor} />
           </div>
-          <div className="text-editor-footer" id={`${fieldId}-status`}>
-            <span className="text-editor-counter">
+          <div className={theme.cx('text-editor-footer', simpleToolbar && 'text-editor-footer--quiet')} id={`${fieldId}-status`}>
+            {!simpleToolbar && <span className="text-editor-counter">
               {state?.words || 0} {(state?.words || 0) === 1 ? 'word' : 'words'}
               {' · '}{state?.characters || 0} {(state?.characters || 0) === 1 ? 'character' : 'characters'}
-            </span>
+            </span>}
             <span className="text-editor-notice" role="status">{status}</span>
           </div>
         </div>

@@ -12,7 +12,7 @@ const lead = {
   _id: '507f1f77bcf86cd799439022',
   submitted: { companyName: 'Original company' },
   corrections: { companyName: 'Acme Studio' },
-  stage: 'reviewing',
+  stage: 'new',
   source: 'manual',
   revision: 2,
   createdAt: '2026-11-19T12:00:00.000Z',
@@ -54,7 +54,7 @@ test('Leads sidebar opens the real inquiry list and prefers corrected company na
   await expect(table.getByRole('columnheader')).toHaveText(['Company', 'Stage', 'Source', 'Needed by', 'Added'])
   await expect(table.getByRole('cell', { name: 'Acme Studio' })).toBeVisible()
   await expect(table.getByText('Original company')).toHaveCount(0)
-  await expect(table.getByRole('cell', { name: 'Reviewing', exact: true })).toBeVisible()
+  await expect(table.getByRole('cell', { name: 'New', exact: true })).toBeVisible()
   await expect(table.getByRole('cell', { name: 'Added by the team', exact: true })).toBeVisible()
   expect(requests[0].searchParams.get('limit')).toBe('25')
   await expect(page.getByRole('button', { name: 'Previous', exact: true })).toBeDisabled()
@@ -78,9 +78,9 @@ test('pagination sends JSON before cursors and search and stage changes reset pa
   expect(requests.at(-1).searchParams.has('before')).toBe(false)
   await nextButton.click()
   await expect(page.getByRole('cell', { name: 'Older company' })).toBeVisible()
-  await page.getByRole('group', { name: 'Lead stage' }).getByRole('button', { name: 'Qualified', exact: true }).click()
+  await page.getByRole('group', { name: 'Lead stage' }).getByRole('button', { name: 'Converted', exact: true }).click()
   await expect(page.getByRole('cell', { name: 'Acme Studio' })).toBeVisible()
-  expect(requests.at(-1).searchParams.get('stage')).toBe('qualified')
+  expect(requests.at(-1).searchParams.get('stage')).toBe('converted')
   expect(requests.at(-1).searchParams.has('before')).toBe(false)
   await nextButton.click()
   await expect(page.getByRole('cell', { name: 'Older company' })).toBeVisible()
@@ -88,7 +88,7 @@ test('pagination sends JSON before cursors and search and stage changes reset pa
   await expect.poll(() => requests.at(-1)?.searchParams.get('search')).toBe('Acme & Co')
   await expect(page.getByRole('cell', { name: 'Acme Studio' })).toBeVisible()
   expect(requests.at(-1).searchParams.has('before')).toBe(false)
-  expect(requests.at(-1).searchParams.get('stage')).toBe('qualified')
+  expect(requests.at(-1).searchParams.get('stage')).toBe('converted')
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click()
   await expect.poll(() => requests.at(-1)?.searchParams.has('search')).toBe(false)
   expect(requests.at(-1).searchParams.has('stage')).toBe(false)
@@ -158,7 +158,7 @@ for (const mode of ['light', 'dark']) {
         respond: ({ reply }) => reply({ items: [lead, {
           ...lead, _id: '507f1f77bcf86cd799439023', corrections: { companyName: 'Northstar Events' }, stage: 'new', source: 'public',
         }, {
-          ...lead, _id: '507f1f77bcf86cd799439024', corrections: { companyName: 'Meridian Corporate Gifting & Brand Experiences' }, stage: 'qualified',
+          ...lead, _id: '507f1f77bcf86cd799439024', corrections: { companyName: 'Meridian Corporate Gifting & Brand Experiences' }, stage: 'converted',
         }], next: null }),
       })
       await page.addInitScript((theme) => localStorage.setItem('theme', theme), mode)
@@ -168,7 +168,7 @@ for (const mode of ['light', 'dark']) {
       await expect(page.getByRole('searchbox', { name: 'Search leads' })).toBeVisible()
       const filters = page.getByRole('search', { name: 'Filter leads' })
       const search = await filters.getByRole('searchbox', { name: 'Search leads' }).boundingBox()
-      const owner = filters.getByRole('button', { name: 'Lead owner filter', exact: true })
+      const owner = filters.getByRole('button', { name: 'Lead owner', exact: true })
       await expect(owner).toBeEnabled()
       const ownerBox = await owner.boundingBox()
       if (width > 600) {

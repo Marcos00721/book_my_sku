@@ -5,10 +5,9 @@ export function canAddLead(workspace) {
   return workspace.can('inquiries.add')
 }
 
+// A lead is New until it becomes a project (Converted) or the team closes it.
 export const leadStages = {
   new: { label: 'New', tone: 'info' },
-  reviewing: { label: 'Reviewing', tone: 'warning' },
-  qualified: { label: 'Qualified', tone: 'success' },
   converted: { label: 'Converted', tone: 'primary' },
   closed: { label: 'Closed', tone: 'default' },
 }
@@ -67,19 +66,14 @@ export function acceptedLead(lead) {
   }))
 }
 
+// The only stage change in the editor is closing a new lead. Creating the project and
+// reopening a closed lead have their own dialogs.
 export function leadTransitions(stage) {
-  return [
-    ...(stage === 'new' ? [{ value: 'review', label: 'Start reviewing' }] : []),
-    ...(stage === 'reviewing' ? [{ value: 'qualify', label: 'Mark qualified' }] : []),
-    ...(stage === 'qualified' ? [{ value: 'return', label: 'Return to reviewing' }] : []),
-    ...(['new', 'reviewing', 'qualified'].includes(stage) ? [{ value: 'close', label: 'Close lead' }] : []),
-  ]
+  return stage === 'new' ? [{ value: 'close', label: 'Close lead' }] : []
 }
 
-// Quick actions on the lead page. "client" picks the first client of a qualified lead and
-// "reopen" brings a closed lead back; the others are stage changes from the current stage.
+// Quick actions on the lead page: "reopen" brings a closed lead back to New; "close" ends a new one.
 export function leadActionAllowed(action, lead) {
-  if (action === 'client') return lead?.stage === 'qualified' && !lead.clientId
   if (action === 'reopen') return lead?.stage === 'closed'
   return leadTransitions(lead?.stage).some(item => item.value === action)
 }
@@ -97,8 +91,6 @@ export function leadOwnerLabel(lead) {
 // Where the lead is on its way to a project, for the progress steps on the lead page.
 export const leadSteps = [
   { key: 'new', label: 'New' },
-  { key: 'reviewing', label: 'Reviewing' },
-  { key: 'qualified', label: 'Qualified' },
   { key: 'converted', label: 'Project' },
 ]
 

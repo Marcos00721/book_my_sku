@@ -12,18 +12,12 @@ import { FormSelectField } from '../forms/FormSelectField'
 import { FormTextField } from '../forms/FormTextField'
 import { useAppForm } from '../forms/useAppForm'
 import { SaveFooter } from '../workspace/Elements'
-import { LeadFormDialog } from './LeadFormDialog'
+import { LeadFormDialog, RequiredFieldsNote } from './LeadFormDialog'
 import { LeadClientPicker, LeadOwnerPicker, LeadSourcePicker } from './LeadPickers'
 import { LeadConflictReview } from './LeadConflictReview'
 import { canSeeLeadSources } from './useLeadSourceOptions'
 
-// These two are optional, so emptying them removes the saved value.
-const clearableFields = ['phone', 'requestedInHandsDate']
-
 const transitionHints = {
-  review: 'The lead moves to Reviewing.',
-  qualify: 'The customer is a real fit. Link a client next, then turn the lead into a project.',
-  return: 'Moves the lead back to Reviewing so its client can be changed.',
   close: 'Use this when the lead will not go ahead.',
 }
 
@@ -45,22 +39,23 @@ export function LeadEditor({ path, lead, close, saved, initialTransition = '', f
   const [sourceId, setSourceId] = useState(leadSourceId(lead))
   const [selection, setSelection] = useState({ clientId: lead.clientId || '', contactId: lead.contactId || '' })
   const [clientOpen, setClientOpen] = useState(true)
+  // Names of the owners and sources picked here, for the conflict review.
+  const [picked, setPicked] = useState({ ownerId: {}, acquisitionSourceId: {} })
   const mutation = useMutation()
   const locked = mutation.pending || mutation.uncertain
+  const conflict = mutation.error?.status === 409
   const terminal = ['closed', 'converted'].includes(record.stage)
-  // Details can be fixed until the lead is closed or converted. Changing the client of a
-  // qualified lead still needs a step back to Reviewing.
-  const captureEditable = ['new', 'reviewing', 'qualified'].includes(record.stage)
+  // Details and the client can change while the lead is New. Closed and converted leads
+  // keep them; only their notes and lead source can change.
+  const captureEditable = record.stage === 'new'
   const form = useAppForm(leadEditSchema, { defaultValues: { ...leadFormValues(lead), transition: initialTransition, reason: '' } })
   const values = useWatch({ control: form.control })
-  const clientEditable = !terminal && (['new', 'reviewing'].includes(record.stage) || !record.clientId || values.transition === 'return')
   const selectionChanged = selection.clientId !== (record.clientId || '') || selection.contactId !== (record.contactId || '')
   const before = leadFormValues(record)
   const captureChanged = captureEditable && Object.keys(leadFields).some(key => values[key] !== before[key])
   const notesChanged = notesValue(values.notesHtml) !== notesValue(before.notesHtml)
   const sourceChanged = sourceId !== leadSourceId(record)
   const changed = captureChanged || notesChanged || sourceChanged || selectionChanged || ownerId !== (record.ownerId || '') || Boolean(values.transition)
-  const invalidSelection = selection.clientId !== (record.clientId || '') && !clientEditable
 
   useEffect(() => {
     if (!focusNotes) return
@@ -76,24 +71,22 @@ export function LeadEditor({ path, lead, close, saved, initialTransition = '', f
       if (await mutation.run()) saved()
       return
     }
-    if (invalidSelection || mutation.error?.status === 409 || !workspace.writesAllowed || !workspace.can('inquiries.edit')) return
+    if (mutation.error?.status === 409 || !workspace.writesAllowed || !workspace.can('inquiries.edit')) return
+    // Every detail is optional: emptying a field removes the saved value.
     const corrections = Object.fromEntries(Object.keys(leadFields)
       .filter(key => captureEditable && input[key] !== before[key])
-      .map(key => [key, clearableFields.includes(key) && !input[key] ? null : input[key]]))
+      .map(key => [key, input[key] || null]))
     const payload = { expectedRevision: record.revision }
     if (Object.keys(corrections).length) payload.corrections = corrections
     if (notesValue(input.notesHtml) !== notesValue(before.notesHtml)) payload.notesHtml = notesValue(input.notesHtml)
     if (sourceChanged) payload.acquisitionSourceId = sourceId || null
     if (!terminal && ownerId && ownerId !== record.ownerId) payload.ownerId = ownerId
-    if (selectionChanged && !terminal) {
+    if (selectionChanged && captureEditable) {
       payload.clientId = selection.clientId || null
       if (selection.contactId && workspace.can('contacts.view')) payload.contactId = selection.contactId
       else if (selection.contactId) return
     }
-    if (input.transition && !terminal) payload.transition = {
-      action: input.transition,
-      ...(['close', 'return'].includes(input.transition) ? { reason: input.reason } : {}),
-    }
+    if (input.transition === 'close' && captureEditable) payload.transition = { action: 'close', reason: input.reason }
     if (Object.keys(payload).length === 1) return
     if (await mutation.run('patch', path, payload)) saved()
   }
@@ -116,22 +109,34 @@ export function LeadEditor({ path, lead, close, saved, initialTransition = '', f
   }
 
   const stageLabel = leadStages[record.stage]?.label || 'Unknown'
-  const reasonRequired = ['close', 'return'].includes(values.transition)
+  const reasonRequired = values.transition === 'close'
+  const remember = (field, id, name) => {
+    if (id && name) setPicked(current => ({ ...current, [field]: { ...current[field], [id]: name } }))
+  }
+  const labels = {
+    ownerId: { ...(record.ownerId && { [record.ownerId]: leadOwnerLabel(record) }), ...picked.ownerId },
+    acquisitionSourceId: { ...(leadSourceId(record) && { [leadSourceId(record)]: leadChosenSourceLabel(record) }), ...picked.acquisitionSourceId },
+  }
 
   return (
     <LeadFormDialog title="Edit lead"
       description={terminal
         ? `This lead is ${stageLabel.toLowerCase()}. You can still update its team notes and lead source.`
-        : 'Fix the details, add notes, change the owner or client, or move the lead to another stage.'}
+        : 'Fix the details, add notes, change the owner or client, or close the lead.'}
       stage={record.stage} form={form} onSubmit={onSubmit}
       close={close} locked={locked}
       captureDisabled={locked || !captureEditable} notesDisabled={locked} hasUnsavedChanges={Boolean(changed) || mutation.uncertain}
-      notices={record.stage === 'qualified' && record.clientId && <p className="notice">
-        The client is locked once a lead is qualified. To change it, choose “Return to reviewing” under Stage.
-      </p>}
-      owner={<LeadOwnerPicker value={ownerId} onChange={value => setOwnerId(value || record.ownerId || '')} disabled={locked || terminal}
+      owner={<LeadOwnerPicker value={ownerId} disabled={locked || terminal}
+        onChange={(value, name) => {
+          setOwnerId(value || record.ownerId || '')
+          remember('ownerId', value, name)
+        }}
         selectedLabel={ownerId === record.ownerId ? leadOwnerLabel(record) : undefined} compact />}
-      source={canSeeLeadSources(workspace) && <LeadSourcePicker value={sourceId} onChange={setSourceId} disabled={locked}
+      source={canSeeLeadSources(workspace) && <LeadSourcePicker value={sourceId} disabled={locked}
+        onChange={(value, name) => {
+          setSourceId(value)
+          remember('acquisitionSourceId', value, name)
+        }}
         currentLabel={sourceId === leadSourceId(record) ? leadChosenSourceLabel(record) : undefined} />}
       stageChange={!terminal && <>
         <FormSelectField name="transition" label="Stage change" disabled={locked} searchable={false}
@@ -141,37 +146,28 @@ export function LeadEditor({ path, lead, close, saved, initialTransition = '', f
         </FormSelectField>
         {reasonRequired && <>
           <FormTextField name="reason" label="Reason" required maxLength={500} disabled={locked}
-            hint={values.transition === 'close' ? 'Saved on the lead so the team knows why it was closed.' : 'Tell the team what needs another look.'} />
-          {values.transition === 'close' && <>
-            <div className="lead-reason-chips" role="group" aria-label="Common reasons">
-              {leadCloseReasons.map(reason => (
-                <button key={reason} type="button" className="lead-reason-chip" disabled={locked} aria-pressed={values.reason === reason}
-                  onClick={() => form.setValue('reason', reason, { shouldDirty: true, shouldValidate: true })}>
-                  {reason}
-                </button>
-              ))}
-            </div>
-            <p className="lead-form-warning" role="note">A closed lead can’t be edited. You can reopen it later if the customer comes back.</p>
-          </>}
+            hint="Saved on the lead so the team knows why it was closed." />
+          <div className="lead-reason-chips" role="group" aria-label="Common reasons">
+            {leadCloseReasons.map(reason => (
+              <button key={reason} type="button" className="lead-reason-chip" disabled={locked} aria-pressed={values.reason === reason}
+                onClick={() => form.setValue('reason', reason, { shouldDirty: true, shouldValidate: true })}>
+                {reason}
+              </button>
+            ))}
+          </div>
+          <p className="lead-form-warning" role="note">A closed lead can’t be edited. You can reopen it later if the customer comes back.</p>
         </>}
       </>}
       clientOpen={clientOpen} onClientOpenChange={setClientOpen} clientLabel={selection.clientId ? 'Linked' : 'Optional'}
-      clientPicker={workspace.can('clients.view') && <LeadClientPicker {...selection} compact disabled={locked || terminal}
-        clientDisabled={!clientEditable} allowClear={record.stage !== 'qualified' || values.transition === 'return'}
+      clientPicker={workspace.can('clients.view') && <LeadClientPicker {...selection} compact disabled={locked || !captureEditable}
         prefill={() => form.getValues()}
         onChange={(clientId, contactId) => setSelection({ clientId, contactId })} />}
-      feedback={<>
-        <LeadConflictReview error={mutation.error} path={path} draft={{ ...values, ...selection, ownerId, acquisitionSourceId: sourceId }} onReview={review} />
-        {invalidSelection && <p className="notice">To change the client, choose “Return to reviewing” under Stage first.</p>}
-      </>}
-      footer={<SaveFooter mutation={mutation} close={close}
-          disabled={!mutation.uncertain && (invalidSelection || !changed || mutation.error?.status === 409 || !workspace.writesAllowed || !workspace.can('inquiries.edit'))}
-          onClear={() => {
-            form.reset({ ...leadFormValues(record), transition: '', reason: '' })
-            setOwnerId(record.ownerId || '')
-            setSourceId(leadSourceId(record))
-            setSelection({ clientId: record.clientId || '', contactId: record.contactId || '' })
-          }} />}
+      conflict={conflict && <LeadConflictReview error={mutation.error} path={path} labels={labels}
+        draft={{ ...values, ...selection, ownerId, acquisitionSourceId: sourceId }} onReview={review} />}
+      note={reasonRequired && <RequiredFieldsNote />}
+      /* The conflict review explains a 409, so the footer doesn't repeat it as an error. */
+      footer={<SaveFooter mutation={conflict ? { ...mutation, error: null } : mutation} close={close} clearable={false} arrow={false}
+          disabled={!mutation.uncertain && (!changed || conflict || !workspace.writesAllowed || !workspace.can('inquiries.edit'))} />}
     />
   )
 }

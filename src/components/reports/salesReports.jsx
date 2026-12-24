@@ -70,7 +70,7 @@ export const inquiriesReport = {
       key, label: key === 'total' ? 'Leads' : 'Open', className: 'report-number',
       render: (row) => formatCount(row[key]), csv: (row) => row[key],
     })),
-    ...['qualified', 'converted', 'closed'].map((stage) => ({
+    ...['converted', 'closed'].map((stage) => ({
       key: stage, label: leadStages[stage].label, className: 'report-number',
       render: (row) => formatCount(row.byStage?.[stage]), csv: (row) => row.byStage?.[stage],
     })),

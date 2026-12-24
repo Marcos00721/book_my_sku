@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowDownWideNarrow, Building2, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, UserRoundSearch } from 'lucide-react'
+import { ArrowDownWideNarrow, Building, Cog, Funnel, Plus, RefreshCw, RotateCcw, Search, UserRoundSearch } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { queryPath } from '../../services/workspace'
@@ -38,13 +38,15 @@ function LeadCompanyLink({ lead }) {
   const contact = [details.contactName, details.email].filter(Boolean).join(' · ')
   return (
     <div className="lead-company-cell">
-      <TextLink to={`/app/leads/${lead._id}`} state={{ leadsSearch: location.search }} className="entity-link lead-company">
-        <span className="entity-icon">
-          <Building2 size={17} aria-hidden="true" />
-        </span>
-        <span>{details.companyName || 'Unnamed company'}</span>
-      </TextLink>
-      {contact && <span className="lead-company-contact muted">{contact}</span>}
+      <span className="lead-company-icon" aria-hidden="true">
+        <Building size={17} />
+      </span>
+      <div className="lead-company-text">
+        <TextLink to={`/app/leads/${lead._id}`} state={{ leadsSearch: location.search }} className="lead-company">
+          {details.companyName || 'Unnamed company'}
+        </TextLink>
+        {contact && <span className="lead-company-contact muted">{contact}</span>}
+      </div>
     </div>
   )
 }
@@ -92,11 +94,11 @@ export function LeadsPage() {
         title="Leads"
         description="Track inquiries from first contact to a project."
         actions={<>
-          {workspace.owner && <Action variant="secondary" onClick={() => setSettings(true)}><Settings2 size={16} aria-hidden="true" />Intake settings</Action>}
+          {workspace.owner && <Action variant="secondary" onClick={() => setSettings(true)}><Cog size={16} aria-hidden="true" />Intake settings</Action>}
           {canCreate && <Action disabled={Boolean(createUnavailable)} title={createUnavailable} onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Add lead</Action>}
         </>}
       />
-      {added && <p className="notice lead-added" role="status">
+      {added && <p className="notice lead-success lead-added" role="status">
         Lead added.
         {added.id && <TextLink to={`/app/leads/${added.id}`} state={{ leadsSearch: location.search }}>Open lead</TextLink>}
       </p>}
@@ -185,7 +187,7 @@ function LeadsDirectory({ path, onAdd }) {
       <div className="leads-filters" role="search" aria-label="Filter leads">
         <div className="leads-filters-heading">
           <div className="leads-filter-title">
-            <SlidersHorizontal size={16} aria-hidden="true" />
+            <Funnel size={16} aria-hidden="true" />
             <h2>Filters</h2>
             {activeFilterCount > 0 && <span className="leads-filter-count">{activeFilterCount} active</span>}
           </div>
@@ -212,11 +214,11 @@ function LeadsDirectory({ path, onAdd }) {
             }}
           />
           {canSeeOwners && (
-            <LeadOwnerPicker label="Lead owner filter" emptyLabel="All owners" value={ownerId}
+            <LeadOwnerPicker label="Lead owner" emptyLabel="All owners" value={ownerId}
               onChange={value => updateParams({ owner: value })} filter />
           )}
           {canFilterSource && (
-            <LeadSourcePicker label="Lead source filter" emptyLabel="All sources" value={sourceId} currentLabel="Selected source"
+            <LeadSourcePicker label="Lead source" emptyLabel="All sources" value={sourceId} currentLabel="Selected source"
               onChange={value => updateParams({ source: value })} filter />
           )}
         </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { z } from 'zod'
 import { RefreshCw } from 'lucide-react'
@@ -40,6 +40,7 @@ function CreateLeadClient({ path, name = '', close, saved }) {
 /**
  * Team members who can own a lead. Most teams fit in one list of 50; for bigger teams a
  * search box and "More members" appear. `selectedLabel` names a value outside the list.
+ * `onChange` gets the member id and, when known, their name.
  */
 export function LeadOwnerPicker({ value, onChange, disabled, label = 'Lead owner', optional = false, emptyLabel, compact = false, filter = false, selectedLabel }) {
   const workspace = useWorkspace()
@@ -67,8 +68,12 @@ export function LeadOwnerPicker({ value, onChange, disabled, label = 'Lead owner
       )}
       <Field label={label} value={value || ''} disabled={disabled || resource.loading || Boolean(resource.error)}
         hint={noMatch ? `No team member matches “${query}”.` : compact || filter ? undefined : 'Only eligible workspace members are available.'}
-        onChange={event => onChange(event.target.value)}>
-        <option value="">{emptyLabel || (optional ? 'Assign to me' : 'Keep current owner')}</option>
+        onChange={event => {
+          const member = items.find(item => item.actorId === event.target.value)
+          onChange(event.target.value, member ? memberLabel(member) : undefined)
+        }}>
+        {/* emptyLabel={false}: the value is always a member, so there is no empty choice. */}
+        {emptyLabel !== false && <option value="">{emptyLabel || (optional ? 'Assign to me' : 'Keep current owner')}</option>}
         {value && !items.some(item => item.actorId === value) && <option value={value}>{selectedLabel || (filter ? 'Selected owner' : 'Current owner')}</option>}
         {items.map(item => <option key={item.actorId} value={item.actorId}>{memberLabel(item)}</option>)}
       </Field>
@@ -78,9 +83,8 @@ export function LeadOwnerPicker({ value, onChange, disabled, label = 'Lead owner
           {next && <Action variant="text-button" disabled={disabled || resource.loading} onClick={() => setPages(current => [...current, next])}>More members</Action>}
         </div>
       )}
-      {!filter && <Action variant={compact ? 'icon-button' : 'text-button'} disabled={disabled || resource.loading} onClick={resource.reload}
-        aria-label={compact ? 'Refresh eligible members' : undefined} title={compact ? 'Refresh eligible members' : undefined}>
-        {compact ? <RefreshCw size={16} aria-hidden="true" /> : 'Refresh eligible members'}
+      {!filter && !compact && <Action variant="text-button" disabled={disabled || resource.loading} onClick={resource.reload}>
+        Refresh eligible members
       </Action>}
     </div>
   )
@@ -88,11 +92,25 @@ export function LeadOwnerPicker({ value, onChange, disabled, label = 'Lead owner
 
 /**
  * Where the lead came from (Trade show, Referral…), from the workspace's lead sources.
- * `currentLabel` names a saved source that is no longer active.
+ * `currentLabel` names a saved source that is no longer active. `onChange` gets the id and,
+ * when known, the source's name.
  */
 export function LeadSourcePicker({ value, onChange, disabled, currentLabel, emptyLabel = 'Not set', label = 'Lead source', filter = false }) {
   const workspace = useWorkspace()
   const sources = useLeadSourceOptions()
+  // After "Manage lead sources" (a new tab), the list reloads when this window is back in front.
+  const [managing, setManaging] = useState(false)
+  const reload = useRef(sources.reload)
+  useEffect(() => { reload.current = sources.reload })
+  useEffect(() => {
+    if (!managing) return
+    const refresh = () => {
+      setManaging(false)
+      reload.current?.()
+    }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [managing])
   if (!canSeeLeadSources(workspace)) return null
   const items = sources.data?.items || []
   const manage = !filter && canManageLeadSources(workspace)
@@ -102,7 +120,7 @@ export function LeadSourcePicker({ value, onChange, disabled, currentLabel, empt
       <ErrorNotice error={sources.error} retry={sources.reload} />
       <Field label={label} value={value || ''} disabled={disabled || sources.loading || Boolean(sources.error)}
         hint={!filter && empty && !value ? 'No lead sources yet.' : undefined}
-        onChange={event => onChange(event.target.value)}>
+        onChange={event => onChange(event.target.value, items.find(item => item.id === event.target.value)?.label)}>
         <option value="">{emptyLabel}</option>
         {value && !items.some(item => item.id === value) && <option value={value}>{currentLabel || 'Saved source'}</option>}
         {items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -110,13 +128,9 @@ export function LeadSourcePicker({ value, onChange, disabled, currentLabel, empt
       {manage && (
         <div className="lead-picker-actions">
           {/* A new tab, so a half-filled lead is not lost. */}
-          <TextLink to="/app/master-data?category=lead_source" target="_blank" rel="noreferrer">
+          <TextLink to="/app/master-data?category=lead_source" target="_blank" rel="noreferrer" onClick={() => setManaging(true)}>
             {empty ? 'Add lead sources' : 'Manage lead sources'}<span className="sr-only"> (opens in a new tab)</span>
           </TextLink>
-          <Action variant="icon-button" disabled={disabled || sources.loading} onClick={sources.reload}
-            aria-label="Refresh lead sources" title="Refresh lead sources">
-            <RefreshCw size={16} aria-hidden="true" />
-          </Action>
         </div>
       )}
     </div>
@@ -127,7 +141,7 @@ export function LeadSourcePicker({ value, onChange, disabled, currentLabel, empt
  * Client and client contact for a lead. `prefill` (an object, or a function read when
  * needed) fills in a new client's name and a new contact's name and email from the lead.
  */
-export function LeadClientPicker({ clientId, contactId, onChange, disabled, clientDisabled = false, allowClear = true, compact = false, prefill }) {
+export function LeadClientPicker({ clientId, contactId, onChange, disabled, clientDisabled = false, allowClear = true, compact = false, prefill, createdNote = 'Save to link it to the lead.', clientError }) {
   const workspace = useWorkspace()
   const [creating, setCreating] = useState(null)
   const [created, setCreated] = useState(null)
@@ -142,7 +156,7 @@ export function LeadClientPicker({ clientId, contactId, onChange, disabled, clie
   return (
     <div className={`lead-form-fields${compact ? ' lead-client-picker--compact' : ''}`}>
       <ReferenceSelect key={`clients:${choicesVersion}`} path={`${workspace.base}/clients`} label="Client" value={clientId}
-        query={{ state: 'active' }} required={!allowClear} disabled={disabled || clientDisabled} compact={compact}
+        query={{ state: 'active' }} required={!allowClear} disabled={disabled || clientDisabled} compact={compact} error={clientError}
         labelFor={item => [item.name, item.clientCode].filter(Boolean).join(' · ')}
         onChange={value => onChange(value, '')} />
       {compact ? <div className="lead-picker-actions">{createClient}{refreshChoices}</div> : createClient}
@@ -153,7 +167,7 @@ export function LeadClientPicker({ clientId, contactId, onChange, disabled, clie
           onChange={value => onChange(clientId, value)} />
       )}
       {clientId && workspace.can('contacts.add') && workspace.can('contacts.view') && workspace.writesAllowed && <Action variant="text-button" disabled={disabled} onClick={() => setCreating({ kind: 'contact', ...details() })}>Create a new contact</Action>}
-      {created && created.id === (created.kind === 'client' ? clientId : contactId) && <p className="notice" role="status">{created.name} was created and selected. Save to link it to the lead.</p>}
+      {created && created.id === (created.kind === 'client' ? clientId : contactId) && <p className="notice" role="status">{created.name} was created and selected. {createdNote}</p>}
       {!compact && refreshChoices}
       {creating && createPortal(creating.kind === 'client'
         ? <CreateLeadClient path={`${workspace.base}/clients`} name={creating.companyName || ''} close={() => setCreating(null)} saved={client => {

@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { Building2, FileText, Info, NotebookPen, Pencil, UsersRound } from 'lucide-react'
+import { Building, FileText, Info, NotebookText, Pencil, UsersRound } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { acceptedLead, leadChosenSourceLabel, leadFields, leadOwnerLabel, leadSourceLabel } from '../../services/leads'
@@ -16,7 +16,7 @@ function LeadCard({ icon: Icon, title, className = '', action, children }) {
   return (
     <section className={`panel lead-card ${className}`.trim()} aria-labelledby={headingId}>
       <div className="lead-card-heading">
-        <h2 id={headingId} className="lead-card-title"><Icon size={16} aria-hidden="true" />{title}</h2>
+        <h2 id={headingId} className="lead-card-title"><Icon size={17} aria-hidden="true" />{title}</h2>
         {action}
       </div>
       {children}
@@ -41,6 +41,8 @@ function InHandsDate({ value, stage }) {
 /**
  * The Overview tab: what the customer needs, how to reach them, who handles the lead, and the
  * team's notes. `onEditNotes` (when the member may edit) opens the editor at the notes.
+ * Two columns on wide screens: the request and the team's notes on the left, the people on the
+ * right. Narrow screens stack the cards with the contact second.
  */
 export function LeadOverview({ lead, onEditNotes }) {
   const workspace = useWorkspace()
@@ -52,44 +54,48 @@ export function LeadOverview({ lead, onEditNotes }) {
 
   return (
     <div className="lead-overview" role="tabpanel" aria-label="Overview">
-      <LeadCard icon={FileText} title="What they need" className="lead-card--requirement">
-        <RichText value={accepted.requirement || ''} />
-        <dl className="lead-facts lead-facts--inline">
-          <Fact label="Requested in-hands date"><InHandsDate value={accepted.requestedInHandsDate} stage={lead.stage} /></Fact>
-        </dl>
-      </LeadCard>
-      <LeadCard icon={UsersRound} title="Contact">
-        <dl className="lead-facts">
-          <Fact label="Company">{accepted.companyName || 'Not given'}</Fact>
-          <Fact label="Contact name">{accepted.contactName || 'Not given'}</Fact>
-          <Fact label="Email">{accepted.email ? <a className="app-link" href={`mailto:${accepted.email}`}>{accepted.email}</a> : 'Not given'}</Fact>
-          <Fact label="Phone">{accepted.phone ? <a className="app-link" href={phoneHref(accepted.phone)}>{formatNumber(accepted.phone)}</a> : 'Not given'}</Fact>
-        </dl>
-      </LeadCard>
-      <LeadCard icon={Building2} title="Team & client">
-        <dl className="lead-facts">
-          <Fact label="Lead owner">{leadOwnerLabel(lead)}</Fact>
-          <Fact label="Client">{!lead.clientId ? 'Not linked yet'
-            : client.data ? <TextLink to={`/app/clients/${lead.clientId}`}>{client.data.name}{client.data.status === 'archived' ? ' (archived)' : ''}</TextLink>
-              : client.loading ? 'Loading…' : workspace.can('clients.view') ? 'This client can’t be found' : 'Linked'}</Fact>
-          <Fact label="Client contact">{!lead.contactId ? 'Not chosen'
-            : contact.data ? `${contact.data.name}${contact.data.active === false ? ' (archived)' : ''}`
-              : contact.loading ? 'Loading…' : workspace.can('contacts.view') ? 'This contact can’t be found' : 'Chosen'}</Fact>
-        </dl>
-      </LeadCard>
-      <LeadCard icon={Info} title="About this lead">
-        <dl className="lead-facts">
-          {canSeeLeadSources(workspace) && <Fact label="Lead source">{leadChosenSourceLabel(lead)}</Fact>}
-          <Fact label="Came in through">{leadSourceLabel(lead.source)}</Fact>
-          <Fact label="Added">{dateLabel(lead.createdAt)}</Fact>
-        </dl>
-      </LeadCard>
-      <LeadCard icon={NotebookPen} title="Team notes" className="lead-card--notes"
-        action={onEditNotes && <Action variant="text-button" onClick={onEditNotes}>
-          <Pencil size={14} aria-hidden="true" />{hasNotes ? 'Edit notes' : 'Add a note'}
-        </Action>}>
-        {hasNotes ? <RichText value={lead.notesHtml} /> : <p className="muted">No notes yet. Only your team can see notes.</p>}
-      </LeadCard>
+      <div className="lead-overview-main">
+        <LeadCard icon={FileText} title="What they need" className="lead-card--requirement">
+          <RichText value={accepted.requirement || ''} />
+          <dl className="lead-facts lead-facts--inline">
+            <Fact label="Requested in-hands date"><InHandsDate value={accepted.requestedInHandsDate} stage={lead.stage} /></Fact>
+          </dl>
+        </LeadCard>
+        <LeadCard icon={NotebookText} title="Team notes" className="lead-card--notes"
+          action={onEditNotes && <Action variant="text-button" onClick={onEditNotes}>
+            <Pencil size={14} aria-hidden="true" />{hasNotes ? 'Edit notes' : 'Add a note'}
+          </Action>}>
+          {hasNotes ? <RichText value={lead.notesHtml} /> : <p className="muted">No notes yet. Only your team can see notes.</p>}
+        </LeadCard>
+        <LeadCard icon={Info} title="About this lead" className="lead-card--about">
+          <dl className="lead-facts lead-facts--3">
+            {canSeeLeadSources(workspace) && <Fact label="Lead source">{leadChosenSourceLabel(lead)}</Fact>}
+            <Fact label="Came in through">{leadSourceLabel(lead.source)}</Fact>
+            <Fact label="Added">{dateLabel(lead.createdAt)}</Fact>
+          </dl>
+        </LeadCard>
+      </div>
+      <div className="lead-overview-side">
+        <LeadCard icon={UsersRound} title="Contact" className="lead-card--contact">
+          <dl className="lead-facts lead-facts--2">
+            <Fact label="Company">{accepted.companyName || 'Not given'}</Fact>
+            <Fact label="Contact name">{accepted.contactName || 'Not given'}</Fact>
+            <Fact label="Email">{accepted.email ? <a className="app-link" href={`mailto:${accepted.email}`}>{accepted.email}</a> : 'Not given'}</Fact>
+            <Fact label="Phone">{accepted.phone ? <a className="app-link" href={phoneHref(accepted.phone)}>{formatNumber(accepted.phone)}</a> : 'Not given'}</Fact>
+          </dl>
+        </LeadCard>
+        <LeadCard icon={Building} title="Team & client" className="lead-card--team">
+          <dl className="lead-facts lead-facts--2">
+            <Fact label="Lead owner">{leadOwnerLabel(lead)}</Fact>
+            <Fact label="Client">{!lead.clientId ? 'Not linked yet'
+              : client.data ? <TextLink to={`/app/clients/${lead.clientId}`}>{client.data.name}{client.data.status === 'archived' ? ' (archived)' : ''}</TextLink>
+                : client.loading ? 'Loading…' : workspace.can('clients.view') ? 'This client can’t be found' : 'Linked'}</Fact>
+            <Fact label="Client contact">{!lead.contactId ? 'Not chosen'
+              : contact.data ? `${contact.data.name}${contact.data.active === false ? ' (archived)' : ''}`
+                : contact.loading ? 'Loading…' : workspace.can('contacts.view') ? 'This contact can’t be found' : 'Chosen'}</Fact>
+          </dl>
+        </LeadCard>
+      </div>
     </div>
   )
 }
@@ -101,7 +107,7 @@ export function LeadSubmission({ lead }) {
     <section className="panel lead-submission" role="tabpanel" aria-label="Original submission">
       <h2>Original submission</h2>
       <p className="muted">What was first sent or entered. Later fixes show in Overview; this copy never changes.</p>
-      <dl className="lead-facts lead-facts--grid">
+      <dl className="lead-facts lead-facts--grid lead-facts--3">
         {Object.entries(leadFields).filter(([key]) => key !== 'requirement').map(([key, label]) => (
           <Fact key={key} label={label}>
             {key === 'requestedInHandsDate' ? (value[key] ? calendarDateLabel(value[key]) : 'Not given')

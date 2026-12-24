@@ -1,11 +1,12 @@
 import { useResource } from '../../hooks/useResource'
-import { acceptedLead, leadFieldLabel, leadFields, leadSourceId, leadStages } from '../../services/leads'
+import { acceptedLead, leadChosenSourceLabel, leadFieldLabel, leadFields, leadOwnerLabel, leadSourceId, leadStages } from '../../services/leads'
+import { calendarDateLabel } from '../../utils/format'
 import { formatNumber } from '../../utils/phone'
 import { hasRichTextContent } from '../../utils/richText'
 import { RichText } from '../common/RichText'
 import { Action, ErrorNotice, Loading } from '../workspace/Elements'
 
-// Saved choices are ids; the table says whether one is set rather than showing the id.
+// Saved choices are ids. The table shows their names when known, and never the id.
 const choiceFields = ['ownerId', 'clientId', 'contactId', 'acquisitionSourceId']
 // Formatted text is shown as formatted text.
 const richFields = ['requirement', 'notesHtml']
@@ -25,39 +26,50 @@ function currentValue(lead, field) {
   return lead[field] ?? ''
 }
 
-function choiceText(value, other) {
-  if (!value) return 'Not set'
-  return other && other !== value ? 'A different choice' : 'Set'
-}
-
-export function LeadConflictReview({ error, path, draft, onReview }) {
-  const active = error?.status === 409
+/**
+ * Shown after a save fails because someone else changed the lead. `labels` names the choices
+ * the form knows about ({ ownerId: { [id]: name } }); the latest lead names its own.
+ */
+export function LeadConflictReview({ error, path, draft, labels = {}, onReview }) {
+  // A 409 that lists missing project details is not a conflict; the conversion dialog shows it.
+  const active = error?.status === 409 && error.code !== 'INQUIRY_CONVERSION_INCOMPLETE'
   const current = useResource(active ? path : null)
   if (!active) return null
-  const rows = current.data ? Object.entries(draft)
+  const latest = current.data
+  const rows = latest ? Object.entries(draft)
     .filter(([field]) => !draftOnly.includes(field))
-    .filter(([field, value]) => String(comparable(field, currentValue(current.data, field))) !== String(comparable(field, value))) : []
+    .filter(([field, value]) => String(comparable(field, currentValue(latest, field))) !== String(comparable(field, value))) : []
+  const names = latest ? {
+    ...labels,
+    ownerId: { ...labels.ownerId, ...(latest.ownerId && { [latest.ownerId]: leadOwnerLabel(latest) }) },
+    acquisitionSourceId: { ...labels.acquisitionSourceId, ...(leadSourceId(latest) && { [leadSourceId(latest)]: leadChosenSourceLabel(latest) }) },
+  } : labels
+  function show(field, value, other, fallback) {
+    if (richFields.includes(field)) return comparable(field, value) ? <RichText value={value} /> : 'Not set'
+    if (!value) return 'Not set'
+    if (field === 'requestedInHandsDate') return calendarDateLabel(value)
+    if (choiceFields.includes(field)) return names[field]?.[value] || (other && other !== value ? fallback : 'Set')
+    return value
+  }
   return (
     <section className="notice lead-conflict" aria-label="Review lead conflict">
       <h3>Someone else changed this lead</h3>
       <p>Your edits are kept. Check the latest values below, then save again.</p>
       <ErrorNotice error={current.error} retry={current.reload} />
-      {current.loading ? <Loading variant="inline" label="Loading the latest lead…" /> : current.data && <>
-        <p>Stage now: <strong>{leadStages[current.data.stage]?.label || 'Unknown'}</strong></p>
+      {current.loading ? <Loading variant="inline" label="Loading the latest lead…" /> : latest && <>
+        <p>Stage now: <strong>{leadStages[latest.stage]?.label || 'Unknown'}</strong></p>
         {rows.length ? <div className="table-scroll"><table className="data-table">
-          <thead><tr><th scope="col">Field</th><th scope="col">Saved now</th><th scope="col">Yours</th></tr></thead>
+          <thead><tr><th scope="col">Field</th><th scope="col">Your edit</th><th scope="col">Latest</th></tr></thead>
           <tbody>{rows.map(([field, value]) => {
-            const saved = currentValue(current.data, field)
+            const saved = currentValue(latest, field)
             return <tr key={field}>
               <th scope="row">{leadFieldLabel(field)}</th>
-              <td>{richFields.includes(field) ? (comparable(field, saved) ? <RichText value={saved} /> : 'Not set')
-                : choiceFields.includes(field) ? choiceText(saved, value) : saved || 'Not set'}</td>
-              <td>{richFields.includes(field) ? (comparable(field, value) ? <RichText value={value} /> : 'Not set')
-                : choiceFields.includes(field) ? (value ? 'Your choice' : 'Not set') : value || 'Not set'}</td>
+              <td>{show(field, value, saved, 'Your choice')}</td>
+              <td>{show(field, saved, value, 'A different choice')}</td>
             </tr>
           })}</tbody>
         </table></div> : <p>None of the fields you can edit look different. The stage or another setting changed.</p>}
-        <Action variant="secondary" onClick={() => onReview(current.data)}>Use latest revision and keep my edits</Action>
+        <Action variant="secondary" onClick={() => onReview(latest)}>Use latest revision and keep my edits</Action>
       </>}
     </section>
   )

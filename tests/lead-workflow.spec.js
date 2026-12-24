@@ -14,7 +14,7 @@ const base = `/api/v1/organizations/${org}`
 const path = `${base}/inquiries/${id}`
 const grants = ['inquiries.view', 'inquiries.add', 'inquiries.edit', 'projects.view', 'projects.add', 'projects.edit', 'clients.view', 'clients.add', 'contacts.view', 'contacts.add', 'master_data.view']
 const sample = {
-  _id: id, revision: 2, stage: 'reviewing', source: 'manual', ownerId: member,
+  _id: id, revision: 2, stage: 'new', source: 'manual', ownerId: member,
   submitted: { companyName: 'Original company', contactName: 'Alex Smith', email: 'alex@example.com', phone: '+91 9876543210', requirement: '<p>100 <strong>branded shirts</strong></p>', requestedInHandsDate: '2026-12-10' },
   corrections: { companyName: 'Acme Studio' }, createdAt: '2026-11-20T12:00:00.000Z',
 }
@@ -79,10 +79,18 @@ async function setup(page, options = {}) {
         ...(body.ownerId ? { ownerId: body.ownerId } : {}),
         ...(Object.hasOwn(body, 'notesHtml') ? { notesHtml: body.notesHtml } : {}),
         ...(Object.hasOwn(body, 'acquisitionSourceId') ? { acquisitionSourceId: body.acquisitionSourceId } : {}),
-        ...(body.transition ? { stage: ({ review: 'reviewing', qualify: 'qualified', return: 'reviewing', close: 'closed', reopen: 'reviewing' })[body.transition.action], ...(body.transition.action === 'close' ? { closeReason: body.transition.reason } : {}) } : {}) }
+        ...(body.transition ? { stage: ({ close: 'closed', reopen: 'new' })[body.transition.action], ...(body.transition.action === 'close' ? { closeReason: body.transition.reason } : {}) } : {}) }
       return reply({ type: 'inquiry', targetId: id, revision: state.lead.revision })
     }
     if (url.pathname === `${path}/convert` && method === 'POST') {
+      // Like the server: a new lead only, at its current revision, with every missing detail listed at once.
+      const body = request.postDataJSON()
+      if (state.lead.stage !== 'new' || body.expectedRevision !== state.lead.revision) return route.fulfill({ status: 409, json: { error: { code: 'INQUIRY_CONFLICT', message: 'Lead changed' } } })
+      const missing = [
+        ...(!state.lead.clientId ? [{ field: 'clientId', code: 'REQUIRED', message: 'Select an active Client on the Lead.' }] : []),
+        ...(options.ownerRequired && !body.ownerId ? [{ field: 'ownerId', code: 'REQUIRED', message: 'Select an active organization member as Project owner.' }] : []),
+      ]
+      if (missing.length) return route.fulfill({ status: 409, json: { error: { code: 'INQUIRY_CONVERSION_INCOMPLETE', message: 'Complete the missing Project details and retry.', fields: missing } } })
       state.lead = { ...state.lead, stage: 'converted', revision: state.lead.revision + 1, projectId: '507f1f77bcf86cd799439055' }
       return reply({ type: 'project', targetId: state.lead.projectId, reference: 'PRJ-0123ABCD', revision: 0 })
     }
@@ -115,7 +123,7 @@ test('list links to accepted details, preserves original submission, and renders
   await expect(page.getByRole('tabpanel')).toContainText('100 branded shirts')
 })
 
-test('combined save sends only changed captures, explicit owner/client/contact, and qualification', async ({ page }) => {
+test('combined save sends only changed captures and explicit owner/client/contact', async ({ page }) => {
   const state = await setup(page)
   await page.goto(`/app/leads/${id}`)
   await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
@@ -124,13 +132,12 @@ test('combined save sends only changed captures, explicit owner/client/contact, 
   await choose(page, 'Lead owner', 'Sam Taylor', dialog)
   await choose(page, 'Client', 'Acme Client · CL-000001', dialog)
   await choose(page, 'Client contact', 'Chris Jones', dialog)
-  await choose(page, 'Stage change', 'Mark qualified', dialog)
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.writes).toHaveLength(1)
-  expect(state.writes[0].body).toEqual({ expectedRevision: 2, corrections: { companyName: 'Acme Updated' }, ownerId: '507f1f77bcf86cd799439098', clientId, contactId, transition: { action: 'qualify' } })
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, corrections: { companyName: 'Acme Updated' }, ownerId: '507f1f77bcf86cd799439098', clientId, contactId })
   await expect(page.getByRole('heading', { name: 'Acme Updated' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Convert to project', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create project', exact: true })).toBeVisible()
 })
 
 for (const grant of ['inquiries.add', 'inquiries.create']) {
@@ -181,7 +188,7 @@ test('lead phone formats existing values without creating a correction and resto
   await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   await phone.fill('2125550199')
   await expect(phone).toHaveValue('212-555-0199')
-  await dialog.getByRole('button', { name: 'Clear', exact: true }).click()
+  await phone.fill('4155550123')
   await expect(phone).toHaveValue('415-555-0123')
   await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   await dialog.getByLabel('Company name', { exact: true }).fill('Acme Updated')
@@ -203,11 +210,11 @@ test('the Add lead button is hidden without Add permission', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Add lead', exact: true })).toHaveCount(0)
 })
 
-test('a correction raced by qualification is kept and saves on the qualified lead', async ({ page }) => {
+test('a correction raced by another edit is kept and saves on the latest lead', async ({ page }) => {
   const state = await setup(page, { mutate: async ({ state, route, url }) => {
     if (url.pathname === path && state.writes.length === 1) {
-      state.lead = { ...state.lead, revision: 3, stage: 'qualified' }
-      await route.fulfill({ status: 409, json: { error: { code: 'INQUIRY_CONFLICT', message: 'Lead was qualified' } } })
+      state.lead = { ...state.lead, revision: 3, corrections: { ...state.lead.corrections, contactName: 'Jamie Lee' } }
+      await route.fulfill({ status: 409, json: { error: { code: 'INQUIRY_CONFLICT', message: 'Lead changed' } } })
       return true
     }
   } })
@@ -240,37 +247,32 @@ test('close requires a reason and leaves a closed lead with only reopen and note
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('Customer postponed the event')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Edit lead', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Convert to project', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Create project', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reopen lead', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Edit notes', exact: true })).toBeVisible()
 })
 
-test('qualified lead waits for a client and allows first client selection', async ({ page }) => {
-  const state = await setup(page, { lead: { stage: 'qualified' } })
+test('a new lead can link a first client from Edit lead', async ({ page }) => {
+  const state = await setup(page)
   await page.goto(`/app/leads/${id}`)
-  await expect(page.getByText('Waiting for client selection', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Convert to project', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Select client', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit lead' })
-  await expect(dialog.getByLabel('Company name', { exact: true })).toBeEnabled()
   await choose(page, 'Client', 'Acme Client · CL-000001', dialog)
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.writes[0].body).toEqual({ expectedRevision: 2, clientId })
 })
 
-test('qualified client replacement requires returning with a reason', async ({ page }) => {
-  const state = await setup(page, { lead: { stage: 'qualified', clientId, contactId } })
+test('a new lead can clear its client with no stage change', async ({ page }) => {
+  const state = await setup(page, { lead: { clientId, contactId } })
   await page.goto(`/app/leads/${id}`)
   await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit lead' })
-  await expect(dialog.getByRole('button', { name: 'Client', exact: true })).toBeDisabled()
-  await choose(page, 'Stage change', 'Return to reviewing', dialog)
+  await expect(dialog.getByRole('button', { name: 'Client', exact: true })).toBeEnabled()
   await choose(page, 'Client', 'Not set', dialog)
-  await dialog.getByLabel('Reason', { exact: true }).fill('Review client identity')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(state.writes[0].body).toEqual({ expectedRevision: 2, clientId: null, transition: { action: 'return', reason: 'Review client identity' } })
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, clientId: null })
 })
 
 test('revision conflict keeps explicit edits, refreshes untouched values, and uses a fresh request key', async ({ page }) => {
@@ -292,11 +294,6 @@ test('revision conflict keeps explicit edits, refreshes untouched values, and us
   await dialog.getByRole('button', { name: 'Use latest revision and keep my edits' }).click()
   await expect(dialog.getByLabel('Company name', { exact: true })).toHaveValue('My edit')
   await expect(dialog.getByLabel('Email address', { exact: true })).toHaveValue('latest@example.com')
-  await dialog.getByRole('button', { name: 'Clear', exact: true }).click()
-  await expect(dialog.getByLabel('Company name', { exact: true })).toHaveValue('Acme Studio')
-  await expect(dialog.getByLabel('Email address', { exact: true })).toHaveValue('latest@example.com')
-  await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-  await dialog.getByLabel('Company name', { exact: true }).fill('My edit')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.writes[1].body).toEqual({ expectedRevision: 3, corrections: { companyName: 'My edit' } })
@@ -323,40 +320,85 @@ test('uncertain save locks edits and retries exactly the original UUID and body'
   expect(state.writes[0].key).toMatch(/^[\da-f-]{36}$/)
 })
 
-test('conversion copies only the supported command and follows the returned immutable project reference', async ({ page }) => {
-  const state = await setup(page, { lead: { stage: 'qualified', clientId } })
+test('creating the project sends only the supported command and opens the new project', async ({ page }) => {
+  const state = await setup(page, { lead: { clientId } })
   await page.goto(`/app/leads/${id}`)
-  await page.getByRole('button', { name: 'Convert to project', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Convert lead to project' })
+  await expect(page.getByRole('region', { name: 'Lead progress' })).toContainText('Next: create the project')
+  await page.getByRole('button', { name: 'Create project', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create project' })
   await dialog.getByLabel('Project name').fill('Acme launch')
-  await dialog.getByRole('button', { name: 'Convert to project', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(state.writes[0].body).toEqual({ expectedRevision: 2, name: 'Acme launch' })
-  await expect(page.getByText('Converted to project · PRJ-0123ABCD')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Open project' })).toHaveAttribute('href', '/app/projects/PRJ-0123ABCD')
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click()
+  await expect(page).toHaveURL('/app/projects/PRJ-0123ABCD')
+  expect(state.writes.map(item => item.body)).toEqual([{ expectedRevision: 2, name: 'Acme launch' }])
+  await expect(page.getByText('Project created. Now add the products your client wants.')).toBeVisible()
 })
 
-test('conversion with an unknown outcome retries the same command exactly once', async ({ page }) => {
-  const state = await setup(page, { lead: { stage: 'qualified', clientId }, mutate: async ({ state, route, url }) => {
+test('a lead with no client picks one while creating the project', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto(`/app/leads/${id}`)
+  await page.getByRole('button', { name: 'Create project', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create project' })
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click()
+  await expect(dialog.getByText('Choose a client for this project.')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Client', exact: true })).toHaveAttribute('aria-invalid', 'true')
+  await choose(page, 'Client', 'Acme Client · CL-000001', dialog)
+  await choose(page, 'Client contact', 'Chris Jones', dialog)
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click()
+  await expect(page).toHaveURL('/app/projects/PRJ-0123ABCD')
+  expect(state.writes.map(item => [item.method, item.body])).toEqual([
+    ['POST', { expectedRevision: 2, name: 'Acme Studio' }],
+    ['PATCH', { expectedRevision: 2, clientId, contactId }],
+    ['POST', { expectedRevision: 3, name: 'Acme Studio' }],
+  ])
+})
+
+test('missing project details are shown together and can be fixed in place', async ({ page }) => {
+  const state = await setup(page, { ownerRequired: true })
+  await page.goto(`/app/leads/${id}`)
+  await page.getByRole('button', { name: 'Create project', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create project' })
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click()
+  await expect(dialog.getByText('Choose a client for this project.')).toBeVisible()
+  await expect(dialog.getByText('Select an active organization member as Project owner.')).toBeVisible()
+  await expect(dialog.getByRole('region', { name: 'Review lead conflict' })).toHaveCount(0)
+  await choose(page, 'Client', 'Acme Client · CL-000001', dialog)
+  await choose(page, 'Project owner', 'Sam Taylor', dialog)
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click()
+  await expect(page).toHaveURL('/app/projects/PRJ-0123ABCD')
+  expect(state.writes.at(-1).body).toEqual({ expectedRevision: 3, name: 'Acme Studio', ownerId: sam })
+})
+
+test('without project access the lead stays open and links its new project', async ({ page }) => {
+  await setup(page, { lead: { clientId }, grants: grants.filter(key => key !== 'projects.view') })
+  await page.goto(`/app/leads/${id}`)
+  await page.getByRole('button', { name: 'Create project', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Create project' }).getByRole('button', { name: 'Create project', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Project PRJ-0123ABCD created from this lead.' })).toBeVisible()
+  await expect(page).toHaveURL(`/app/leads/${id}`)
+  await expect(page.getByText('Converted to project · PRJ-0123ABCD')).toBeVisible()
+})
+
+test('creating a project with an unknown outcome retries the same command exactly once', async ({ page }) => {
+  const state = await setup(page, { lead: { clientId }, mutate: async ({ state, route, url }) => {
     if (url.pathname === `${path}/convert` && state.writes.length === 1) {
       await route.fulfill({ status: 503, json: { error: { message: 'Conversion outcome unavailable' } } })
       return true
     }
   } })
   await page.goto(`/app/leads/${id}`)
-  await page.getByRole('button', { name: 'Convert to project', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Convert lead to project' })
-  await dialog.getByRole('button', { name: 'Convert to project', exact: true }).click()
+  await page.getByRole('button', { name: 'Create project', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create project' })
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click()
   await expect(dialog.getByLabel('Project name')).toBeDisabled()
   await page.getByRole('button', { name: 'Dismiss error', exact: true }).click()
   await dialog.getByRole('button', { name: 'Retry same request', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL('/app/projects/PRJ-0123ABCD')
   expect(state.writes).toHaveLength(2)
   expect(state.writes[1]).toEqual(state.writes[0])
 })
 
 test('competing conversion reloads the already converted lead without creating another project', async ({ page }) => {
-  const state = await setup(page, { lead: { stage: 'qualified', clientId }, mutate: async ({ state, route, url }) => {
+  const state = await setup(page, { lead: { clientId }, mutate: async ({ state, route, url }) => {
     if (url.pathname === `${path}/convert`) {
       state.lead = { ...state.lead, stage: 'converted', revision: 3, projectId: '507f1f77bcf86cd799439055' }
       await route.fulfill({ status: 409, json: { error: { code: 'INQUIRY_CONFLICT', message: 'Already converted' } } })
@@ -364,9 +406,9 @@ test('competing conversion reloads the already converted lead without creating a
     }
   } })
   await page.goto(`/app/leads/${id}`)
-  await page.getByRole('button', { name: 'Convert to project', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Convert lead to project' })
-  await dialog.getByRole('button', { name: 'Convert to project', exact: true }).click()
+  await page.getByRole('button', { name: 'Create project', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create project' })
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click()
   await dialog.getByRole('button', { name: 'Use latest revision and keep my edits' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText('This lead was already converted. Latest details loaded.')).toBeVisible()
@@ -392,7 +434,7 @@ for (const access of [{ name: 'view only', grants: ['inquiries.view'] }, { name:
     await page.goto(`/app/leads/${id}`)
     await expect(page.getByRole('heading', { name: 'Acme Studio' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Edit lead', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Convert to project', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Create project', exact: true })).toHaveCount(0)
     await page.getByRole('tab', { name: 'Activity', exact: true }).click()
     await expect(page.getByText('Review started', { exact: true })).toBeVisible()
     expect(state.writes).toHaveLength(0)
@@ -451,9 +493,9 @@ test('owner filtering resets a cursor bound to the previous owner', async ({ pag
   await page.route(`**${base}/inquiries?**`, route => route.fulfill({ json: { data: { items: [state.lead], next } } }))
   await page.goto('/app/leads')
   await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Lead owner filter', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Lead owner', exact: true })).toBeVisible()
   const request = page.waitForRequest(request => new URL(request.url()).searchParams.get('ownerId') === member)
-  await choose(page, 'Lead owner filter', 'Alex Smith')
+  await choose(page, 'Lead owner', 'Alex Smith')
   expect(new URL((await request).url()).searchParams.has('before')).toBe(false)
 })
 
@@ -515,17 +557,15 @@ test('intake settings say whether the form is on, and the owner can turn it on',
   expect(state.writes[0]).toMatchObject({ path: `${base}/inquiry-form`, body: { expectedRevision: 3, enabled: true } })
 })
 
-test('a new lead starts its review in one click and shows the next step', async ({ page }) => {
-  const state = await setup(page, { lead: { stage: 'new' } })
+test('a new lead shows two steps and points straight at creating the project', async ({ page }) => {
+  await setup(page)
   await page.goto(`/app/leads/${id}`)
   const progress = page.getByRole('region', { name: 'Lead progress' })
+  await expect(progress.locator('.lead-step')).toHaveText(['1New', '2Project'])
   await expect(progress.locator('[aria-current="step"]')).toContainText('New')
-  await expect(progress).toContainText('Next: review the request')
-  await page.getByRole('button', { name: 'Start reviewing', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Review started.' })).toBeVisible()
-  expect(state.writes.map(item => item.body)).toEqual([{ expectedRevision: 2, transition: { action: 'review' } }])
-  await expect(progress.locator('[aria-current="step"]')).toContainText('Reviewing')
-  await expect(page.getByRole('button', { name: 'Mark qualified', exact: true })).toBeVisible()
+  await expect(progress).toContainText('Next: create the project')
+  await expect(page.getByRole('button', { name: 'Start reviewing', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Create project', exact: true })).toBeVisible()
 })
 
 test('closing from the lead page offers common reasons and explains it can be reopened', async ({ page }) => {
@@ -563,34 +603,48 @@ test('the overview shows owner names and contact links, never raw ids', async ({
 
 test('list filters stay in the address and come back from a lead', async ({ page }) => {
   const state = await setup(page)
-  await page.goto('/app/leads?stage=reviewing')
-  await expect(page.getByRole('group', { name: 'Lead stage' }).getByRole('button', { name: 'Reviewing', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(() => state.requests.filter(item => item.url.pathname === `${base}/inquiries`).at(-1)?.url.searchParams.get('stage')).toBe('reviewing')
+  await page.goto('/app/leads?stage=new')
+  await expect(page.getByRole('group', { name: 'Lead stage' }).getByRole('button', { name: 'New', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => state.requests.filter(item => item.url.pathname === `${base}/inquiries`).at(-1)?.url.searchParams.get('stage')).toBe('new')
   await expect(page.getByRole('cell', { name: 'Alex Smith', exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Acme Studio', exact: true }).click()
   await expect(page).toHaveURL(`/app/leads/${id}`)
   await page.getByRole('link', { name: 'Back to leads', exact: true }).click()
-  await expect(page).toHaveURL('/app/leads?stage=reviewing')
-  await expect(page.getByRole('group', { name: 'Lead stage' }).getByRole('button', { name: 'Reviewing', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page).toHaveURL('/app/leads?stage=new')
+  await expect(page.getByRole('group', { name: 'Lead stage' }).getByRole('button', { name: 'New', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('searchbox', { name: 'Search leads' }).fill('Acme')
   await expect(page).toHaveURL(/[?&]q=Acme/)
   await page.getByRole('button', { name: 'Clear filters', exact: true }).first().click()
   await expect(page).toHaveURL(/\/app\/leads\??$/)
 })
 
-test('a failed Add lead names the fields to fix and each name jumps to its field', async ({ page }) => {
+test('Add lead asks for at least one detail and names fields to fix', async ({ page }) => {
   const state = await setup(page)
   await page.goto('/app/leads')
   await page.getByRole('button', { name: 'Add lead', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add lead' })
+  await expect(dialog).toContainText('Save what you know now. You can fill in the rest later.')
   await dialog.getByRole('button', { name: 'Add lead', exact: true }).click()
   const summary = dialog.locator('.lead-form-errors')
-  await expect(summary).toContainText('Check these 4 fields')
+  await expect(summary).toContainText('Fix 1 field: Company name')
+  await expect(dialog.getByText('Enter at least one detail, like the company name.')).toBeVisible()
+  await dialog.getByLabel('Email address', { exact: true }).fill('alex@')
+  await dialog.getByRole('button', { name: 'Add lead', exact: true }).click()
+  await expect(summary).toContainText('Fix 1 field: Email address')
   await summary.getByRole('button', { name: 'Email address' }).click()
   await expect(dialog.getByLabel('Email address', { exact: true })).toBeFocused()
-  await summary.getByRole('button', { name: 'Requirement' }).click()
-  await expect(dialog.getByRole('textbox', { name: 'Requirement' })).toBeFocused()
   expect(state.writes).toHaveLength(0)
+})
+
+test('Add lead saves with only some details and leaves the empty ones out', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto('/app/leads')
+  await page.getByRole('button', { name: 'Add lead', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add lead' })
+  await dialog.getByLabel('Company name', { exact: true }).fill('Walk-in company')
+  await dialog.getByRole('button', { name: 'Add lead', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.writes[0].body).toEqual({ companyName: 'Walk-in company' })
 })
 
 test('adding a lead confirms it with a link to the new lead', async ({ page }) => {
@@ -607,16 +661,17 @@ test('adding a lead confirms it with a link to the new lead', async ({ page }) =
   await expect(page.getByRole('status').filter({ hasText: 'Lead added.' }).getByRole('link', { name: 'Open lead' })).toHaveAttribute('href', `/app/leads/${id}`)
 })
 
-test('emptying a saved phone and in-hands date removes them', async ({ page }) => {
+test('emptying saved details removes them', async ({ page }) => {
   const state = await setup(page)
   await page.goto(`/app/leads/${id}`)
   await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit lead' })
   await dialog.getByLabel('Phone', { exact: true }).fill('')
   await dialog.getByLabel('Requested in-hands date', { exact: true }).fill('')
+  await dialog.getByLabel('Email address', { exact: true }).fill('')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(dialog).toHaveCount(0)
-  expect(state.writes[0].body).toEqual({ expectedRevision: 2, corrections: { phone: null, requestedInHandsDate: null } })
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, corrections: { email: null, phone: null, requestedInHandsDate: null } })
   const overview = page.getByRole('tabpanel', { name: 'Overview' })
   await expect(overview.locator('dt', { hasText: 'Phone' }).locator('xpath=following-sibling::dd[1]')).toHaveText('Not given')
   await expect(overview.locator('dt', { hasText: 'Requested in-hands date' }).locator('xpath=following-sibling::dd[1]')).toHaveText('Not given')
@@ -636,9 +691,9 @@ test('a closed lead can be reopened with a reason, sent on its own', async ({ pa
   await dialog.getByRole('button', { name: 'Reopen lead', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   expect(state.writes.map(item => item.body)).toEqual([{ expectedRevision: 2, transition: { action: 'reopen', reason: 'Customer came back' } }])
-  await expect(page.getByRole('status').filter({ hasText: 'Lead reopened.' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Lead progress' }).locator('[aria-current="step"]')).toContainText('Reviewing')
-  await expect(page.getByRole('button', { name: 'Mark qualified', exact: true })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Lead reopened. It is back in New.' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Lead progress' }).locator('[aria-current="step"]')).toContainText('New')
+  await expect(page.getByRole('button', { name: 'Create project', exact: true })).toBeVisible()
 })
 
 test('team notes and the lead source save from the lead page and show in the overview', async ({ page }) => {
@@ -683,16 +738,18 @@ test('a converted lead keeps its details, but its notes can still change', async
   expect(state.writes[0].body).toEqual({ expectedRevision: 2, notesHtml: '<p>Repeat order likely in March</p>' })
 })
 
-test('a qualified lead can be corrected without going back to reviewing', async ({ page }) => {
-  const state = await setup(page, { lead: { stage: 'qualified', clientId } })
+test('a closed lead keeps its details and client; only notes and source can change', async ({ page }) => {
+  const state = await setup(page, { lead: { stage: 'closed', closeReason: 'Duplicate lead', clientId } })
   await page.goto(`/app/leads/${id}`)
-  await page.getByRole('button', { name: 'Edit lead', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit notes', exact: true }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Edit lead' })
-  await expect(dialog).toContainText('The client is locked once a lead is qualified')
-  await dialog.getByLabel('Email address', { exact: true }).fill('orders@acme.example')
+  await expect(dialog.getByLabel('Email address', { exact: true })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Client', exact: true })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Stage change', exact: true })).toHaveCount(0)
+  await dialog.getByRole('textbox', { name: 'Team notes' }).fill('Same customer as the March lead')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(dialog).toHaveCount(0)
-  expect(state.writes[0].body).toEqual({ expectedRevision: 2, corrections: { email: 'orders@acme.example' } })
+  expect(state.writes[0].body).toEqual({ expectedRevision: 2, notesHtml: '<p>Same customer as the March lead</p>' })
 })
 
 test('adding a lead can include team notes and a lead source', async ({ page }) => {
@@ -735,7 +792,7 @@ test('the list shows each lead’s contact, owner and needed-by date, and filter
   await expect(search).toHaveAttribute('placeholder', 'Company, contact or email…')
   await search.fill('alex@example')
   await expect.poll(() => state.requests.filter(item => item.url.pathname === `${base}/inquiries`).at(-1)?.url.searchParams.get('search')).toBe('alex@example')
-  await choose(page, 'Lead source filter', 'Trade show')
+  await choose(page, 'Lead source', 'Trade show')
   await expect.poll(() => state.requests.filter(item => item.url.pathname === `${base}/inquiries`).at(-1)?.url.searchParams.get('acquisitionSourceId')).toBe(tradeShow)
   await expect(page).toHaveURL(new RegExp(`source=${tradeShow}`))
 })

@@ -14,13 +14,13 @@ const leadsSummary = {
   scope: 'all_filtered_inquiries',
   total: '12',
   active: '7',
-  byStage: { new: '3', reviewing: '2', qualified: '2', closed: '3', converted: '2' },
+  byStage: { new: '7', closed: '3', converted: '2' },
   bySource: { public: '5', manual: '7' },
 }
-const lead = { id: '507f1f77bcf86cd799439022', companyName: 'Acme Studio', stage: 'qualified', source: 'public', acquisitionSourceId: null, owner, revision: 1, createdAt: '2026-12-01T10:00:00.000Z' }
+const lead = { id: '507f1f77bcf86cd799439022', companyName: 'Acme Studio', stage: 'new', source: 'public', acquisitionSourceId: null, owner, revision: 1, createdAt: '2026-12-01T10:00:00.000Z' }
 const workloadRow = {
   owner, total: '5', active: '3',
-  byStage: { new: '1', reviewing: '1', qualified: '1', closed: '1', converted: '1' },
+  byStage: { new: '3', closed: '1', converted: '1' },
   drillDown: { view: 'pipeline', ownerId }, assignmentGrantsAuthority: false,
 }
 const project = { id: '507f1f77bcf86cd799439044', reference: 'PRJ-0000000A', name: 'Spring launch', clientId: '507f1f77bcf86cd799439055', revision: 3 }
@@ -127,18 +127,18 @@ test('the leads report shows totals, keeps filters in the address and sends only
 
   await page.getByRole('searchbox', { name: 'Search leads' }).fill('Acme')
   await page.getByRole('button', { name: 'Stage', exact: true }).click()
-  await page.getByRole('option', { name: 'Qualified', exact: true }).click()
+  await page.getByRole('option', { name: 'Converted', exact: true }).click()
   await page.getByLabel('Added from').fill('2026-12-01')
   await page.getByLabel('Added to').fill('2026-12-31')
   await expect(page).toHaveURL(/q=Acme/)
-  await expect(page).toHaveURL(/stage=qualified/)
+  await expect(page).toHaveURL(/stage=converted/)
   // Calendar days become exact instants: [start of Dec 1, start of Jan 1).
   const start = await page.evaluate(() => new Date(2026, 11, 1).toISOString())
   const end = await page.evaluate(() => new Date(2027, 0, 1).toISOString())
   await expect.poll(() => requests.at(-1).params.get('createdBefore')).toBe(end)
   const last = requests.at(-1).params
   expect(last.get('search')).toBe('Acme')
-  expect(last.get('stage')).toBe('qualified')
+  expect(last.get('stage')).toBe('converted')
   expect(last.get('createdFrom')).toBe(start)
   expect(last.has('timezone')).toBe(false)
   await expect(page.getByText('4 active')).toBeVisible()
@@ -155,7 +155,7 @@ test('the by-owner view drills into one owner’s leads and the chip removes it'
   await page.goto('/app/reports/inquiries')
   await page.getByRole('button', { name: 'By owner', exact: true }).click()
   const table = page.getByRole('table')
-  await expect(table.getByRole('columnheader')).toHaveText(['Owner', 'Leads', 'Open', 'Qualified', 'Converted', 'Closed', 'Actions'])
+  await expect(table.getByRole('columnheader')).toHaveText(['Owner', 'Leads', 'Open', 'Converted', 'Closed', 'Actions'])
   await expect(table.getByRole('row').nth(1)).toContainText('Alex Smith')
   await table.getByRole('button', { name: 'See leads' }).click()
   await expect(page.getByRole('button', { name: 'All leads', exact: true })).toHaveAttribute('aria-pressed', 'true')

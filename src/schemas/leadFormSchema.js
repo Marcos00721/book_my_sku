@@ -48,16 +48,35 @@ export const leadNotesField = notesHtmlSchema
   .refine(value => new TextEncoder().encode(value).length <= LEAD_NOTES_BYTES,
     'These notes are too long to save. Shorten them a little.')
 
-export const leadStaffSchema = leadFormSchema.extend({ notesHtml: leadNotesField })
+// Staff save what they know now and fill in the rest later: every detail may be empty,
+// but what is filled in must be valid. An empty field is never sent as an empty value.
+const optionalText = limit => z.string().transform(cleanPlainText)
+  .pipe(z.string().trim().max(limit, `Use no more than ${limit} characters.`))
 
-// A reason for returning, closing or reopening a lead. Required only for those changes.
+export const leadStaffSchema = z.object({
+  companyName: optionalText(160),
+  contactName: optionalText(160),
+  email: optionalText(254).refine(value => !value || z.email().safeParse(value).success,
+    'Enter a valid email address, like name@company.com.'),
+  phone: leadFormSchema.shape.phone,
+  requestedInHandsDate: leadFormSchema.shape.requestedInHandsDate,
+  // An empty editor still holds markup like <p></p>; that counts as no requirement.
+  requirement: z.string()
+    .transform(value => cleanRichText(value).trim())
+    .transform(value => (hasRichTextContent(value) ? value : ''))
+    .refine(value => requirementSize(value) <= LEAD_REQUIREMENT_LIMIT,
+      `This is too long to save. Shorten it to ${LEAD_REQUIREMENT_LIMIT.toLocaleString()} characters or fewer (formatting counts too).`),
+  notesHtml: leadNotesField,
+})
+
+// A reason for closing or reopening a lead. Required only for those changes.
 export const leadReasonField = z.string().transform(cleanPlainText)
   .pipe(z.string().trim().max(500, 'Use no more than 500 characters.'))
 
 export const leadEditSchema = leadStaffSchema.extend({
   transition: z.string(),
   reason: leadReasonField,
-}).refine(value => !['return', 'close'].includes(value.transition) || Boolean(value.reason), {
+}).refine(value => value.transition !== 'close' || Boolean(value.reason), {
   path: ['reason'], message: 'Enter a reason for this change.',
 })
 

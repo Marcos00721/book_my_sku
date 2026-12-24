@@ -4,11 +4,9 @@ import { LinkedLeadProject } from './LeadConversion'
 
 function guidance(lead) {
   switch (lead.stage) {
-    case 'new': return { title: 'Next: review the request', text: 'Check the details with the customer, then start reviewing.' }
-    case 'reviewing': return { title: 'Next: decide if it’s a fit', text: 'Mark it qualified when the customer wants to go ahead, or close it if not.' }
-    case 'qualified': return lead.clientId
-      ? { title: 'Ready to become a project', text: 'Convert it to start the project with this client.' }
-      : { title: 'Waiting for client selection', text: 'Link a client before this lead can become a project.' }
+    case 'new': return lead.clientId
+      ? { title: 'Next: create the project', text: 'When the customer wants to go ahead, create the project. Close the lead if not.' }
+      : { title: 'Next: create the project', text: 'Pick or add the client when you create the project. Close the lead if it won’t go ahead.' }
     case 'converted': return { title: 'Done: this lead is now a project' }
     default: return { title: 'Stage unknown', text: 'Refresh to load the latest details.' }
   }
@@ -16,7 +14,7 @@ function guidance(lead) {
 
 /**
  * Where the lead is on its way to a project and what to do next. The main next step
- * sits in the page header; this strip holds the less common moves (return, close, reopen).
+ * sits in the page header; this strip holds the less common move (close).
  */
 export function LeadProgress({ lead, reference, actions }) {
   if (lead.stage === 'closed') {

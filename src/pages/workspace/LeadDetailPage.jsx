@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { useLocation, useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, LoaderCircle, Pencil, RefreshCw, RotateCcw } from 'lucide-react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, Pencil, RefreshCw, RotateCcw } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
-import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
 import { acceptedLead, leadActionAllowed, leadOriginLabel, leadStages } from '../../services/leads'
 import { dateLabel } from '../../utils/format'
@@ -36,7 +35,7 @@ export function LeadDetailPage() {
 function LeadRecord({ path, back }) {
   const workspace = useWorkspace()
   const resource = useResource(path)
-  const review = useMutation()
+  const navigate = useNavigate()
   const [tab, setTab] = useState('overview')
   // null when closed; otherwise the stage change to preset, or { notes: true } for "Add a note".
   const [editing, setEditing] = useState(null)
@@ -54,8 +53,8 @@ function LeadRecord({ path, back }) {
   const canEditLead = workspace.canWrite('inquiries.edit')
   const editable = canEditLead && !terminal
   const canReopen = canEditLead && leadActionAllowed('reopen', lead)
-  const canConvert = editable && workspace.can('projects.add') && workspace.can('clients.view') && (!lead.contactId || workspace.can('contacts.view')) && lead.stage === 'qualified' && Boolean(lead.clientId)
-  const canPickClient = editable && workspace.can('clients.view') && leadActionAllowed('client', lead)
+  // A new lead becomes a project in one step; the client can be picked in the same dialog.
+  const canConvert = editable && workspace.can('projects.add') && workspace.can('clients.view') && (!lead.contactId || workspace.can('contacts.view')) && lead.stage === 'new'
 
   function saved(message, result) {
     setEditing(null)
@@ -66,53 +65,47 @@ function LeadRecord({ path, back }) {
     resource.reload()
   }
 
-  // Starting a review needs no input, so it saves straight away. A lost reply is retried
-  // with the same request, so it can never start the review twice.
-  async function startReview() {
-    setFlash('')
-    if (await review.run('patch', path, { expectedRevision: lead.revision, transition: { action: 'review' } })) saved('Review started.')
+  // The new project opens straight away. Without access to projects, the lead page shows its link.
+  function converted(result) {
+    if (!result.alreadyConverted && result.reference && workspace.can('projects.view')) {
+      navigate(`/app/projects/${result.reference}`, { state: { createdProject: true } })
+      return
+    }
+    saved(result.alreadyConverted ? 'This lead was already converted. Latest details loaded.'
+      : result.reference ? `Project ${result.reference} created from this lead.` : 'Project created from this lead.', result)
   }
 
   const primary = canReopen ? <Action onClick={() => setReopening(true)}><RotateCcw size={16} aria-hidden="true" />Reopen lead</Action>
-    : !editable ? null
-    : lead.stage === 'new' ? (
-      <Action onClick={startReview} disabled={review.pending} aria-busy={review.pending || undefined}>
-        {review.pending ? 'Starting…' : review.uncertain ? 'Retry start reviewing' : 'Start reviewing'}
-        {review.pending ? <LoaderCircle size={16} aria-hidden="true" className="motion-safe:animate-spin" /> : <ArrowRight size={16} aria-hidden="true" />}
-      </Action>
-    ) : lead.stage === 'reviewing' ? <Action onClick={() => setEditing('qualify')}>Mark qualified<ArrowRight size={16} aria-hidden="true" /></Action>
-      : canConvert ? <Action onClick={() => setConversion(true)}>Convert to project<ArrowRight size={16} aria-hidden="true" /></Action>
-        : canPickClient ? <Action onClick={() => setEditing('')}>Select client<ArrowRight size={16} aria-hidden="true" /></Action>
-          : null
+    : canConvert ? <Action onClick={() => setConversion(true)}>Create project<ArrowRight size={16} aria-hidden="true" /></Action>
+      : null
 
-  const moreActions = editable && <>
-    {leadActionAllowed('return', lead) && <Action variant="text-button" onClick={() => setEditing('return')}>Return to reviewing</Action>}
-    {leadActionAllowed('close', lead) && <Action variant="text-button" className="lead-close-action" onClick={() => setEditing('close')}>Close lead</Action>}
-  </>
+  const moreActions = editable && leadActionAllowed('close', lead)
+    && <Action variant="text-button" className="lead-close-action" onClick={() => setEditing('close')}>Close lead</Action>
 
   return (
     <StickyPageChrome className="lead-detail-page" title={accepted.companyName || 'Lead'}
       before={backLink}
-      meta={<div className="lead-meta">
-        <Badge tone={leadStages[lead.stage]?.tone}>{leadStages[lead.stage]?.label || 'Unknown'}</Badge>
-        <span className="muted">{leadOriginLabel(lead)} · Added {dateLabel(lead.createdAt)}</span>
-      </div>}
+      meta={<>
+        <div className="lead-meta">
+          <Badge tone={leadStages[lead.stage]?.tone}>{leadStages[lead.stage]?.label || 'Unknown'}</Badge>
+          <span className="muted">{leadOriginLabel(lead)} · Added {dateLabel(lead.createdAt)}</span>
+        </div>
+        {flash && <p className="notice lead-success" role="status">{flash}</p>}
+      </>}
       actions={<>
         <Action variant="secondary" onClick={resource.reload} aria-label="Refresh lead"><RefreshCw size={16} aria-hidden="true" />Refresh</Action>
         {canEditLead && <Action variant="secondary" onClick={() => setEditing('')}><Pencil size={15} aria-hidden="true" />{terminal ? 'Edit notes' : 'Edit lead'}</Action>}
         {primary}
       </>}
       tabs={{ label: 'Lead information', value: tab, onChange: setTab, items: [{ value: 'overview', label: 'Overview' }, { value: 'submission', label: 'Original submission' }, { value: 'activity', label: 'Activity' }] }}>
-      {flash && <p className="notice" role="status">{flash}</p>}
-      <ErrorNotice error={review.error} retry={review.uncertain ? undefined : () => { review.reset(); resource.reload() }} />
       <LeadProgress lead={lead} reference={receipt?.reference} actions={moreActions} />
       {tab === 'overview' && <LeadOverview lead={lead} onEditNotes={canEditLead ? () => setEditing({ notes: true }) : undefined} />}
       {tab === 'submission' && <LeadSubmission lead={lead} />}
-      {tab === 'activity' && <section className="panel" role="tabpanel" aria-label="Activity"><LeadActivity key={lead.revision} path={path} /></section>}
+      {tab === 'activity' && <section className="panel lead-activity-panel" role="tabpanel" aria-label="Activity"><LeadActivity key={lead.revision} path={path} /></section>}
       {editing !== null && canEditLead && <LeadEditor lead={lead} path={path} initialTransition={typeof editing === 'string' && !terminal ? editing : ''}
         focusNotes={Boolean(editing?.notes)} close={() => setEditing(null)} saved={() => saved('Lead updated.')} />}
-      {reopening && canReopen && <LeadReopen lead={lead} path={path} close={() => setReopening(false)} saved={message => saved(message || 'Lead reopened. It is back in Reviewing.')} />}
-      {conversion && canConvert && <LeadConversion lead={lead} path={path} close={() => setConversion(false)} saved={result => saved(result.alreadyConverted ? 'This lead was already converted. Latest details loaded.' : 'Lead converted to project.', result)} />}
+      {reopening && canReopen && <LeadReopen lead={lead} path={path} close={() => setReopening(false)} saved={message => saved(message || 'Lead reopened. It is back in New.')} />}
+      {conversion && canConvert && <LeadConversion lead={lead} path={path} close={() => setConversion(false)} saved={converted} />}
     </StickyPageChrome>
   )
 }

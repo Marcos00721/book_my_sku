@@ -41,7 +41,13 @@ export function LeadForm({ path, close, saved }) {
   async function onSubmit(values) {
     if (!canAddLead(workspace) || !workspace.writesAllowed) return
     const { notesHtml, ...capture } = values
+    // Empty fields are left out: the server takes a lead with only some details.
     const payload = Object.fromEntries(Object.entries(capture).filter(([, value]) => value !== ''))
+    // A lead with nothing in it can't be told apart in the list, so ask for one detail.
+    if (!Object.keys(payload).length && !selection.clientId && !hasRichTextContent(notesHtml)) {
+      form.setError('companyName', { type: 'manual', message: 'Enter at least one detail, like the company name.' }, { shouldFocus: true })
+      return
+    }
     // An empty editor still holds markup like <p></p>; only real notes are sent.
     if (hasRichTextContent(notesHtml)) payload.notesHtml = notesHtml
     if (ownerId) payload.ownerId = ownerId
@@ -72,11 +78,8 @@ export function LeadForm({ path, close, saved }) {
       clientPicker={workspace.can('clients.view') && <LeadClientPicker {...selection} compact disabled={locked}
         prefill={() => form.getValues()}
         onChange={(clientId, contactId) => setSelection({ clientId, contactId })} />}
-      footer={<SaveFooter mutation={mutation} close={close} label="Add lead" onClear={() => {
-        setOwnerId('')
-        setSourceId('')
-        setSelection({ clientId: '', contactId: '' })
-      }} />}
+      note="Save what you know now. You can fill in the rest later."
+      footer={<SaveFooter mutation={mutation} close={close} label="Add lead" clearable={false} arrow={false} />}
     />
   )
 }

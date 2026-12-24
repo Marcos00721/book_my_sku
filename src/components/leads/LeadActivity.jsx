@@ -25,6 +25,7 @@ export function LeadActivity({ path }) {
       <ErrorNotice error={resource.error} retry={resource.reload} />
       {resource.loading ? <ListSkeleton variant="list" label="Loading lead activity…" /> : resource.data && <>
         {items.length ? <ol className="lead-history-list">{items.map(event => <li key={event._id} className="lead-history-event">
+          <span className="lead-history-dot" aria-hidden="true" />
           <div><strong>{eventLabels[event.event] || 'Lead updated'}</strong><time dateTime={event.createdAt}>{dateLabel(event.createdAt)}</time></div>
           <p className="muted">{event.actorType === 'public' ? 'Sent through the public form' : `By ${memberLabel(event.actor, 'a team member')}`}</p>
           {event.changedFields?.length > 0 && <p>Changed: {event.changedFields.map(leadFieldLabel).join(', ')}</p>}
