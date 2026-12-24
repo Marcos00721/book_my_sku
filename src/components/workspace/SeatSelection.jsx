@@ -1,57 +1,79 @@
-import { useState } from 'react'
-import { useForm } from 'react-hook-form'
-import { api } from '../../services/api'
-import { Action, ErrorNotice, Field } from './Elements'
+import { Minus, Plus } from 'lucide-react'
+import { MAX_SEATS, MIN_SEATS } from '../../hooks/useSeatQuote'
+import { ErrorNotice, Field } from './Elements'
 
-export function SeatSelection({ path, preview, children }) {
-  const [quote, setQuote] = useState(null)
-  const [error, setError] = useState(null)
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({
-    defaultValues: { quantity: preview.initialQuantity ?? 1 },
-    mode: 'onTouched',
-  })
-  async function review({ quantity }) {
-    setError(null)
-    try {
-      const selectedQuantity = Number(quantity)
-      const { data } = await api.get(`${path}/offer?quantity=${selectedQuantity}`)
-      if (data.state !== 'available' || data.checkoutMode !== 'subscription' ||
-        data.initialQuantity !== selectedQuantity || data.firstCharge?.quantity !== selectedQuantity ||
-        !Number.isSafeInteger(data.firstCharge?.amountMinor) || data.firstCharge.amountMinor < 0 ||
-        data.firstCharge.currency !== data.offer?.currency ||
-        !Array.isArray(data.offer?.phases) || data.offer.phases.length === 0 ||
-        !data.offer.phases.every(phase => Number.isSafeInteger(phase.unitAmountMinor) &&
-          phase.unitAmountMinor >= 0 && Number.isSafeInteger(phase.unitAmountMinor * selectedQuantity))) {
-        throw new Error('Seat pricing could not be confirmed. Refresh your billing details and try again.')
-      }
-      setQuote({ ...data, checkoutAllowed: preview.checkoutAllowed && data.checkoutAllowed })
-    } catch (failure) {
-      setError(failure)
-    }
+function seatHint(quantity) {
+  if (quantity == null) return 'Include yourself in the total.'
+  const teammates = quantity - 1
+  const who = teammates === 0
+    ? 'Just you.'
+    : `You and ${teammates} teammate${teammates === 1 ? '' : 's'}.`
+  return `${who} You pay for every seat, even before you invite anyone.`
+}
+
+/** Number box with − and + buttons. Enter never submits the payment form. */
+export function SeatStepper({ seats, disabled = false, onChange }) {
+  const numeric = Number(seats.input)
+  const base = String(seats.input).trim() !== '' && Number.isFinite(numeric)
+    ? Math.min(MAX_SEATS, Math.max(MIN_SEATS, Math.trunc(numeric)))
+    : seats.quote?.initialQuantity ?? MIN_SEATS
+  function set(value) {
+    seats.setInput(String(value))
+    onChange?.()
   }
-  if (quote) return children(quote, () => setQuote(null))
   return (
-    <form noValidate onSubmit={handleSubmit(review)} className="space-y-md">
-      <h3>How many seats do you need?</h3>
-      <p className="muted">Include yourself in the total. For example, 5 seats covers you and 4 teammates. You pay for all selected seats, even before inviting your team.</p>
+    <div className="seat-stepper">
       <Field
         label="Number of seats"
         type="number"
-        min="1"
-        max="1000"
+        inputMode="numeric"
+        min={MIN_SEATS}
+        max={MAX_SEATS}
         step="1"
         required
-        disabled={isSubmitting}
-        {...register('quantity', {
-          required: 'Enter the number of seats.',
-          validate: value => Number.isSafeInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 1000 || 'Enter a whole number from 1 to 1000.',
-        })}
-        error={errors.quantity?.message}
+        value={seats.input}
+        disabled={disabled}
+        onChange={(event) => set(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.preventDefault()
+        }}
+        error={seats.fieldError ?? undefined}
+        hint={seatHint(seats.quantity)}
+        trailing={
+          <div className="seat-stepper-buttons">
+            <button
+              type="button"
+              aria-label="Remove a seat"
+              disabled={disabled || base <= MIN_SEATS}
+              onClick={() => set(base - 1)}
+            >
+              <Minus size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Add a seat"
+              disabled={disabled || base >= MAX_SEATS}
+              onClick={() => set(base + 1)}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+        }
       />
-      <ErrorNotice error={error} />
-      <Action type="submit" disabled={isSubmitting || !preview.checkoutAllowed}>
-        {isSubmitting ? 'Calculating your total…' : 'Review seat pricing'}
-      </Action>
-    </form>
+      <p className="seat-stepper-status" aria-live="polite">
+        {seats.updating ? (seats.quote ? 'Updating your total…' : 'Loading prices…') : ''}
+      </p>
+      <ErrorNotice error={seats.error} retry={seats.error ? seats.retry : undefined} />
+    </div>
+  )
+}
+
+/** Shown only until the first price arrives (or when it cannot load). */
+export function SeatPicker({ seats }) {
+  return (
+    <div className="space-y-md">
+      <h3>How many seats do you need?</h3>
+      <SeatStepper seats={seats} />
+    </div>
   )
 }

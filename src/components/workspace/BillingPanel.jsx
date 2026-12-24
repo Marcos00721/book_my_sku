@@ -6,7 +6,8 @@ import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
 import { mutate, paymentDestination } from '../../services/workspace'
 import { CheckoutTerms } from './CheckoutTerms'
-import { SeatSelection } from './SeatSelection'
+import { SeatPicker, SeatStepper } from './SeatSelection'
+import { useSeatQuote } from '../../hooks/useSeatQuote'
 import { ButtonLink } from '../common/ButtonLink'
 import {
   Action,
@@ -127,6 +128,10 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
     ['billing_started', 'awaiting_start'].includes(offer.data.state) &&
     !status.cancellation?.state &&
     recovery?.state !== 'support_required'
+  // Before the first payment there is nothing to refresh during setup.
+  const readyToPay =
+    Boolean(snapshot) && offer.data.state === 'available' && status.status === 'not_started'
+  const showToolbar = !readyToPay || busy || waiting || Boolean(recovery)
   const showRecovery =
     recovery &&
     !status.cancellation?.state &&
@@ -143,7 +148,7 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
             <p className="muted">One workspace. Room for your whole team.</p>
           </div>
         </div>
-        <Status value={status.status} />
+        <Status value={readyToPay ? 'awaiting payment' : status.status} />
       </div>
       <ErrorNotice error={error} />
       {offer.data.state === 'available' ? (
@@ -211,7 +216,7 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
             </div>
           </div>
         )}
-      <div className="billing-toolbar">
+      {showToolbar && <div className="billing-toolbar">
         <div className="billing-toolbar-copy">
           <h3>Billing status</h3>
           <p className="muted">Refresh to check the latest payment confirmation.</p>
@@ -258,7 +263,7 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
               </Action>
             )}
         </div>
-      </div>
+      </div>}
       {pendingRecovery && (
         <h3>{['checkout_creating', 'checkout_pending'].includes(status.status)
           ? status.flowVersion === 4 ? 'Your subscription Checkout is being prepared' : 'Your secure card setup is being prepared'
@@ -560,22 +565,32 @@ function StartSubscription({ path, preview, reload }) {
 
 function CheckoutOffer({ path, preview, flowVersion, reload }) {
   const subscriptionCheckout = flowVersion != null ? flowVersion === 4 : preview.checkoutMode === 'subscription'
-  if (subscriptionCheckout) return (
-    <SeatSelection path={path} preview={preview}>
-      {(quote, editSeats) => <CheckoutPayment key={`${quote.offer.revision}:${quote.consent.termsVersion}:${quote.initialQuantity}`} path={path} preview={quote} flowVersion={flowVersion} reload={reload} editSeats={editSeats} />}
-    </SeatSelection>
-  )
+  if (subscriptionCheckout) return <SubscriptionOffer path={path} preview={preview} flowVersion={flowVersion} reload={reload} />
   return <CheckoutPayment path={path} preview={preview} flowVersion={flowVersion} reload={reload} />
 }
 
-function CheckoutPayment({ path, preview, flowVersion, reload, editSeats }) {
-  const [consent, setConsent] = useState(false)
+// Seats, price and payment on one screen: the price follows the seat box.
+function SubscriptionOffer({ path, preview, flowVersion, reload }) {
+  const seats = useSeatQuote(path, preview)
+  if (!seats.quote) return <SeatPicker seats={seats} />
+  return <CheckoutPayment path={path} preview={seats.quote} flowVersion={flowVersion} reload={reload} seats={seats} />
+}
+
+function CheckoutPayment({ path, preview, flowVersion, reload, seats }) {
+  // Consent belongs to the exact quote it was given for; a new seat count or
+  // offer needs a fresh tick.
+  const quoteKey = `${preview.offer.revision}:${preview.consent.termsVersion}:${preview.initialQuantity}`
+  const [consentFor, setConsentFor] = useState(null)
+  const consent = consentFor === quoteKey
   const [linkError, setLinkError] = useState(null)
   const mutation = useMutation()
   const subscriptionCheckout = flowVersion != null ? flowVersion === 4 : preview.checkoutMode === 'subscription'
   const startTrial = subscriptionCheckout && preview.firstCharge?.trialMonths > 0
+  const quoteReady = !seats || seats.ready
+  const locked = mutation.pending || mutation.uncertain
   async function checkout(event) {
     event.preventDefault()
+    if (!consent || !quoteReady) return
     const result = await mutation.run('post', `${path}/checkout`, {
       expectedOfferRevision: preview.offer.revision,
       recurringConsent: true,
@@ -597,10 +612,17 @@ function CheckoutPayment({ path, preview, flowVersion, reload, editSeats }) {
           preview={preview}
           subscriptionCheckout={subscriptionCheckout}
           checked={consent}
-          change={setConsent}
-          disabled={mutation.pending || mutation.uncertain}
+          change={(checked) => setConsentFor(checked ? quoteKey : null)}
+          disabled={locked || !quoteReady}
+          updating={!quoteReady}
+          seats={seats ? (
+            <SeatStepper
+              seats={seats}
+              disabled={locked}
+              onChange={() => setConsentFor(null)}
+            />
+          ) : null}
         >
-          {editSeats && <Action variant="secondary" disabled={mutation.pending || mutation.uncertain} onClick={editSeats}>Change seats</Action>}
           <ErrorNotice error={mutation.error || linkError} />
           {mutation.error?.code === 'OFFER_REVISION_CONFLICT' && (
             <Action variant="secondary" onClick={reload}>
@@ -617,7 +639,7 @@ function CheckoutPayment({ path, preview, flowVersion, reload, editSeats }) {
           )}
           <Action
             type="submit"
-            disabled={!consent || !preview.checkoutAllowed || mutation.pending}
+            disabled={!consent || !quoteReady || !preview.checkoutAllowed || mutation.pending}
           >
             {mutation.pending
               ? 'Preparing secure Checkout…'

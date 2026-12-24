@@ -20,6 +20,7 @@ import { CheckoutTerms } from "../components/workspace/CheckoutTerms";
 import { PaymentHandoff } from "../components/workspace/PaymentHandoff";
 import { SetupCelebration } from "../components/workspace/SetupCelebration";
 import { SetupStepper } from "../components/workspace/SetupStepper";
+import { CatalogSyncStep } from "../components/workspace/CatalogSyncStep";
 import { setupStepFromJourney } from "../utils/setupProgress";
 import {
   Action,
@@ -38,6 +39,36 @@ import {
   companySetupFormSchema,
   companySetupPayload,
 } from "../schemas/companySetupSchema";
+
+// Long enough to see the tick draw and the checklist fill in.
+const PAYMENT_CELEBRATION_MS = 2800;
+
+// The checklist shows the real state: payment done, then the workspace
+// either ready (about to open) or still being set up.
+function paymentCelebrationSteps(action, billing) {
+  const workspaceReady = ["open_workspace", "choose_workspace"].includes(action);
+  const needsSupport = ["contact_support", "support_required"].includes(action);
+  return [
+    {
+      label: billing?.status === "trialing" ? "Free trial started" : "Payment received",
+      state: "done",
+    },
+    workspaceReady
+      ? { label: "Workspace ready", state: "done" }
+      : needsSupport
+        ? { label: "Workspace setup needs a support check", state: "pending" }
+        : { label: "Setting up your workspace", state: "active" },
+    { label: "Opening your workspace", state: workspaceReady ? "active" : "pending" },
+  ];
+}
+
+// The one active workspace this person owns, where catalog sync can be saved.
+function ownedActiveWorkspace(workspaces) {
+  const owned = (workspaces?.items || []).filter(
+    (item) => item.owner && item.status === "active",
+  );
+  return owned.length === 1 ? owned[0] : null;
+}
 
 export function SetupPage() {
   const journey = useJourneyStatus();
@@ -59,6 +90,9 @@ function SetupJourney({ journey }) {
     !["open_workspace", "choose_workspace", "contact_owner"].includes(current.nextAction),
   );
   const [celebrationDismissed, setCelebrationDismissed] = useState(false);
+  // Catalog sync is offered once, right after a payment confirmed on this page.
+  const [catalogOffered, setCatalogOffered] = useState(false);
+  const [catalogDone, setCatalogDone] = useState(false);
   const assistedGrant =
     import.meta.env.VITE_ASSISTED_ONBOARDING_ENABLED === "true" &&
     current.assisted?.current?.scope === "organization" &&
@@ -89,8 +123,8 @@ function SetupJourney({ journey }) {
     enabled: !assistedGrant && (subscriptionCheckout || returnedBilling.data?.flowVersion === 4),
     accept: journey.accept,
   });
-  const paymentConfirmed =
-    (checkoutRefresh.billing || current.billing || returnedBilling.data)?.billingEligible === true;
+  const confirmedBilling = checkoutRefresh.billing || current.billing || returnedBilling.data;
+  const paymentConfirmed = confirmedBilling?.billingEligible === true;
   const celebratingPayment =
     celebrationAllowed && !celebrationDismissed && !assistedGrant &&
     paymentConfirmed && !journey.error && !checkoutRefresh.pending && !checkoutRefresh.error;
@@ -98,7 +132,17 @@ function SetupJourney({ journey }) {
     setCelebrationDismissed(true);
     setHandoff(null);
     setWizardPhase("workspace");
+    setCatalogOffered(true);
   }, []);
+  const finishCatalogSync = useCallback(() => setCatalogDone(true), []);
+  const catalogWorkspace = ownedActiveWorkspace(current.workspaces);
+  const showCatalogSync =
+    catalogOffered &&
+    !catalogDone &&
+    opensWorkspace &&
+    !assistedGrant &&
+    !celebratingPayment &&
+    catalogWorkspace != null;
   if (returnedBilling.loading)
     return <PageLoader label="Checking your payment confirmation…" />;
   if (checkoutRefresh.pending)
@@ -108,7 +152,8 @@ function SetupJourney({ journey }) {
   if (
     ["open_workspace", "choose_workspace", "contact_owner"].includes(action) &&
     !(assistedGrant && current.setup) &&
-    !celebratingPayment
+    !celebratingPayment &&
+    !showCatalogSync
   )
     return <Navigate to="/app" replace />;
   if (
@@ -143,7 +188,9 @@ function SetupJourney({ journey }) {
       current.billing?.status,
     );
   const activeStep =
-    celebratingPayment
+    showCatalogSync
+      ? "catalog"
+      : celebratingPayment
       ? "payment"
       : (paymentConfirmed || assistedGrant) && current.setup?.complete
         ? "workspace"
@@ -153,7 +200,9 @@ function SetupJourney({ journey }) {
             ? "company"
             : setupStepFromJourney(current);
   const completedThrough =
-    activeStep === "workspace" && paymentConfirmed
+    activeStep === "catalog"
+      ? "workspace"
+      : activeStep === "workspace" && paymentConfirmed
       ? "payment"
       : current.setup?.complete || activeStep === "payment" || wizardPhase === "celebrate"
         ? "company"
@@ -183,7 +232,7 @@ function SetupJourney({ journey }) {
       <PageHeader
         eyebrow="LET’S MAKE IT YOURS"
         title="Your next chapter starts here."
-        description="Complete each setup step in order — company details, payment, then workspace."
+        description="Complete each step in order — company details, payment, workspace, then catalog sync."
       />
       <SetupStepper current={activeStep} completedThrough={completedThrough} />
       <ErrorNotice error={journey.error} retry={journey.reload} />
@@ -202,19 +251,28 @@ function SetupJourney({ journey }) {
           {paymentConfirmed ? " Your confirmed payment remains in place." : ""}
         </p>
       )}
+      {showCatalogSync ? (
+        <div className="setup-step-panel">
+          <CatalogSyncStep
+            key={catalogWorkspace.id}
+            organizationId={catalogWorkspace.id}
+            onDone={finishCatalogSync}
+          />
+        </div>
+      ) : null}
       {celebratingPayment ? (
         <section className="panel setup-step-panel">
           <SetupCelebration
             title={subscriptionCheckout || returnedBilling.data?.flowVersion === 4 ? 'Subscription confirmed' : 'Payment confirmed'}
-            description={subscriptionCheckout || returnedBilling.data?.flowVersion === 4
-              ? 'Your subscription is verified. Taking you to your workspace next.'
-              : 'Your payment is verified. Taking you to your workspace next.'}
+            description="Thank you! Here’s what happens next."
+            steps={paymentCelebrationSteps(action, confirmedBilling)}
             continueLabel="Continue to workspace"
+            autoAdvanceMs={PAYMENT_CELEBRATION_MS}
             onContinue={finishPaymentCelebration}
           />
         </section>
       ) : null}
-      {celebratingPayment
+      {celebratingPayment || showCatalogSync
         ? null
         : current.setup && (
             <div className="setup-step-panel">
@@ -238,7 +296,7 @@ function SetupJourney({ journey }) {
               />
             </div>
           )}
-      {celebratingPayment ? null : handoff ? (
+      {celebratingPayment || showCatalogSync ? null : handoff ? (
         <div className="setup-step-panel">
           <PaymentHandoff
             request={handoff}
@@ -462,8 +520,6 @@ function CompanyForm({
   const { isDirty, isSubmitting } = form.formState
   useDraftGuard(isDirty)
 
-  const [revision, setRevision] = useState(setup.revision)
-  const [savedRevision, setSavedRevision] = useState(setup.revision > 0)
   const [coordinator, setCoordinator] = useState(null)
   const factory = useRef(null)
   const initialSetup = useRef(setup)
@@ -575,7 +631,6 @@ function CompanyForm({
         const current = await instance.load()
         if (active) {
           form.reset(companySetupDefaults(current))
-          setRevision(current.revision)
           setCoordinator(instance)
         }
       } catch (error) {
@@ -599,21 +654,6 @@ function CompanyForm({
     completion.uncertain ||
     redirectingToPayment
   const locked = readOnly || !coordinator || busy
-
-  async function onSave(values) {
-    if (!coordinator || readOnly || redirectingToPayment) return
-    setState({ pending: true, error: null, uncertain: false })
-    try {
-      coordinator.edit(companySetupPayload(values))
-      const result = await coordinator.save()
-      setRevision(result.revision)
-      setSavedRevision(true)
-      form.reset(values)
-      setState({ pending: false, error: null, uncertain: false })
-    } catch (error) {
-      setState({ pending: false, error, uncertain: false })
-    }
-  }
 
   async function finish() {
     if (!coordinator || readOnly || redirectingToPayment) return
@@ -662,7 +702,6 @@ function CompanyForm({
         shouldValidate: form.formState.isSubmitted,
       })
     }
-    setSavedRevision(false)
   }
 
   const { errors } = form.formState
@@ -683,9 +722,7 @@ function CompanyForm({
       try {
         const values = form.getValues()
         coordinator.edit(companySetupPayload(values))
-        const result = await coordinator.save()
-        setRevision(result.revision)
-        setSavedRevision(true)
+        await coordinator.save()
         form.reset(values)
         setState({ pending: false, error: null, uncertain: false })
       } catch (error) {
@@ -726,7 +763,6 @@ function CompanyForm({
               const instance = factory.current(current)
               await instance.load()
               setCoordinator(instance)
-              setRevision(current.revision)
               form.reset(draft)
               setState({ pending: false, error: null, uncertain: false })
             } catch (error) {
@@ -820,7 +856,7 @@ function CompanyForm({
       <FormApiAlert error={formError} />
       <AppFormProvider
         form={form}
-        onSubmit={onSave}
+        onSubmit={steppedPayment ? continueToPaymentStep : finish}
         animated={false}
         className="company-setup-card w-full space-y-md"
       >
@@ -876,13 +912,18 @@ function CompanyForm({
             disabled={
               readOnly ||
               !coordinator ||
-              completion.pending ||
-              completion.uncertain ||
+              mutation.pending ||
               redirectingToPayment
             }
             className="company-setup-submit w-auto"
           >
-            Save company details
+            {redirectingToPayment
+              ? 'Redirecting to payment…'
+              : completion.uncertain
+                ? 'Try again'
+                : steppedPayment
+                  ? isDirty ? 'Save and continue to payment' : 'Continue to payment'
+                  : 'Save and continue'}
           </FormSubmitButton>
         </div>
       </AppFormProvider>
@@ -896,7 +937,6 @@ function CompanyForm({
             const instance = factory.current(current)
             await instance.load()
             setCoordinator(instance)
-            setRevision(current.revision)
             form.reset(draft)
             setState({ pending: false, error: null, uncertain: false })
           } catch (error) {
@@ -908,51 +948,6 @@ function CompanyForm({
           }
         }}
       />
-      <p className="muted m-0 text-xs">Saved revision {revision}</p>
-      {coordinator && (
-        <div className="company-setup-card company-setup-card-muted w-full space-y-md">
-          <p className="m-0">
-            {savedRevision ? 'Details saved. ' : ''}
-            {steppedPayment
-              ? 'Continue saves any unsaved changes, then opens the Payment step automatically.'
-              : 'Finish saves and completes these details, then checks the next workspace step. Subscription consent remains separate.'}
-          </p>
-          {steppedPayment ? (
-            <Action
-              disabled={
-                readOnly ||
-                isSubmitting ||
-                mutation.pending ||
-                completion.pending ||
-                redirectingToPayment
-              }
-              onClick={continueToPaymentStep}
-            >
-              {isDirty ? 'Save and continue to payment' : 'Continue to payment'}
-              <ArrowRight size={16} />
-            </Action>
-          ) : (
-            <Action
-              disabled={
-                readOnly ||
-                isSubmitting ||
-                mutation.pending ||
-                completion.pending ||
-                redirectingToPayment
-              }
-              onClick={finish}
-            >
-              {redirectingToPayment
-                ? 'Redirecting to payment…'
-                : completion.pending
-                  ? 'Completing…'
-                  : completion.uncertain
-                    ? 'Retry completion'
-                    : 'Finish setup'}
-            </Action>
-          )}
-        </div>
-      )}
     </div>
   )
 }

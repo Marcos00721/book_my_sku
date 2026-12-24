@@ -67,6 +67,10 @@ test('company PATCH uses the revision from setup GET, bearer JSON and no cookie 
           },
         },
       })
+    if (path === '/onboarding/setup/complete') {
+      current = { ...current, complete: true }
+      return route.fulfill({ json: { data: current } })
+    }
     if (path === '/onboarding/setup') {
       if (request.method() === 'GET')
         return route.fulfill({ json: { data: current } })
@@ -88,15 +92,16 @@ test('company PATCH uses the revision from setup GET, bearer JSON and no cookie 
   await expect(industry).toHaveValue('Current server classification')
   await industry.fill('Education')
   await page
-    .getByRole('button', { name: 'Save company details', exact: true })
+    .getByRole('button', { name: 'Save and continue', exact: true })
     .click()
-  await expect(
-    page.getByText('Saved revision 9', { exact: true }),
-  ).toBeVisible()
-  expect(calls).toEqual([
+  await expect.poll(() => current.complete).toBe(true)
+  expect(current.revision).toBe(9)
+  expect(calls.slice(0, 5)).toEqual([
     { method: 'GET', path: '/onboarding/journey' },
     { method: 'GET', path: '/onboarding/setup' },
+    { method: 'GET', path: '/onboarding/journey' },
     { method: 'PATCH', path: '/onboarding/setup' },
+    { method: 'POST', path: '/onboarding/setup/complete' },
   ])
   const transports = await page.evaluate(() => window.setupTransports)
   expect(transports).toEqual([

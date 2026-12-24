@@ -145,7 +145,7 @@ async function setup(page, handle = async () => false) {
 
 async function advanceToPaymentStep(page) {
   const continueBtn = page.getByRole('button', {
-    name: /^(Save and )?Continue to payment$/,
+    name: /^(Save and c|C)ontinue to payment$/,
     exact: true,
   })
   await continueBtn.click()
@@ -167,7 +167,7 @@ async function acceptAndFinish(page) {
     .click()
 }
 
-test('Finish opens Stripe automatically after completion and current offer consent; save alone never opens payment', async ({
+test('Finish opens Stripe automatically after completion and current offer consent; saving company details never opens payment', async ({
   page,
 }) => {
   const model = await setup(page)
@@ -187,15 +187,22 @@ test('Finish opens Stripe automatically after completion and current offer conse
   await page
     .getByRole('textbox', { name: 'Industry', exact: true })
     .fill('Education')
-  await page.getByRole('button', { name: 'Save company details' }).click()
-  await expect(
-    page.getByText('Saved revision 9', { exact: true }),
-  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save company details' })).toHaveCount(0)
+  await advanceToPaymentStep(page)
+  await expect.poll(() => model.setup.revision).toBe(9)
   expect(
     model.calls.filter((call) => call.path.startsWith(billing)),
   ).toHaveLength(0)
   await expect(page).toHaveURL('/setup')
-  await acceptAndFinish(page)
+  await page
+    .getByRole('checkbox', { name: /I agree to recurring billing/ })
+    .check()
+  await page
+    .getByRole('button', {
+      name: 'Finish setup and continue to payment',
+      exact: true,
+    })
+    .click()
   await expect(page).toHaveURL(stripeUrl)
   const checkout = model.calls.filter(
     (call) => call.path === `${billing}/checkout`,

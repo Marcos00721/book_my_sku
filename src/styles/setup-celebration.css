@@ -1,0 +1,84 @@
+/* Success moment: a tick that draws itself, two soft rings, then a short checklist. */
+.setup-celebration-ring {
+  position: absolute;
+  inset: 0.75rem;
+  border: 2px solid rgb(var(--color-success) / 0.5);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.setup-celebration-tick {
+  position: relative;
+  width: 5rem;
+  height: 5rem;
+  overflow: visible;
+}
+
+.setup-celebration-tick-fill {
+  fill: rgb(var(--color-success-muted));
+}
+
+.setup-celebration-tick-circle {
+  fill: none;
+  stroke: rgb(var(--color-success));
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.setup-celebration-tick-mark {
+  fill: none;
+  stroke: rgb(var(--color-success));
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.setup-celebration-steps {
+  display: grid;
+  gap: var(--space-sm);
+  width: min(100%, 22rem);
+  margin: 0;
+  padding: var(--space-md);
+  list-style: none;
+  text-align: left;
+  border: 1px solid rgb(var(--color-border-subtle) / 0.6);
+  border-radius: var(--radius-control);
+  background: rgb(var(--color-surface-muted) / 0.4);
+}
+
+.setup-celebration-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--font-size-sm);
+  color: rgb(var(--color-text-base));
+}
+
+.setup-celebration-step.is-active {
+  font-weight: var(--font-weight-semibold);
+}
+
+.setup-celebration-step.is-pending {
+  color: rgb(var(--color-text-muted));
+}
+
+.setup-celebration-step-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1.5px solid rgb(var(--color-border-subtle));
+  border-radius: 50%;
+}
+
+.is-done > .setup-celebration-step-icon {
+  border-color: rgb(var(--color-success));
+  background: rgb(var(--color-success));
+  color: rgb(var(--color-on-primary));
+}
+
+.is-active > .setup-celebration-step-icon {
+  border-color: rgb(var(--color-primary) / 0.45);
+  color: rgb(var(--color-primary));
+}

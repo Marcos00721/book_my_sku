@@ -341,8 +341,82 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 }
 
-.billing-offer-details > .notice {
+.billing-quote > .notice {
   margin-bottom: var(--space-md);
+}
+
+/* The price dims while a new seat count is being priced. */
+.billing-quote {
+  transition: opacity 0.15s ease;
+}
+
+.billing-quote.is-updating {
+  opacity: 0.55;
+}
+
+/* Seat count: one number box with − and + inside it. */
+.seat-stepper {
+  max-width: 22rem;
+  margin-top: var(--space-sm);
+}
+
+.seat-stepper input {
+  padding-right: 5.75rem;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.seat-stepper input::-webkit-outer-spin-button,
+.seat-stepper input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.seat-stepper-buttons {
+  position: absolute;
+  inset-block: 0;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.seat-stepper-buttons button {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: calc(100% - 8px);
+  border: 1px solid rgb(var(--color-border-subtle));
+  border-radius: calc(var(--radius-control) - 2px);
+  background: rgb(var(--color-surface));
+  color: rgb(var(--color-text-base));
+  cursor: pointer;
+}
+
+.seat-stepper-buttons button:hover:not(:disabled) {
+  background: rgb(var(--color-primary) / 0.08);
+  border-color: rgb(var(--color-primary) / 0.4);
+}
+
+.seat-stepper-buttons button:focus-visible {
+  outline: 2px solid rgb(var(--color-primary));
+  outline-offset: 1px;
+}
+
+.seat-stepper-buttons button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.seat-stepper-status {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  color: rgb(var(--color-text-muted));
+}
+
+.seat-stepper-status:empty {
+  margin: 0;
 }
 
 .billing-consent > .crm-button + .crm-button {

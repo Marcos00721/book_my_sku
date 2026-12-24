@@ -9,6 +9,13 @@ const waiting = new Set([
   'wait_registration',
 ])
 
+// Preparing a workspace usually takes seconds, so check soon (5s, 10s, 20s…)
+// instead of making the user press "Check current status". Other waits keep
+// the slower one-minute start.
+function firstCheckDelay(nextAction) {
+  return nextAction === 'wait_provisioning' ? 5000 : 60000
+}
+
 export function useJourneyStatus() {
   const resource = useResource('/onboarding/journey', {
     retainDataOnError: true,
@@ -22,6 +29,7 @@ export function useJourneyStatus() {
   }, [resource.data])
   const actorId = resource.data?.actorId
   const shouldPoll = waiting.has(resource.data?.nextAction)
+  const baseDelay = firstCheckDelay(resource.data?.nextAction)
   const pollingKey = [
     resource.data?.actorId,
     resource.data?.nextAction,
@@ -56,7 +64,7 @@ export function useJourneyStatus() {
             for (let count = 0; count < 6 && !canceled;) {
               const due =
                 Date.now() +
-                Math.min(300000, 60000 * 2 ** count) +
+                Math.min(300000, baseDelay * 2 ** count) +
                 Math.random() * 3000
               while (!canceled) {
                 const suggested = Date.parse(latest.current?.retryAfter || '')
@@ -85,7 +93,7 @@ export function useJourneyStatus() {
       clearTimeout(timer)
       release?.()
     }
-  }, [actorId, shouldPoll, refresh, pollingKey])
+  }, [actorId, shouldPoll, baseDelay, refresh, pollingKey])
   return {
     ...resource,
     reload,

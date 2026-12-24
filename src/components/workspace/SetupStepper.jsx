@@ -1,7 +1,10 @@
+import '../../styles/setup-catalog.css'
+
 const STEPS = [
   { id: 'company', label: 'Company details' },
   { id: 'payment', label: 'Payment' },
   { id: 'workspace', label: 'Workspace' },
+  { id: 'catalog', label: 'Catalog sync', optional: true },
 ]
 
 export function SetupStepper({ current, completedThrough }) {
@@ -38,6 +41,9 @@ export function SetupStepper({ current, completedThrough }) {
                 {done && !active ? '✓' : index + 1}
               </span>
               <span className="setup-stepper-label">{step.label}</span>
+              {step.optional && !done && !active ? (
+                <span className="setup-stepper-optional">Optional</span>
+              ) : null}
             </li>
           )
         })}

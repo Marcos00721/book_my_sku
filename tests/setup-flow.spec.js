@@ -138,7 +138,7 @@ test('finishing company details with an unavailable platform keeps payment incom
   })
   await page.goto('/setup')
   await expect(page.getByLabel('Industry', { exact: true })).toHaveValue('Distributor')
-  await page.getByRole('button', { name: 'Finish setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
   await expect(page.getByText(/Workspace setup is temporarily unavailable/)).toBeVisible()
   const steps = page.getByRole('navigation', { name: 'Setup progress' })
   await expect(steps.locator('[aria-current="step"]')).toHaveText(/Payment/)
@@ -192,9 +192,16 @@ test('verified payment shows confetti once then automatically advances to worksp
   state.current.provisioning = { status: 'pending', provisioning: { state: 'in_progress' } }
   await page.getByRole('button', { name: 'Check current status', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toBeVisible()
-  await expect(page.locator('.setup-celebration-burst')).toHaveCount(7)
+  await expect(page.locator('.setup-celebration-ring')).toHaveCount(2)
+  // The checklist shows the real state: paid, workspace still being set up.
+  const next = page.getByRole('list', { name: 'What happens next' })
+  await expect(next.getByRole('listitem')).toHaveText([
+    'Payment received (done)',
+    'Setting up your workspace (in progress)',
+    'Opening your workspace (next)',
+  ])
   await expect(steps.locator('[aria-current="step"]')).toHaveText(/Payment/)
-  await page.clock.fastForward(2300)
+  await page.clock.fastForward(2900)
   await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toHaveCount(0)
   await expect(steps.locator('[aria-current="step"]')).toHaveText(/Workspace/)
   await expect(steps.locator('li').filter({ hasText: 'Payment' })).toHaveClass(/is-done/)
@@ -226,8 +233,13 @@ test('an already active workspace verifies billing and celebrates before opening
   await expect(page.getByRole('heading', { name: 'Payment confirmed', exact: true })).toBeVisible()
   await page.clock.pauseAt(new Date(Date.now() + 100))
   await expect(page).toHaveURL('/setup?payment=success')
+  await expect(page.getByRole('list', { name: 'What happens next' }).getByRole('listitem')).toHaveText([
+    'Payment received (done)',
+    'Workspace ready (done)',
+    'Opening your workspace (in progress)',
+  ])
   expect(state.calls.filter(call => call.path === root)).toHaveLength(1)
-  await page.clock.fastForward(2300)
+  await page.clock.fastForward(2900)
   await expect(page).toHaveURL('/app')
   expect(state.calls.every(call => call.method === 'GET')).toBe(true)
 })
@@ -268,7 +280,7 @@ test('reduced motion advances verified payment without confetti animation', asyn
   await page.goto('/setup?payment=success')
   await expect(page.getByRole('navigation', { name: 'Setup progress' }).locator('[aria-current="step"]'))
     .toHaveText(/Workspace/)
-  await expect(page.locator('.setup-celebration-burst')).toHaveCount(0)
+  await expect(page.locator('.setup-celebration-ring')).toHaveCount(0)
 })
 
 test('setup loads its current revision once and preserves entered company details when status refresh fails', async ({
@@ -439,7 +451,7 @@ test('Finish uses the loaded setup revision, adopts the coordinator journey and 
   )
   await page.goto('/setup')
   await page.getByLabel('Industry', { exact: true }).fill('Education')
-  await page.getByRole('button', { name: 'Finish setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
   await expect(
     page.getByRole('button', { name: 'Start subscription', exact: true }),
   ).toBeDisabled()
@@ -459,7 +471,7 @@ test('Finish uses the loaded setup revision, adopts the coordinator journey and 
     ),
   ).toBe(false)
   await expect(
-    page.getByRole('button', { name: 'Finish setup', exact: true }),
+    page.getByRole('button', { name: 'Save and continue', exact: true }),
   ).toHaveCount(0)
 })
 
@@ -474,6 +486,11 @@ test('a newer journey does not silently rebase a local company draft; conflicts 
     }),
     async ({ path, request, route, reply, state }) => {
       if (path === '/onboarding/setup' && request.method() === 'GET') {
+        await reply(state.current.setup)
+        return true
+      }
+      if (path === '/onboarding/setup/complete') {
+        state.current.setup = { ...state.current.setup, complete: true }
         await reply(state.current.setup)
         return true
       }
@@ -515,7 +532,7 @@ test('a newer journey does not silently rebase a local company draft; conflicts 
     .click()
   await expect(industry).toHaveValue('My local company draft')
   await page
-    .getByRole('button', { name: 'Save company details', exact: true })
+    .getByRole('button', { name: 'Save and continue', exact: true })
     .click()
   const review = page.getByRole('region', {
     name: 'Review conflicting changes',
@@ -528,7 +545,7 @@ test('a newer journey does not silently rebase a local company draft; conflicts 
     .getByRole('button', { name: 'Use current revision and keep my edits' })
     .click()
   await page
-    .getByRole('button', { name: 'Save company details', exact: true })
+    .getByRole('button', { name: 'Save and continue', exact: true })
     .click()
   await expect
     .poll(() => state.current.setup.industry)
@@ -663,7 +680,7 @@ test('a provisioning lock preserves the local draft and stops autosave and Finis
   await expect(industry).toHaveValue('Keep this draft for review')
   await expect(industry).toBeDisabled()
   await expect(
-    page.getByRole('button', { name: 'Finish setup', exact: true }),
+    page.getByRole('button', { name: 'Save and continue', exact: true }),
   ).toBeDisabled()
   await page.clock.fastForward(2000)
   expect(state.calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
@@ -693,9 +710,9 @@ test('an interrupted Finish can resume a committed completion without editing or
     },
   )
   await page.goto('/setup')
-  await page.getByRole('button', { name: 'Finish setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
   const retry = page.getByRole('button', {
-    name: 'Retry completion',
+    name: 'Try again',
     exact: true,
   })
   await expect(retry).toBeEnabled()

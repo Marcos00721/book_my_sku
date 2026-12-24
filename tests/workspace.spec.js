@@ -824,8 +824,7 @@ test('company setup saves and completes with the returned revision and no storag
   await page
     .getByRole('combobox', { name: 'State', exact: true })
     .selectOption('IN-RJ')
-  await page.getByRole('button', { name: 'Save company details' }).click()
-  await page.getByRole('button', { name: 'Finish setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
   await expect.poll(() => completion?.expectedRevision).toBe(1)
   expect(patch.expectedRevision).toBe(0)
   expect(patch.address.country).toBe('IN')

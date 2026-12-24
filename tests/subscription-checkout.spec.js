@@ -63,10 +63,12 @@ async function setup(page, { trial = 0, complete = true, handle = async () => fa
   return state
 }
 
+// The price follows the seat box by itself: no "Review" click.
 async function chooseSeats(page, quantity = '1') {
   await page.getByRole('spinbutton', { name: 'Number of seats' }).fill(quantity)
-  await page.getByRole('button', { name: 'Review seat pricing', exact: true }).click()
-  await expect(page.getByRole('checkbox', { name: /I agree to recurring billing/ })).toBeVisible()
+  const seats = Number(quantity)
+  await expect(page.getByLabel('First charge estimate')).toContainText(`total for ${seats} seat${seats === 1 ? '' : 's'}.`)
+  await expect(page.getByRole('checkbox', { name: /I agree to recurring billing/ })).toBeEnabled()
 }
 
 for (const trial of [0, 1]) {
@@ -76,6 +78,10 @@ for (const trial of [0, 1]) {
     await chooseSeats(page)
     const pay = page.getByRole('button', { name: trial ? 'Start trial' : 'Pay and subscribe', exact: true })
     await expect(pay).toBeDisabled()
+    // Nothing to refresh before a payment exists; the badge says what is next.
+    await expect(page.getByRole('button', { name: 'Refresh billing status', exact: true })).toHaveCount(0)
+    await expect(page.getByLabel('Workspace billing').locator('.status').first()).toHaveText('awaiting payment')
+    await expect(page.getByRole('button', { name: /Review seat pricing|Change seats/ })).toHaveCount(0)
     await expect(page.getByLabel('First charge estimate')).toContainText('$24.50')
     if (trial) await expect(page.getByLabel('First charge estimate')).toContainText('actual charge date depends on when you complete it')
     await expect(page.getByRole('button', { name: /^(Prepare workspace|Activate workspace|Start subscription)$/ })).toHaveCount(0)
@@ -90,7 +96,8 @@ for (const trial of [0, 1]) {
   })
 }
 
-test('company completion waits for automatic preparation, then requests fresh payment consent', async ({ page }) => {
+test('company completion waits for automatic preparation, checks again by itself, then requests fresh payment consent', async ({ page }) => {
+  await page.clock.install()
   const state = await setup(page, { complete: false, handle: async ({ path, reply, state }) => {
     if (path !== '/onboarding/setup/complete') return false
     state.current.setup = { ...state.current.setup, complete: true, locked: true, revision: 5 }
@@ -103,14 +110,19 @@ test('company completion waits for automatic preparation, then requests fresh pa
   const preparedOffer = structuredClone(state.current.offer)
   await page.goto('/setup')
   await expect(page.getByRole('button', { name: 'Pay and subscribe', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Finish setup', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Save company details|Finish setup/ })).toHaveCount(0)
+  await expect(page.getByText(/Saved revision/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
   await expect(page.getByText('Your workspace is being prepared automatically.', { exact: false })).toBeVisible()
   expect(state.calls.filter(call => call.method !== 'GET').map(call => call.path)).toEqual(['/onboarding/setup/complete'])
+  await expect.poll(() => page.evaluate(async () =>
+    (await navigator.locks.query()).held.some(lock => lock.name.startsWith('bookmysku:journey:')))).toBe(true)
   state.current.offer = preparedOffer
   state.current.billing.status = 'not_started'
   state.current.provisioning = { status: 'prepared' }
   state.current.nextAction = 'review_offer'
-  await page.getByRole('button', { name: 'Check current status', exact: true }).click()
+  // No "Check current status" click: the page checks again within seconds.
+  await page.clock.fastForward(9000)
   await expect(page.getByRole('spinbutton', { name: 'Number of seats' })).toBeVisible()
   await chooseSeats(page)
   await expect(page.getByRole('button', { name: 'Pay and subscribe', exact: true })).toBeDisabled()
@@ -211,7 +223,8 @@ test('verified subscription return opens the active workspace without manual act
   } })
   await page.goto('/billing/return?payment=success')
   await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toBeVisible()
-  await page.clock.fastForward(2300)
+  await expect(page.getByRole('list', { name: 'What happens next' })).toContainText('Workspace ready')
+  await page.clock.fastForward(2900)
   await expect(page).toHaveURL('/app')
   expect(state.calls.filter(call => call.method !== 'GET').map(call => call.path)).toEqual([`${billing}/refresh`])
 })
@@ -271,14 +284,20 @@ test('an invalid return status shows a retry and never starts another payment', 
 })
 
 
-test('seat selection validates quantity, quotes totals and resets consent when seats change', async ({ page }) => {
+test('seat box validates, prices itself and resets consent when seats change', async ({ page }) => {
   const state = await setup(page)
   await page.goto('/setup')
   const seats = page.getByRole('spinbutton', { name: 'Number of seats' })
+  const consent = page.getByRole('checkbox', { name: /I agree to recurring billing/ })
+  const pay = page.getByRole('button', { name: 'Pay and subscribe', exact: true })
+  // The one-seat price from setup shows at once, without another request.
+  await expect(page.getByLabel('First charge estimate')).toContainText('$24.50 total for 1 seat.')
+  await expect(page.getByRole('button', { name: 'Remove a seat' })).toBeDisabled()
   for (const value of ['', '0', '-1', '1.5', '1001']) {
     await seats.fill(value)
-    await page.getByRole('button', { name: 'Review seat pricing' }).click()
     await expect(seats).toHaveAttribute('aria-invalid', 'true')
+    await expect(consent).toBeDisabled()
+    await expect(pay).toBeDisabled()
   }
   expect(state.calls.filter(call => call.path.endsWith('/offer'))).toEqual([])
   await chooseSeats(page, '5')
@@ -287,16 +306,24 @@ test('seat selection validates quantity, quotes totals and resets consent when s
   await expect(page.locator('.price-phase').filter({ hasText: 'DISCOUNT' })).toContainText('5 seats × $24.50$122.50per month')
   await expect(page.locator('.price-phase').filter({ hasText: 'THEN, ONGOING' })).toContainText('$245.00')
   await expect(page.getByText('Includes 5 paid seats, including you.', { exact: false })).toBeVisible()
-  await page.getByRole('checkbox', { name: /I agree to recurring billing/ }).check()
-  await page.getByRole('button', { name: 'Change seats', exact: true }).click()
-  await chooseSeats(page, '3')
+  await consent.check()
+  // Enter in the seat box never sends the user to payment.
+  await seats.press('Enter')
+  await expect(page).toHaveURL('/setup')
+  await page.getByRole('button', { name: 'Add a seat' }).click()
+  await expect(seats).toHaveValue('6')
+  await expect(consent).not.toBeChecked()
+  for (let n = 0; n < 3; n++) await page.getByRole('button', { name: 'Remove a seat' }).click()
+  await expect(seats).toHaveValue('3')
   await expect(page.getByLabel('First charge estimate')).toContainText('$73.50 total for 3 seats.')
-  await expect(page.getByRole('checkbox', { name: /I agree to recurring billing/ })).not.toBeChecked()
-  await expect(page.getByRole('button', { name: 'Pay and subscribe', exact: true })).toBeDisabled()
-  await page.getByRole('checkbox', { name: /I agree to recurring billing/ }).check()
-  await page.getByRole('button', { name: 'Pay and subscribe', exact: true }).click()
+  await expect(consent).toBeEnabled()
+  await expect(consent).not.toBeChecked()
+  await expect(pay).toBeDisabled()
+  await consent.check()
+  await pay.click()
   await expect(page).toHaveURL(stripeUrl)
   expect(state.calls.filter(call => call.path.endsWith('/checkout')).map(call => call.body.quantity)).toEqual([3])
+  expect(state.calls.filter(call => call.path.endsWith('/offer')).at(-1)).toBeTruthy()
 })
 
 test('seat quote failure preserves selection and does not allow payment', async ({ page }) => {
@@ -307,10 +334,10 @@ test('seat quote failure preserves selection and does not allow payment', async 
   } })
   await page.goto('/setup')
   await page.getByRole('spinbutton', { name: 'Number of seats' }).fill('5')
-  await page.getByRole('button', { name: 'Review seat pricing', exact: true }).click()
   await expect(page.getByText('Pricing is temporarily unavailable.')).toBeVisible()
   await expect(page.getByRole('spinbutton', { name: 'Number of seats' })).toHaveValue('5')
-  await expect(page.getByRole('button', { name: 'Pay and subscribe', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: /I agree to recurring billing/ })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Pay and subscribe', exact: true })).toBeDisabled()
 })
 
 for (const amountMinor of [2450, 0]) {
@@ -341,9 +368,133 @@ test('a quote for a different seat count cannot authorize checkout', async ({ pa
   } })
   await page.goto('/setup')
   await page.getByRole('spinbutton', { name: 'Number of seats' }).fill('5')
-  await page.getByRole('button', { name: 'Review seat pricing', exact: true }).click()
   await expect(page.getByText('Seat pricing could not be confirmed.', { exact: false })).toBeVisible()
   await expect(page.getByRole('spinbutton', { name: 'Number of seats' })).toHaveValue('5')
-  await expect(page.getByRole('checkbox', { name: /I agree to recurring billing/ })).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: /I agree to recurring billing/ })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Pay and subscribe', exact: true })).toBeDisabled()
   expect(state.calls.filter(call => call.path.endsWith('/checkout'))).toEqual([])
+})
+
+test('when the setup offer has no usable price, the seat box loads one before showing payment', async ({ page }) => {
+  const state = await setup(page, { handle: async ({ path, reply, state }) => {
+    if (path !== '/onboarding/journey') return false
+    await reply({ ...state.current, offer: { ...state.current.offer, firstCharge: null } })
+    return true
+  } })
+  await page.goto('/setup')
+  await chooseSeats(page, '1')
+  expect(state.calls.filter(call => call.path.endsWith('/offer')).length).toBeGreaterThan(0)
+  await page.getByRole('checkbox', { name: /I agree to recurring billing/ }).check()
+  await page.getByRole('button', { name: 'Pay and subscribe', exact: true }).click()
+  await expect(page).toHaveURL(stripeUrl)
+})
+
+// Catalog sync: optional SAGE step after a confirmed payment, once the workspace is live.
+const organizationId = '507f1f77bcf86cd799439011'
+const sage = `/organizations/${organizationId}/sage/connection`
+
+async function paidWithWorkspace(page, sageHandle) {
+  return setup(page, { handle: async ({ path, reply, route, request, state }) => {
+    if (path === `${billing}/refresh`) {
+      state.current = {
+        ...state.current, nextAction: 'open_workspace', setup: null, billing: null, offer: null,
+        workspaces: { items: [{ id: organizationId, status: 'active', owner: true }], next: null },
+      }
+      await reply({ flowVersion: 4, status: 'active', billingEligible: true })
+      return true
+    }
+    if (path === billing) {
+      await reply({ flowVersion: 4, status: 'active', billingEligible: true })
+      return true
+    }
+    if (path === '/organizations') {
+      await reply({ items: [{ id: organizationId, status: 'active' }], next: null })
+      return true
+    }
+    if (path.startsWith(sage)) return sageHandle({ path, reply, route, request })
+    return false
+  } })
+}
+
+async function reachCatalogSync(page) {
+  await page.goto('/billing/return?payment=success')
+  await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toBeVisible()
+  await page.clock.fastForward(2900)
+  await expect(page.getByRole('heading', { name: 'Sync your SAGE catalog', exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Setup progress' }).locator('[aria-current="step"]')).toHaveText(/Catalog sync/)
+}
+
+test('after payment, catalog sync saves and checks SAGE in one click, then opens the workspace', async ({ page }) => {
+  await page.clock.install()
+  const state = await paidWithWorkspace(page, async ({ path, reply, request }) => {
+    if (path === sage && request.method() === 'GET') await reply({ status: 'not_configured', revision: 0 })
+    else if (path === `${sage}/configure`) await reply({ status: 'connected', revision: 1, accountHint: '***789' })
+    else if (path === `${sage}/test`) await reply({ status: 'connected', revision: 1, testedAt: '2026-12-24T10:00:00Z' })
+    else return false
+    return true
+  })
+  await reachCatalogSync(page)
+  await page.getByLabel('SAGE Account ID').fill('123789')
+  await page.getByLabel('Authentication key').fill('secret-key')
+  await page.getByRole('button', { name: 'Connect & sync' }).click()
+  await expect(page.getByRole('heading', { name: 'Catalog sync is on', exact: true })).toBeVisible()
+  const writes = state.calls.filter(call => call.path.startsWith(sage) && call.method === 'POST')
+  expect(writes.map(call => [call.path, call.body])).toEqual([
+    [`${sage}/configure`, { expectedRevision: 0, acctId: 123789, key: 'secret-key' }],
+    [`${sage}/test`, { expectedRevision: 1 }],
+  ])
+  expect(writes.every(call => /^[\da-f-]{36}$/.test(call.key))).toBe(true)
+  await page.clock.fastForward(1600)
+  await expect(page).toHaveURL('/app')
+})
+
+test('catalog sync can be skipped without saving anything', async ({ page }) => {
+  await page.clock.install()
+  const state = await paidWithWorkspace(page, async ({ path, reply, request }) => {
+    if (path !== sage || request.method() !== 'GET') return false
+    await reply({ status: 'not_configured', revision: 0 })
+    return true
+  })
+  await reachCatalogSync(page)
+  await page.getByRole('button', { name: 'Skip for now', exact: true }).click()
+  await expect(page).toHaveURL('/app')
+  expect(state.calls.filter(call => call.path.startsWith(sage) && call.method !== 'GET')).toEqual([])
+})
+
+test('catalog sync skips itself when SAGE is switched off', async ({ page }) => {
+  await page.clock.install()
+  const state = await paidWithWorkspace(page, async ({ path, route }) => {
+    if (path !== sage) return false
+    await route.fulfill({ status: 503, json: { error: { code: 'SAGE_DISABLED', message: 'SAGE disabled' } } })
+    return true
+  })
+  await page.goto('/billing/return?payment=success')
+  await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toBeVisible()
+  await page.clock.fastForward(2900)
+  await expect(page).toHaveURL('/app')
+  expect(state.calls.some(call => call.path === sage)).toBe(true)
+  expect(state.calls.filter(call => call.path.startsWith(sage) && call.method !== 'GET')).toEqual([])
+})
+
+test('a failed connection check keeps the saved account and offers to check again or skip', async ({ page }) => {
+  await page.clock.install()
+  let checks = 0
+  const state = await paidWithWorkspace(page, async ({ path, reply, route, request }) => {
+    if (path === sage && request.method() === 'GET') await reply({ status: 'not_configured', revision: 0 })
+    else if (path === `${sage}/configure`) await reply({ status: 'connected', revision: 1 })
+    else if (path === `${sage}/test` && ++checks === 1)
+      await route.fulfill({ status: 422, json: { error: { code: 'SAGE_CREDENTIALS_REJECTED', message: 'SAGE rejected these details.' } } })
+    else if (path === `${sage}/test`) await reply({ status: 'connected', revision: 1, testedAt: '2026-12-24T10:00:00Z' })
+    else return false
+    return true
+  })
+  await reachCatalogSync(page)
+  await page.getByLabel('SAGE Account ID').fill('123789')
+  await page.getByLabel('Authentication key').fill('wrong-key')
+  await page.getByRole('button', { name: 'Connect & sync' }).click()
+  await expect(page.getByText('connection check didn’t pass', { exact: false })).toBeVisible()
+  await expect(page.getByLabel('Authentication key')).toHaveValue('')
+  await page.getByRole('button', { name: 'Check again', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Catalog sync is on', exact: true })).toBeVisible()
+  expect(state.calls.filter(call => call.path === `${sage}/test`).map(call => call.body)).toEqual([{ expectedRevision: 1 }, { expectedRevision: 1 }])
 })
