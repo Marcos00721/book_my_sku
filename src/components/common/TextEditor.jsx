@@ -12,6 +12,8 @@ import {
 import { theme } from '@/crm-theme'
 import { hasRichTextContent, toEditorHtml } from '../../utils/richText'
 import { cleanPastedHtml, imageFileToSrc, imageFilesFrom } from '../../utils/editorImages'
+import { serializeNoteImages } from '../../services/noteImages'
+import '../../styles/note-pictures.css'
 import { FieldFrame } from './FieldFrame'
 import { Tooltip } from './Tooltip'
 import { ColorPanel, ImageDescriptionPanel, ImagePanel, LinkPanel } from './TextEditorPanels'
@@ -105,14 +107,27 @@ function readState(editor) {
   }
 }
 
+// Pasted web pages can carry pictures that live elsewhere. Notes that keep pictures as files
+// (or none at all) can't save those, so they are left out with a note.
+function withoutPastedPictures(html) {
+  if (!/<img\b/i.test(html)) return { html, dropped: false }
+  const document = new DOMParser().parseFromString(html, 'text/html')
+  const images = document.querySelectorAll('img')
+  images.forEach((image) => image.remove())
+  return { html: document.body.innerHTML, dropped: images.length > 0 }
+}
+
 /**
  * Shared rich-text editor. Text has no length limit. Pictures can be pasted,
  * dropped or uploaded; they are scaled down and embedded in the saved HTML.
+ * `pictures` changes that: `false` allows no pictures (with `picturesHint` saying where they go
+ * instead); a note-picture store (useNoteImages) uploads each picture as a file and saves only
+ * a reference to it.
  */
 export function TextEditor({
   label, hint, error, required = false, id, name, className = '', disabled = false,
   rows = 5, placeholder = 'Start typing…', value = '', onChange, onBlur, compactToolbar = true,
-  profile, toolbar,
+  profile, toolbar, pictures, picturesHint = 'Pictures can’t be added here.',
 }) {
   const autoId = useId()
   const fieldId = id || autoId
@@ -135,6 +150,12 @@ export function TextEditor({
   const addImagesRef = useRef(null)
   const profileRef = useRef(profile)
   profileRef.current = profile
+  const picturesRef = useRef(pictures)
+  picturesRef.current = pictures
+  const picturesHintRef = useRef(picturesHint)
+  picturesHintRef.current = picturesHint
+  const noPictures = pictures === false
+  const pictureFiles = Boolean(pictures && typeof pictures === 'object')
 
   const editor = useEditor({
     extensions: editorExtensions({ placeholder, profile }),
@@ -154,6 +175,17 @@ export function TextEditor({
       },
       transformPastedHTML: (html) => {
         const cleaned = cleanPastedHtml(html)
+        if (picturesRef.current !== undefined && picturesRef.current !== null) {
+          const kept = withoutPastedPictures(cleaned.html)
+          setNotice(picturesRef.current === false && (kept.dropped || cleaned.droppedImages)
+            ? picturesHintRef.current
+            : kept.dropped
+              ? 'Pictures from other pages aren’t copied. Save the picture, then add it with Insert image.'
+              : cleaned.droppedImages
+                ? 'Some pictures stayed behind because they are saved only on your computer. Add them with Insert image.'
+                : '')
+          return kept.html
+        }
         setNotice(cleaned.droppedImages
           ? 'Some pictures stayed behind because they are saved only on your computer. Add them with Insert image.'
           : '')
@@ -161,9 +193,12 @@ export function TextEditor({
       },
       handlePaste: (view, event) => {
         const files = imageFilesFrom(event.clipboardData)
-        if (profileRef.current === 'description' && files.length) {
+        if ((profileRef.current === 'description' || picturesRef.current === false) && files.length) {
+          // Text copied with a picture of itself (spreadsheets) still pastes as text.
+          const html = event.clipboardData.getData('text/html')
+          if (picturesRef.current === false && html && new DOMParser().parseFromString(html, 'text/html').body.textContent.trim()) return false
           event.preventDefault()
-          setNotice('Pictures are not included in these descriptions.')
+          setNotice(picturesRef.current === false ? picturesHintRef.current : 'Pictures are not included in these descriptions.')
           return true
         }
         if (!files.length) return false
@@ -176,9 +211,9 @@ export function TextEditor({
       },
       handleDrop: (view, event, slice, moved) => {
         if (moved || !event.dataTransfer?.files?.length) return false
-        if (profileRef.current === 'description') {
+        if (profileRef.current === 'description' || picturesRef.current === false) {
           event.preventDefault()
-          setNotice('Pictures are not included in these descriptions.')
+          setNotice(picturesRef.current === false ? picturesHintRef.current : 'Pictures are not included in these descriptions.')
           return true
         }
         event.preventDefault()
@@ -191,13 +226,15 @@ export function TextEditor({
         return true
       },
     },
-    onUpdate: ({ editor: current }) => {
-      const html = current.getHTML()
+    onUpdate: ({ editor: current, transaction }) => {
+      // Showing a saved picture changes nothing that is saved.
+      if (transaction?.getMeta('noteImageShown')) return
+      const html = serializeNoteImages(current.getHTML())
       const next = hasRichTextContent(html) ? html : ''
       onChange?.({ target: { name, value: next }, currentTarget: { name, value: next } })
     },
     onBlur: ({ editor: current }) => {
-      const html = current.getHTML()
+      const html = serializeNoteImages(current.getHTML())
       onBlur?.({ target: { name, value: hasRichTextContent(html) ? html : '' } })
     },
   })
@@ -211,11 +248,48 @@ export function TextEditor({
 
   useEffect(() => {
     if (!editor) return
-    const current = editor.getHTML()
+    const current = serializeNoteImages(editor.getHTML())
     const incoming = toEditorHtml(value)
     if ((hasRichTextContent(current) ? current : '') === (hasRichTextContent(incoming) ? incoming : '')) return
     editor.commands.setContent(incoming, { emitUpdate: false })
   }, [editor, value])
+
+  // Saved pictures arrive as file references only. Fetch each one privately and show it.
+  const [pictureProblem, setPictureProblem] = useState(0)
+  const [pictureRetry, setPictureRetry] = useState(0)
+  // Pictures that couldn't be shown are not asked for again on every keystroke, only on "Try again".
+  const failedPictures = useRef(new Set())
+  useEffect(() => {
+    if (!editor || !pictureFiles) return
+    let cancelled = false
+    const show = () => {
+      const waiting = new Set()
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === 'image' && node.attrs.fileId && !node.attrs.src && !failedPictures.current.has(node.attrs.fileId)) waiting.add(node.attrs.fileId)
+      })
+      if (!waiting.size) return
+      let failed = 0
+      Promise.allSettled([...waiting].map((fileId) => pictures.resolve(fileId, { retry: pictureRetry > 0 })
+        .then((src) => ({ fileId, src })))).then((results) => {
+        if (cancelled || editor.isDestroyed) return
+        const found = new Map(results.filter((result) => result.status === 'fulfilled').map((result) => [result.value.fileId, result.value.src]))
+        for (const fileId of waiting) if (!found.has(fileId)) failedPictures.current.add(fileId)
+        failed = results.length - found.size
+        setPictureProblem(failedPictures.current.size || failed)
+        if (!found.size) return
+        const { tr } = editor.state
+        editor.state.doc.descendants((node, position) => {
+          if (node.type.name === 'image' && found.has(node.attrs.fileId) && !node.attrs.src) {
+            tr.setNodeMarkup(position, undefined, { ...node.attrs, src: found.get(node.attrs.fileId) })
+          }
+        })
+        if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta('noteImageShown', true))
+      })
+    }
+    show()
+    editor.on('update', show)
+    return () => { cancelled = true; editor.off('update', show) }
+  }, [editor, pictureFiles, pictures, pictureRetry])
 
   useEffect(() => {
     // The description panel belongs to the selected picture; close it when the selection moves on.
@@ -236,6 +310,30 @@ export function TextEditor({
 
   async function addImages(files, position) {
     if (locked) return
+    if (noPictures) {
+      setNotice(picturesHint)
+      return
+    }
+    if (pictureFiles) {
+      setNotice('')
+      setPendingImages((count) => count + files.length)
+      const results = await Promise.allSettled(files.map((file) => pictures.upload(file)))
+      setPendingImages((count) => count - files.length)
+      if (editor.isDestroyed || !editor.isEditable) return
+      const images = results.filter((result) => result.status === 'fulfilled').map(({ value }) => ({
+        type: 'image',
+        attrs: { src: value.src, fileId: value.id, ...(value.width ? { width: value.width, height: value.height } : {}) },
+      }))
+      const failures = results.filter((result) => result.status === 'rejected')
+      if (failures.length) {
+        const reason = failures[0].reason?.message || 'Use a PNG, JPEG, GIF or WebP picture.'
+        setNotice(results.length === 1
+          ? `That picture could not be added. ${reason}`
+          : `${failures.length} of ${results.length} pictures could not be added. ${reason}`)
+      }
+      if (images.length) insertImages(images, position)
+      return
+    }
     setNotice('')
     setPendingImages((count) => count + files.length)
     const results = await Promise.allSettled(files.map(imageFileToSrc))
@@ -309,8 +407,8 @@ export function TextEditor({
 
   const closePanel = () => { setPanel(null); editor?.commands.focus() }
   const status = pendingImages
-    ? `Adding ${pendingImages === 1 ? 'picture' : `${pendingImages} pictures`}…`
-    : notice
+    ? `${pictureFiles ? 'Uploading' : 'Adding'} ${pendingImages === 1 ? 'picture' : `${pendingImages} pictures`}…`
+    : notice || (pictureProblem ? `${pictureProblem === 1 ? 'A picture' : `${pictureProblem} pictures`} couldn’t be shown right now. ${pictureProblem === 1 ? 'It is' : 'They are'} still saved.` : '')
 
   return (
     <FieldFrame id={fieldId} label={label} required={required} hint={hint} error={error} className={className}>
@@ -395,7 +493,7 @@ export function TextEditor({
                 <ToolbarButton key={mark} label={actionLabel} active={Boolean(state?.active[mark])} disabled={locked}
                   onClick={() => run(command)}><Icon size={16} aria-hidden="true" /></ToolbarButton>
               ))}
-              {!descriptionProfile && <ToolbarButton label="Insert image" active={panel?.type === 'image'} disabled={locked} onClick={() => togglePanel('image')}><ImagePlus size={16} /></ToolbarButton>}
+              {!descriptionProfile && !noPictures && <ToolbarButton label="Insert image" active={panel?.type === 'image'} disabled={locked} onClick={() => togglePanel('image')}><ImagePlus size={16} /></ToolbarButton>}
               {showAllTools && <>
                 <ToolbarButton label="Insert table" disabled={locked || Boolean(state?.table)}
                   onClick={() => run('insertTable', { rows: 3, cols: 3, withHeaderRow: true })}><Table size={16} /></ToolbarButton>
@@ -433,7 +531,7 @@ export function TextEditor({
           {panel && !locked && (
             panel.type === 'link' ? <LinkPanel key={JSON.stringify(panel)} draft={panel} editor={editor} disabled={disabled} close={closePanel} />
               : panel.type === 'image' ? <ImagePanel disabled={disabled} close={closePanel}
-                onFiles={(files) => addImages(files)} onUrl={(src) => insertImages([{ type: 'image', attrs: { src } }])} />
+                onFiles={(files) => addImages(files)} onUrl={pictureFiles ? null : (src) => insertImages([{ type: 'image', attrs: { src } }])} />
                 : panel.type === 'alt' && state?.image ? <ImageDescriptionPanel editor={editor} initial={state.image.alt} disabled={disabled} close={closePanel} />
                   : panel.type === 'color' || panel.type === 'highlight'
                     ? <ColorPanel key={panel.type} kind={panel.type} editor={editor} disabled={disabled} close={closePanel}
@@ -451,6 +549,13 @@ export function TextEditor({
               {' · '}{state?.characters || 0} {(state?.characters || 0) === 1 ? 'character' : 'characters'}
             </span>}
             <span className="text-editor-notice" role="status">{status}</span>
+            {pictureProblem > 0 && !pendingImages && !notice && (
+              <button type="button" className="app-link text-editor-retry" onClick={() => {
+                failedPictures.current.clear()
+                setPictureProblem(0)
+                setPictureRetry((count) => count + 1)
+              }}>Try again</button>
+            )}
           </div>
         </div>
       )}

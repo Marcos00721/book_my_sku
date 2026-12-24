@@ -25,9 +25,9 @@ const issued = {
   },
 }
 
-async function mockOrdersApi(page, { quoteIssued = true } = {}) {
+async function mockOrdersApi(page, { quoteIssued = true, business, orders = [], withContact = false } = {}) {
   const requests = []
-  const state = { orders: [] }
+  const state = { orders }
   await mockSignedIn(page)
   await page.route('https://fonts.googleapis.com/**', route => route.abort())
   await page.route('https://fonts.gstatic.com/**', route => route.abort())
@@ -47,7 +47,17 @@ async function mockOrdersApi(page, { quoteIssued = true } = {}) {
     if (path === `${base}/clients/${clientId}`) return reply({ _id: clientId, name: 'Acme Studio', status: 'active', __v: 7 })
     if (path === `${base}/clients/${clientId}/contacts`) return reply({ items: [{ _id: contactId, name: 'Morgan Lee', __v: 4 }], next: null })
     if (path === `${base}/clients/${clientId}/addresses`) return reply({ items: [], next: null })
-    if (path === projectUrl) return reply(project)
+    if (path === projectUrl && method === 'PATCH') {
+      const value = body.operationalTracking
+      return reply({ ...project, revision: project.revision + 1, business: { ...business, operationalTracking: { value, revision: 2, updatedAt: '2026-12-05T10:00:00.000Z' } } })
+    }
+    if (path === `${projectUrl}/quote/customer-preview`) {
+      const link = { grantId: '507f1f77bcf86cd7994393b1', expiresAt: '2030-01-10T00:00:00.000Z' }
+      return reply(body.action === 'create'
+        ? { ...link, revision: 1, url: 'https://app.example.com/quote-preview#secret', revoked: false }
+        : { ...link, revision: 2, url: null, revoked: true }, body.action === 'create' ? 201 : 200)
+    }
+    if (path === projectUrl) return reply({ ...project, ...(withContact ? { contactId } : {}), ...(business ? { business } : {}) })
     if (path === `${projectUrl}/lines`) return reply({ setRevision: 4, items: [line], next: null })
     // Saved prices, so the Products step is done.
     if (path === `${projectUrl}/goods-pricing-revisions/current`) return reply({ pricingRevision: 1, latestRevisionId: 'g1', draftComparison: 'same', revision: { _id: 'g1', items: [] } })
@@ -85,40 +95,31 @@ async function openOrders(page) {
   await openProjectStep(page, reference, 'Approval')
 }
 
-async function fillApproval(dialog) {
-  await dialog.getByRole('textbox', { name: 'Buyer name' }).fill('Jane Buyer')
-  await dialog.getByRole('textbox', { name: 'Buyer role' }).fill('Purchasing manager')
-  await dialog.getByRole('textbox', { name: 'Why they can approve' }).fill('Approves company merchandise orders')
-  await dialog.getByLabel('When they approved').fill('2026-12-01T09:30')
-  await dialog.getByRole('textbox', { name: 'Reference' }).fill('Email: Re QTE-ABCD1234')
-  await dialog.getByRole('checkbox', { name: /approved this quote with its terms/ }).check()
-}
-
 test('recording client approval reviews the exact quote and creates a Sales Order', async ({ page }) => {
   const errors = trackConsoleErrors(page)
-  const { requests } = await mockOrdersApi(page)
+  const { requests } = await mockOrdersApi(page, { withContact: true })
   await openOrders(page)
   await expect(page.getByRole('heading', { name: 'Did your client say yes?' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Client approved QTE-ABCD1234?' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'No orders yet' })).toBeVisible()
   await page.getByRole('button', { name: 'Record client approval' }).click()
   const dialog = page.getByRole('dialog', { name: 'Record client approval' })
-  // "When they approved" starts at now and email is the default way.
+  // The name starts as the project's contact, the time at now, and email is the default way.
+  await expect(dialog.getByRole('textbox', { name: 'Who approved it?' })).toHaveValue('Morgan Lee')
   await expect(dialog.getByLabel('When they approved')).not.toHaveValue('')
   await expect(dialog.getByRole('radio', { name: 'Email' })).toBeChecked()
-  await fillApproval(dialog)
-  await dialog.getByRole('button', { name: 'Contact', exact: false }).first().click()
-  await page.getByRole('option', { name: 'Morgan Lee' }).click()
+  await dialog.getByRole('textbox', { name: 'Who approved it?' }).fill('Jane Buyer')
+  await dialog.getByText('Phone call').click()
+  await dialog.getByLabel('When they approved').fill('2026-12-01T09:30')
   await dialog.getByRole('button', { name: 'Review', exact: true }).click()
 
+  // Only who, how and when: the server refuses any other approval detail.
   const review = requests.find(item => item.path.endsWith('/quote/acceptance-review')).body
-  expect(review).toMatchObject({
+  expect(review).toEqual({
     issuedRevisionId: issued.issuedRevisionId, expectedDocumentHash: issued.documentHash, validityOperationId: issued.validityOperationId,
     conversionKind: 'initial_confirmation',
-    evidence: { buyerName: 'Jane Buyer', businessCapacity: 'Purchasing manager', authorityBasis: 'Approves company merchandise orders',
-      method: 'email', evidenceReference: 'Email: Re QTE-ABCD1234', termsStillApply: true, contact: { id: contactId, revision: 4 } },
+    evidence: { buyerName: 'Jane Buyer', method: 'phone', approvalReceivedAt: expect.stringMatching(/^2026-12-0[12]T\d\d:\d\d:00\.000Z$/) },
   })
-  expect(review.evidence.approvalReceivedAt).toMatch(/^2026-12-0[12]T\d\d:\d\d:00\.000Z$/)
 
   const confirm = page.getByRole('dialog', { name: 'Confirm client approval' })
   await expect(confirm.getByText('$236.00')).toBeVisible()
@@ -131,7 +132,8 @@ test('recording client approval reviews the exact quote and creates a Sales Orde
   // The new order opens with its document; approval details are collapsed.
   await expect(page.getByRole('button', { name: /SO-ZX81QW55/ })).toHaveAttribute('aria-expanded', 'true')
   await page.getByText('Client approval', { exact: true }).click()
-  await expect(page.getByText('Jane Buyer · Purchasing manager')).toBeVisible()
+  await expect(page.getByText('Jane Buyer', { exact: true })).toBeVisible()
+  await expect(page.getByText('Phone call', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Record client approval' })).toHaveCount(0)
   expect(errors).toEqual([])
 })
@@ -141,17 +143,44 @@ test('the approval form explains missing details before calling the API', async 
   await openOrders(page)
   await page.getByRole('button', { name: 'Record client approval' }).click()
   const dialog = page.getByRole('dialog', { name: 'Record client approval' })
-  await dialog.getByRole('textbox', { name: 'Buyer name' }).fill('Jane Buyer')
+  await dialog.getByRole('textbox', { name: 'Who approved it?' }).fill('')
   await dialog.getByLabel('When they approved').fill('')
   await dialog.getByRole('button', { name: 'Review', exact: true }).click()
   // Each missing detail is explained next to its field.
   await expect(dialog.getByText('Please fill in the highlighted fields.')).toBeVisible()
-  await expect(dialog.getByText('Add their job title.')).toBeVisible()
-  await expect(dialog.getByText('Add why they can approve.')).toBeVisible()
+  await expect(dialog.getByText('Add the name of the person who approved.')).toBeVisible()
   await expect(dialog.getByText('Add when they approved.')).toBeVisible()
-  await expect(dialog.getByText('Add a reference, like the email subject.')).toBeVisible()
-  await expect(dialog.getByText('Please confirm the client approved the quote as issued.')).toBeVisible()
   expect(requests.some(item => item.path.endsWith('/acceptance-review'))).toBe(false)
+})
+
+const quoteState = { issuedRevisionId: issued.issuedRevisionId, documentHash: issued.documentHash, validityOperationId: issued.validityOperationId, active: true }
+const businessBase = {
+  lifecycleStatus: 'active', displayStatus: 'active', acceptedBasis: null, operationalTracking: null,
+  commercial: { revision: 1, phase: 'unaccepted', pendingQuoteId: null },
+  allowedActions: { editCommercial: true, unlockQuote: false, recordApproval: true, operationalTracking: [], lifecycleReview: false },
+}
+
+test('when the client asks for changes, the approval step shows their note', async ({ page }) => {
+  await mockOrdersApi(page, { business: { ...businessBase, commercialStatus: 'changes_requested',
+    quote: { ...quoteState, changesRequested: true, lastResponse: { kind: 'request_change', note: 'Please make it blue.', recordedAt: '2026-12-03T10:00:00.000Z' } } } })
+  await openOrders(page)
+  await expect(page.getByText('Your client asked for changes')).toBeVisible()
+  await expect(page.getByText('They wrote: “Please make it blue.”')).toBeVisible()
+})
+
+test('a revised quote after an order asks to update that order', async ({ page }) => {
+  const orders = [{ _id: '507f1f77bcf86cd7994392a1', orderNumber: 'SO-ZX81QW55', status: 'confirmed', issuedRevisionId: '507f1f77bcf86cd7994391c1', createdAt: '2026-12-02T12:00:00.000Z' }]
+  await mockOrdersApi(page, { orders, business: { ...businessBase, commercialStatus: 'waiting_for_client',
+    acceptedBasis: { orderId: orders[0]._id, orderNumber: 'SO-ZX81QW55', issuedRevisionId: '507f1f77bcf86cd7994391c1', active: true },
+    commercial: { revision: 3, phase: 'preparing_revision', pendingQuoteId: null },
+    quote: { ...quoteState, changesRequested: false, lastResponse: null } } })
+  await openOrders(page)
+  await expect(page.getByRole('heading', { name: 'Client approved the revised quote QTE-ABCD1234?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Record client approval' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Record client approval' })
+  await dialog.getByRole('textbox', { name: 'Who approved it?' }).fill('Jane Buyer')
+  await dialog.getByRole('button', { name: 'Review', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Confirm client approval' }).getByRole('button', { name: 'Confirm and update order' })).toBeVisible()
 })
 
 test('without a final quote the approval step points back to the quote', async ({ page }) => {
@@ -167,4 +196,31 @@ test('the issued quote card links to recording approval', async ({ page }) => {
   await openProjectStep(page, reference, 'Quote')
   await page.getByRole('button', { name: 'Client approved? Record it' }).click()
   await expect(page.getByRole('heading', { name: 'Client approved QTE-ABCD1234?' })).toBeVisible()
+})
+
+test('the team sets the work stage from the project header', async ({ page }) => {
+  const { requests } = await mockOrdersApi(page, { business: { ...businessBase, commercialStatus: 'waiting_for_client', displayStatus: 'Waiting for client',
+    quote: { ...quoteState, changesRequested: false, lastResponse: null },
+    allowedActions: { ...businessBase.allowedActions, operationalTracking: ['planning', 'sourcing', 'production', 'delivery'] } } })
+  await openOrders(page)
+  await expect(page.locator('.project-status-bar').getByText('Waiting for client')).toBeVisible()
+  await page.locator('.project-status-bar').getByRole('button', { name: /Work stage/ }).click()
+  await page.getByRole('option', { name: 'Production' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Work stage set to production.' })).toBeVisible()
+  const patch = requests.find(item => item.method === 'PATCH' && item.path === projectUrl)
+  expect(patch.body).toEqual({ expectedRevision: 3, operationalTracking: 'production' })
+})
+
+test('an approval link for the client can be made, copied and turned off', async ({ page }) => {
+  const { requests } = await mockOrdersApi(page)
+  await openProjectStep(page, reference, 'Quote')
+  await page.getByRole('button', { name: 'Make approval link' }).click()
+  await expect(page.getByRole('textbox', { name: 'Approval link' })).toHaveValue('https://app.example.com/quote-preview#secret')
+  const links = () => requests.filter(item => item.path.endsWith('/quote/customer-preview')).map(item => item.body)
+  expect(links()).toEqual([{ action: 'create', issuedRevisionId: issued.issuedRevisionId, expectedDocumentHash: issued.documentHash, validityOperationId: issued.validityOperationId }])
+  await page.getByRole('button', { name: 'Turn off' }).click()
+  await expect(page.getByText('The link is off. Your client can’t open it any more.')).toBeVisible()
+  expect(links()[1]).toEqual({ action: 'revoke', grantId: '507f1f77bcf86cd7994393b1', expectedRevision: 1 })
+  await expect(page.getByRole('textbox', { name: 'Approval link' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Make a new link' })).toBeVisible()
 })

@@ -9,6 +9,8 @@ import Subscript from '@tiptap/extension-subscript'
 import Superscript from '@tiptap/extension-superscript'
 import { isSafeImageSrc, isSafeLinkUrl } from '../../utils/richText'
 
+const NOTE_FILE_ID = /^[a-f0-9]{24}$/
+
 export const IMAGE_ALIGNMENTS = ['left', 'center', 'right']
 
 const pixels = (value) => (/^\d{1,5}$/.test(value || '') && Number(value) > 0 ? Number(value) : null)
@@ -25,10 +27,20 @@ const EditorImage = Image.extend({
         parseHTML: (element) => (IMAGE_ALIGNMENTS.includes(element.dataset.align) ? element.dataset.align : null),
         renderHTML: ({ align }) => (align ? { 'data-align': align } : {}),
       },
+      // A picture uploaded as a client file. Saved notes keep only this reference; the editor
+      // fills in a private local address to show it, which is removed again before saving.
+      fileId: {
+        default: null,
+        parseHTML: (element) => (NOTE_FILE_ID.test(element.dataset.clientFileId || '') ? element.dataset.clientFileId : null),
+        renderHTML: ({ fileId }) => (fileId ? { 'data-client-file-id': fileId } : {}),
+      },
     }
   },
   parseHTML() {
-    return [{ tag: 'img[src]', getAttrs: (element) => (isSafeImageSrc(element.getAttribute('src')) ? null : false) }]
+    return [
+      { tag: 'img[data-client-file-id]', getAttrs: (element) => (NOTE_FILE_ID.test(element.dataset.clientFileId || '') ? null : false) },
+      { tag: 'img[src]', getAttrs: (element) => (isSafeImageSrc(element.getAttribute('src')) ? null : false) },
+    ]
   },
 })
 

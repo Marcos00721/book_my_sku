@@ -28,6 +28,8 @@ export function formFromPreparation(preparation = {}) {
     paymentTerms: preparation.commercialSnapshot?.paymentTerms || null,
     savedTerms: Boolean(preparation.customerTerms),
     productionChargesComplete: preparation.productionChargesComplete === true,
+    // Only for a revised version of an approved quote.
+    changeReason: preparation.changeReason || '',
   }
 }
 
@@ -97,6 +99,7 @@ export function buildPreparation(form, context) {
   Object.assign(preparation, buildTerms(form))
   if (form.validUntil) preparation.validity = validityFromDate(form.validUntil)
   preparation.productionChargesComplete = form.productionChargesComplete
+  if (form.changeReason?.trim()) preparation.changeReason = form.changeReason.trim()
   return preparation
 }
 
@@ -135,7 +138,7 @@ export function normalizeAmount(value) {
 
 // Checks before saving, keyed by form field so each message shows next to its field.
 // `forIssue` adds the fields a quote needs before it can be previewed and finalized.
-export function checkFormFields(form, { forIssue = false } = {}) {
+export function checkFormFields(form, { forIssue = false, revising = false } = {}) {
   const problems = {}
   for (const [prefix, label] of [['tax', 'Tax'], ['freight', 'Freight']]) {
     const kind = form[`${prefix}Kind`]
@@ -152,6 +155,8 @@ export function checkFormFields(form, { forIssue = false } = {}) {
     if (/[<>]/.test(form[`${prefix}Note`])) problems[`${prefix}Note`] = 'Please don’t use < or >.'
   }
   if (/[<>]/.test(form.customerTerms)) problems.customerTerms = 'Please don’t use < or >.'
+  if (/[<>]/.test(form.changeReason || '')) problems.changeReason = 'Please don’t use < or >.'
+  else if (revising && forIssue && !form.changeReason?.trim()) problems.changeReason = 'Say briefly what changed, e.g. “Client asked for 50 more shirts”.'
   if (forIssue) {
     if (!form.billingAddressId) problems.billingAddressId = 'Choose a billing address.'
     if (!form.validUntil) problems.validUntil = 'Choose until when the quote is valid.'

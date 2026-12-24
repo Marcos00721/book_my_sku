@@ -1,0 +1,16 @@
+/* Pictures in client notes are private files, loaded only to show them. */
+.rich-text-picture-loading {
+  display: block; width: 8rem; height: 5rem; border-radius: var(--radius-md);
+  background: rgb(var(--color-surface-muted));
+}
+.rich-text-picture-missing {
+  display: inline-flex; flex-wrap: wrap; gap: var(--space-micro); padding: var(--space-xs) var(--space-sm);
+  border: 1px dashed rgb(var(--color-border-control)); border-radius: var(--radius-md);
+  color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm);
+}
+.rich-text-picture-missing button { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.text-editor-retry { margin-left: var(--space-xs); padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
+.text-editor-prose img[data-client-file-id]:not([src]) {
+  display: inline-block; min-width: 6rem; min-height: 4rem; border-radius: var(--radius-md);
+  background: rgb(var(--color-surface-muted));
+}

@@ -4,6 +4,7 @@ import { useMutation } from '../../hooks/useMutation'
 import { queryPath } from '../../services/workspace'
 import { Badge } from '../../components/common/Badge'
 import { RichText } from '../../components/common/RichText'
+import { useNoteImages } from '../../hooks/useNoteImages'
 import { canServe, managerNote, readAllPages, relationships, termsDueText } from '../../components/clients/clientText'
 import {
   Facts, OverviewFooter, OverviewSection, Person, Postal, Readiness, SectionLink, StepAction,
@@ -23,6 +24,8 @@ const notChosen = <span className="muted">Not chosen yet</span>
 const loadingText = <span className="muted">Loading…</span>
 
 export function ClientOverview({ path, client, management, canEdit, canArchive, openTab, onEdit, onEditRelationship, onArchive, reloadClient, showHistory }) {
+  // Pictures in the notes are private client files, fetched only to show them here.
+  const pictures = useNoteImages(client.notesHtml?.includes('data-client-file-id') ? `${path}/files` : null)
   const workspace = useWorkspace()
   const canSeeContacts = workspace.can('contacts.view')
   const defaults = useResource(canSeeContacts ? `${path}/contacts/defaults` : null)
@@ -172,7 +175,7 @@ export function ClientOverview({ path, client, management, canEdit, canArchive, 
       <OverviewSection title="Notes"
         action={canEdit && <SectionLink aria-label="Edit notes" onClick={onEdit}>Edit</SectionLink>}>
         {client.notesHtml
-          ? <div className="record-notes"><RichText value={client.notesHtml} /></div>
+          ? <div className="record-notes"><RichText value={client.notesHtml} pictures={pictures} /></div>
           : <p className="muted record-empty">No notes yet. Add preferences, brand colors, or anything the team should remember.</p>}
       </OverviewSection>
 

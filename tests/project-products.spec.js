@@ -51,7 +51,8 @@ test('a whole quote starts on one screen: products, quantities, a logo, the tota
   await expect(summary(page).getByText('Enter how many Coffee mug you need.')).toBeVisible()
   await page.getByLabel('Quantity for Coffee mug').fill('144')
   await expect(card(page, 'Coffee mug').getByText('$385.20')).toBeVisible() // 144 × 2.675
-  await expect(summary(page).getByText('Add a logo to at least one product.')).toBeVisible()
+  // Logos are optional: blank products can be quoted too.
+  await expect(summary(page).getByText(/Enter how many/)).toHaveCount(0)
   expect(requests.some(item => item.method === 'PATCH')).toBe(false)
 
   // One position to choose; the method, the setup fee and the sizes are filled in.
@@ -96,8 +97,21 @@ test('a click on "See the quote" too early shows what is missing on the right pr
   await expect(card(page, 'Coffee mug').getByRole('status')).toHaveText('The price starts at 24 pieces.')
   await page.getByLabel('Quantity for Coffee mug').fill('24')
   await page.getByRole('button', { name: 'See the quote' }).click()
-  await expect(card(page, 'Crew tee').getByRole('alert')).toHaveText('Add a logo to at least one product.')
+  // No logos: it asks once before quoting blank products, and going back sends nothing.
+  const ask = page.getByRole('dialog', { name: 'Quote without logos?' })
+  await expect(ask).toBeVisible()
+  await ask.getByRole('button', { name: 'Add a logo', exact: true }).click()
+  await expect(ask).toHaveCount(0)
   expect(requests.some(item => item.method !== 'GET')).toBe(false)
+
+  // Saying yes quotes them blank: no logo prices, and the draft says "no logos".
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await ask.getByRole('button', { name: 'Quote without logos', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  const draft = lastRequest(requests, 'POST', `${projectUrl}/quote-draft-revisions`).body
+  expect(draft.decoration).toEqual({ kind: 'none' })
+  expect(draft.treatments).toEqual([])
+  expect(requests.some(item => item.method === 'POST' && item.path === `${projectUrl}/decoration-pricing-revisions`)).toBe(false)
 })
 
 test('save and finish later sends only what changed', async ({ page }) => {

@@ -11,6 +11,7 @@ import { ProjectForm } from '../../components/projects/ProjectForm'
 import { EditProjectDialog } from '../../components/projects/EditProjectDialog'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { ProjectClient, ProjectMember } from '../../components/projects/ProjectReferences'
+import { ProjectStatusBadge, WorkStage } from '../../components/projects/ProjectStatus'
 import { ReferenceSelect } from '../../components/workspace/RecordTools'
 import { Action, CursorPager, Empty, EntityDataTable, ErrorNotice, Field, ListSkeleton, PageHeader, PermissionDenied } from '../../components/workspace/Elements'
 import '../../styles/projects.css'
@@ -82,6 +83,9 @@ function ProjectsDirectory({ addAction, onEdit }) {
       <span><strong>{project.name}</strong><span className="project-reference">{project.reference}</span></span>
     </TextLink> },
     { key: 'client', label: 'Client', render: project => <ProjectClient clientId={project.clientId} /> },
+    { key: 'status', label: 'Status', render: project => project.business
+      ? <span className="project-list-status"><ProjectStatusBadge business={project.business} /><WorkStage business={project.business} /></span>
+      : <span className="muted">—</span> },
     { key: 'owner', label: 'Owner', render: project => <ProjectMember actorId={project.ownerId} options={owners.data?.items} /> },
     { key: 'delivery', label: 'Delivery date', render: project => project.requestedInHandsDate
       ? <time dateTime={project.requestedInHandsDate}>{dateLabel(`${project.requestedInHandsDate}T12:00:00`)}</time>

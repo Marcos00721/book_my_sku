@@ -183,7 +183,7 @@ export async function mockProject(page, {
 
   const treated = treatments => {
     const chosen = Object.fromEntries(treatments.map(item => [item.componentId, item.treatment]))
-    const charges = state.decoration.revision.components
+    const charges = state.decoration.revision?.components || []
     const of = treatment => sum(charges.filter(charge => chosen[charge.id] === treatment).map(charge => toCents(charge.sale)))
     const goodsSale = sum(state.goods.revision.items.map(item => toCents(item.estimate.goodsSale)))
     return {
@@ -429,7 +429,7 @@ export async function mockProject(page, {
     // Total
     if (path === `${projectUrl}/quote-draft-preview`) {
       // Saved logo prices only count while their price list is unchanged.
-      const changedList = state.decoration.revision.placements.some(item => state.options.find(option => option.matrixId === item.matrixId)?.expectedMatrixRevision !== item.expectedMatrixRevision)
+      const changedList = (state.decoration.revision?.placements || []).some(item => state.options.find(option => option.matrixId === item.matrixId)?.expectedMatrixRevision !== item.expectedMatrixRevision)
       if (body.reviewForSave && changedList) return refuse('DECORATION_SOURCE_CHANGED', 'Review the decoration matrix and refresh before retrying')
       if (body.reviewForSave) return reply({ reviewDigest: digest('f'), expectedDraftRevision: body.expectedDraftRevision })
       return reply(treated(body.treatments))
@@ -439,7 +439,11 @@ export async function mockProject(page, {
       const { selectedChargesSubtotal } = treated(body.treatments)
       state.draft = { draftRevision: state.draft.draftRevision + 1, latestRevisionId: _id, revision: {
         _id, ...mark(), treatments: body.treatments, selectedChargesSubtotal,
-        goodsEvidence: { _id: state.goods.latestRevisionId }, decorationEvidence: { _id: state.decoration.latestRevisionId },
+        goodsEvidence: { _id: state.goods.latestRevisionId },
+        // Blank products: the draft records that there are no logos.
+        decorationEvidence: body.decoration?.kind === 'none'
+          ? { kind: 'none', decorationHeadRevision: state.decoration.decorationRevision }
+          : { _id: state.decoration.latestRevisionId },
       } }
       return reply({ revisionId: _id, draftRevision: state.draft.draftRevision }, 201)
     }

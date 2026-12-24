@@ -35,6 +35,9 @@ const RegisterPage = lazy(() =>
 const InquiryFormPage = lazy(() =>
   import("./pages/InquiryFormPage").then((page) => ({ default: page.InquiryFormPage })),
 );
+const QuoteLinkPage = lazy(() =>
+  import("./pages/QuoteLinkPage").then((page) => ({ default: page.QuoteLinkPage })),
+);
 const AccountHelpPage = lazy(() =>
   import("./pages/AccountHelpPage").then((page) => ({
     default: page.AccountHelpPage,
@@ -168,6 +171,8 @@ export default function App() {
         <Route path="/assisted/accept" element={<AssistedAcceptPage />} />
         {/* The public lead form behind a workspace's private intake link. No sign-in. */}
         <Route path="/inquiry-forms/:token" element={<InquiryFormPage />} />
+        {/* A client's quote approval link: /quote-preview#<secret>. No sign-in. */}
+        <Route path="/quote-preview" element={<QuoteLinkPage />} />
         <Route
           path="/assisted"
           element={

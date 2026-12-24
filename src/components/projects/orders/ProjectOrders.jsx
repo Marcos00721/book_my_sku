@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ChevronDown, ClipboardCheck, Hourglass, Info, ReceiptText, ShoppingCart } from 'lucide-react'
+import { ChevronDown, ClipboardCheck, Hourglass, Info, MessageSquareWarning, ReceiptText, ShoppingCart } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
 import { customerQuotePath, salesOrderPath, salesOrdersPath } from '../../../api/projects'
@@ -47,21 +47,40 @@ function OrdersWorkspace({ project, goToQuote, goToInvoices, onChanged }) {
   const issued = quote.data?.issued
   const quoteActive = quote.data?.quote?.status === 'active'
   const items = orders.data?.items || []
-  const hasOrderForQuote = issued && items.some(order => order.issuedRevisionId === issued.issuedRevisionId)
+  // The server says where the quote stands (project.business); older servers don't, so fall back.
+  const business = project.business
+  const accepted = business?.acceptedBasis
+  const revisedWaiting = Boolean(accepted?.active && business.quote && business.quote.issuedRevisionId !== accepted.issuedRevisionId)
+  const hasOrderForQuote = business
+    ? Boolean(accepted) && !revisedWaiting
+    : issued && items.some(order => order.issuedRevisionId === issued.issuedRevisionId)
+  const canRecord = business ? Boolean(business.allowedActions?.recordApproval) : canEdit
+  const response = business?.quote?.lastResponse
 
   return <div className="project-quote">
     <SuccessNotice message={flash} onClose={clearFlash} />
     <ErrorNotice error={quote.error} retry={quote.reload} />
 
-    {!quote.loading && !hasOrderForQuote && <section className="panel quote-step">
+    {business?.commercialStatus === 'agreement_cancelled' && <div className="quote-callout is-warning"><Info size={16} aria-hidden="true" />
+      <p>The approved order was cancelled, so this quote can’t be approved or changed any more.</p></div>}
+
+    {!quote.loading && !hasOrderForQuote && business?.commercialStatus !== 'agreement_cancelled' && <section className="panel quote-step">
+      {business?.commercialStatus === 'changes_requested' && <div className="quote-callout is-warning">
+        <MessageSquareWarning size={16} aria-hidden="true" />
+        <p><strong>Your client asked for changes</strong>{response?.recordedAt ? ` on ${dateLabel(response.recordedAt)}` : ''}.
+          {response?.note ? <> They wrote: “{response.note}”</> : ' They didn’t add a note.'} Change the quote and send the new version.</p>
+        <Action variant="text-button" onClick={goToQuote}>Go to quote</Action>
+      </div>}
       {quoteActive
         ? <div className="approval-waiting">
             <span className="approval-waiting-icon" aria-hidden="true"><Hourglass size={20} /></span>
             <div>
-              <h2>Client approved {quote.data.quote.quoteNumber}?</h2>
-              <p className="muted">Write down who said yes and how (email, phone or in person). We’ll create the confirmed order for you. This is not a payment.</p>
+              <h2>{revisedWaiting ? `Client approved the revised quote ${quote.data.quote.quoteNumber}?` : `Client approved ${quote.data.quote.quoteNumber}?`}</h2>
+              <p className="muted">{revisedWaiting
+                ? `Write down who said yes and how. Order ${accepted.orderNumber} is updated to match. This is not a payment.`
+                : 'Write down who said yes and how (email, phone or in person). We’ll create the confirmed order for you. This is not a payment.'}</p>
             </div>
-            {canEdit && <Action onClick={() => setRecording(true)}><ClipboardCheck size={16} aria-hidden="true" />Record client approval</Action>}
+            {canRecord && <Action onClick={() => setRecording(true)}><ClipboardCheck size={16} aria-hidden="true" />Record client approval</Action>}
           </div>
         : <div className="quote-callout"><Info size={16} aria-hidden="true" />
             <p>{issued
@@ -107,10 +126,13 @@ function OrdersWorkspace({ project, goToQuote, goToInvoices, onChanged }) {
     </section>}
 
     {recording && issued && <AcceptanceDialog reference={reference} clientId={project.clientId} contactId={project.contactId} issued={issued}
+      revised={revisedWaiting}
       close={() => setRecording(false)}
       done={receipt => {
         setRecording(false)
-        setFlash(`Confirmed order ${receipt.orderNumber} created. You can now plan purchasing below and create the invoice.`)
+        setFlash(revisedWaiting
+          ? `Order ${receipt.orderNumber || accepted.orderNumber} is updated to the revised quote.`
+          : `Confirmed order ${receipt.orderNumber} created. You can now plan purchasing below and create the invoice.`)
         setPages([])
         orders.reload()
         quote.reload()
@@ -126,17 +148,20 @@ function OrderDetail({ reference, orderId }) {
   if (order.loading) return <ListSkeleton variant="list" label="Loading order…" />
   if (!order.data) return <ErrorNotice error={order.error} retry={order.reload} />
   const { acceptance, document } = order.data
-  const evidence = acceptance.evidence
+  const evidence = acceptance.evidence || {}
+  // The client approved on the quote link, with a code sent to their email.
+  const online = acceptance.kind === 'customer_email_otp'
   return <div className="order-detail">
     <QuoteDocument document={document} />
     <details className="quote-history">
       <summary><ClipboardCheck size={16} aria-hidden="true" /><span>Client approval</span><ChevronDown size={16} aria-hidden="true" /></summary>
       <dl className="quote-summary-grid quote-history-body">
-        <div><dt>Approved by</dt><dd>{evidence.buyerName} · {evidence.businessCapacity}</dd></div>
-        <div><dt>How</dt><dd>{methodLabels[evidence.method] || evidence.method}</dd></div>
-        <div><dt>When</dt><dd>{dateLabel(evidence.approvalReceivedAt)}</dd></div>
-        <div><dt>Reference</dt><dd>{evidence.evidenceReference}</dd></div>
-        <div><dt>Why they can approve</dt><dd>{evidence.authorityBasis}</dd></div>
+        <div><dt>Approved by</dt><dd>{[evidence.buyerName, evidence.businessCapacity].filter(Boolean).join(' · ') || '—'}</dd></div>
+        <div><dt>How</dt><dd>{online ? 'Online, with a code sent to their email' : methodLabels[evidence.method] || evidence.method || '—'}</dd></div>
+        {evidence.approvalReceivedAt && <div><dt>When</dt><dd>{dateLabel(evidence.approvalReceivedAt)}</dd></div>}
+        {/* Older approvals also kept these. */}
+        {evidence.evidenceReference && <div><dt>Reference</dt><dd>{evidence.evidenceReference}</dd></div>}
+        {evidence.authorityBasis && <div><dt>Why they can approve</dt><dd>{evidence.authorityBasis}</dd></div>}
         <div><dt>Recorded</dt><dd>{dateLabel(acceptance.recordedAt)}</dd></div>
       </dl>
     </details>

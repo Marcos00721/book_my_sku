@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useState } from 'react'
 import { get, useFormContext, useWatch } from 'react-hook-form'
 import { AlertCircle, Building2, MapPin, NotebookPen, Receipt, UserRound } from 'lucide-react'
 import { useMutation } from '../../hooks/useMutation'
+import { useNoteImages } from '../../hooks/useNoteImages'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import {
   buildClientPayload,
@@ -23,6 +24,12 @@ import { ClientBillingFields, ClientCompanyFields, ClientNotesField } from './Cl
 import '../../styles/clients.css'
 
 const FIELD_NAMES = ['name', 'website', 'accountLabel', 'industryId', 'notesHtml']
+// Notes problems the server names by code, in plain words.
+const noteErrors = {
+  NOTES_IMAGE_UPLOAD_REQUIRED: 'A picture in the notes wasn’t uploaded. Remove it, then add it again with Insert image.',
+  CLIENT_NOTE_IMAGE_INVALID: 'A picture in the notes is no longer available. Remove it, then add it again.',
+  NOTES_HTML_INVALID: 'The notes are too long or have formatting that can’t be saved. Shorten them and try again.',
+}
 
 const fieldLabels = {
   name: 'Client name',
@@ -193,6 +200,8 @@ export function ClientForm({ path, client, close, saved, initialName = '' }) {
   const mutation = useMutation()
   const locked = mutation.pending || mutation.uncertain
 
+  // Pictures in the notes are uploaded as this client's files, so they need a saved client.
+  const pictures = useNoteImages(isNew ? null : `${path}/files`)
   const form = useAppForm(isNew ? clientCreateSchema : clientFormSchema, {
     defaultValues: isNew ? clientCreateDefaults(initialName) : clientToFormValues(client),
   })
@@ -205,10 +214,14 @@ export function ClientForm({ path, client, close, saved, initialName = '' }) {
   useEffect(() => {
     for (const field of mutation.error?.fields || []) {
       const name = field?.field
-      if (name && FIELD_NAMES.includes(name) && typeof field.message === 'string' && field.message.trim()) {
+      const known = noteErrors[field?.code]
+      if (name === 'notesHtml' && known) {
+        form.setError(name, { type: 'server', message: known })
+      } else if (name && FIELD_NAMES.includes(name) && typeof field.message === 'string' && field.message.trim()) {
         form.setError(name, { type: 'server', message: field.message.trim() })
       }
     }
+    if (noteErrors[mutation.error?.code]) form.setError('notesHtml', { type: 'server', message: noteErrors[mutation.error.code] })
   }, [form, mutation.error])
 
   async function onSubmit(values) {
@@ -272,7 +285,7 @@ export function ClientForm({ path, client, close, saved, initialName = '' }) {
               </details>
             ) : (
               <div className="client-form-section">
-                <ClientNotesField disabled={locked} />
+                <ClientNotesField disabled={locked} pictures={pictures || false} />
               </div>
             )}
           </fieldset>

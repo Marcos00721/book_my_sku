@@ -28,10 +28,18 @@ export function setupOccurrences(plan) {
   return Object.entries(map).map(([occurrenceId, draftIds]) => ({ occurrenceId, draftIds }))
 }
 
-// Form state: { lines: {lineId: '12.50'}, charges: {draftId: {tax: charge, freight: charge}}, setups: {occurrenceId: '50'} }
-// where charge = { kind, amount, note }.
+// How the owner says a PO is paid for, so the team can issue it (backend docs project-ux-api.md).
+// Saving costs alone never approves this; it is its own choice per purchase order.
+export const fundingApprovalChoices = [
+  { value: '', label: 'Not approved yet' },
+  { value: 'credit_terms_reviewed', label: 'On credit terms (reviewed)' },
+  { value: 'payment_requirement_resolved', label: 'Payment arranged' },
+]
+
+// Form state: { lines: {lineId: '12.50'}, charges: {draftId: {tax: charge, freight: charge}}, setups: {occurrenceId: '50'},
+// funding: {draftId: { kind, reference }} } where charge = { kind, amount, note }.
 export function costFormFromSaved(plan, savedInput) {
-  const form = { lines: {}, charges: {}, setups: {} }
+  const form = { lines: {}, charges: {}, setups: {}, funding: {} }
   const savedDrafts = Object.fromEntries((savedInput?.drafts || []).map(draft => [draft.draftId, draft]))
   for (const draft of activeDrafts(plan)) {
     const saved = savedDrafts[draft.id]
@@ -40,6 +48,7 @@ export function costFormFromSaved(plan, savedInput) {
       form.lines[line.id] = charge?.kind === 'supplied_amount' ? charge.amount : ''
     }
     form.charges[draft.id] = { tax: chargeToForm(saved?.tax), freight: chargeToForm(saved?.freight) }
+    form.funding[draft.id] = { kind: saved?.fundingApproval?.kind || '', reference: saved?.fundingApproval?.reference || '' }
   }
   for (const setup of savedInput?.setups || []) {
     form.setups[setup.occurrenceId] = setup.total?.kind === 'supplied_amount' ? setup.total.amount : ''
@@ -71,12 +80,17 @@ function lineCharge(amount) {
  * A shared setup is charged in full on the first PO that uses it; the others carry 0.00.
  */
 export function buildCostReview(plan, form) {
-  const drafts = activeDrafts(plan).map(draft => ({
-    draftId: draft.id,
-    lineCosts: draft.lines.map(line => ({ lineId: line.id, charge: lineCharge(form.lines[line.id]) })),
-    tax: formToCharge(form.charges[draft.id].tax),
-    freight: formToCharge(form.charges[draft.id].freight),
-  }))
+  const drafts = activeDrafts(plan).map(draft => {
+    const funding = form.funding?.[draft.id]
+    const reference = funding?.reference?.trim()
+    return {
+      draftId: draft.id,
+      ...(funding?.kind ? { fundingApproval: { kind: funding.kind, ...(reference ? { reference } : {}) } } : {}),
+      lineCosts: draft.lines.map(line => ({ lineId: line.id, charge: lineCharge(form.lines[line.id]) })),
+      tax: formToCharge(form.charges[draft.id].tax),
+      freight: formToCharge(form.charges[draft.id].freight),
+    }
+  })
   const setups = setupOccurrences(plan).map(({ occurrenceId, draftIds }) => {
     const total = lineCharge(form.setups[occurrenceId])
     return {
@@ -106,6 +120,9 @@ export function checkCostForm(plan, form) {
       if (value.kind === 'supplied_amount' && !amount.test(String(value.amount).trim())) problems.push(`${draft.label}: enter the ${name} amount.`)
       if (value.kind === 'explicitly_excluded' && !value.note.trim()) problems.push(`${draft.label}: add a short note for ${name}.`)
     }
+    const funding = form.funding?.[draft.id]
+    if (funding?.kind === 'payment_requirement_resolved' && !funding.reference.trim()) problems.push(`${draft.label}: add a payment note.`)
+    if (/[<>]/.test(funding?.reference || '')) problems.push(`${draft.label}: please don’t use < or > in the payment note.`)
   }
   return [...new Set(problems)]
 }
@@ -126,6 +143,10 @@ export function costBlockerMessages(blockers = []) {
 const issueBlockerText = {
   PO_VENDOR_BUSINESS_ADDRESS_REQUIRED: 'The supplier’s business address is incomplete.',
   PO_FUNDING_UNRESOLVED: 'Choose how this order is paid for.',
+  PO_SUPPLIER_DEFAULTS_CONFIRMATION_REQUIRED: 'Confirm the supplier’s saved details for this order.',
+  PO_SUPPLIER_APPROVAL_CHANGED: 'The supplier’s saved details changed. Check the plan for changes, then try again.',
+  PO_OWNER_FUNDING_APPROVAL_REQUIRED: 'The workspace owner needs to approve how this order is paid for, in the costs.',
+  PO_FUNDING_APPROVAL_CHANGED: 'The payment note doesn’t match the one the owner approved in the costs.',
   PO_PROOF_UNRESOLVED: 'Choose the artwork proof status (decorated items need a proof decision).',
   PO_SUPPLIER_HOLD_UNSUPPORTED: 'This supplier doesn’t support holding production for a proof.',
   PO_COST_UNRESOLVED: 'A line cost is still unknown. Save the costs first.',

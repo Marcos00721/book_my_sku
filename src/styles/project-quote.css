@@ -284,3 +284,36 @@
   .charge-choice { padding: var(--space-md); }
   .quote-section { padding: var(--space-sm) var(--space-md) var(--space-md); }
 }
+
+/* Approval link for the client (customer preview). */
+.quote-client-link { display: grid; gap: var(--space-sm); margin-top: var(--space-md); padding: var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); background: rgb(var(--color-surface-muted) / 0.35); }
+.quote-client-link-head { display: flex; gap: var(--space-sm); align-items: flex-start; }
+.quote-client-link-head svg { flex-shrink: 0; margin-top: 0.2em; }
+.quote-client-link-head p, .quote-client-link-note { margin: var(--space-micro) 0 0; font-size: var(--font-size-sm); }
+.quote-client-link-row { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; }
+.quote-client-link-field { flex: 1 1 16rem; min-width: 0; margin: 0; }
+.quote-client-link > .button, .quote-client-link > button { justify-self: start; }
+.quote-change-reason { margin-bottom: var(--space-md); }
+.journey-revising { margin-bottom: var(--space-md); }
+
+/* The client's quote page (/quote-preview). */
+.quote-link-status { display: flex; gap: var(--space-sm); align-items: flex-start; margin: var(--space-md) 0; padding: var(--space-md); border-radius: var(--radius-md); background: rgb(var(--color-surface-muted)); font-size: var(--font-size-sm); }
+.quote-link-document { margin: var(--space-lg) 0; overflow-x: auto; }
+.quote-link-answers { display: grid; gap: var(--space-md); }
+.quote-link-panel { display: grid; gap: var(--space-md); padding: var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
+.quote-link-panel h2 { margin: 0; font-size: var(--font-size-lg); }
+.quote-link-panel p { margin: 0; font-size: var(--font-size-sm); }
+.quote-link-buttons { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.quote-link-problem { margin: 0; padding: var(--space-md); border: 1px solid rgb(var(--color-danger)); border-radius: var(--radius-md); font-size: var(--font-size-sm); }
+
+/* Owner-only estimated profit in the quote summary. */
+.quote-profit { display: grid; gap: var(--space-micro); margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px dashed rgb(var(--color-border-subtle)); }
+.quote-profit-row { display: flex; justify-content: space-between; gap: var(--space-sm); font-size: var(--font-size-sm); }
+.quote-profit-row .is-loss { color: rgb(var(--color-danger)); }
+.quote-profit p { margin: 0; font-size: var(--font-size-xs, 0.75rem); }
+
+/* PO dialog: the supplier's saved buying details, confirmed by issuing. */
+.po-saved-details { display: grid; gap: var(--space-sm); margin-bottom: var(--space-md); padding: var(--space-md); border-radius: var(--radius-md); background: rgb(var(--color-surface-muted) / 0.5); }
+.po-saved-details h4 { margin: 0; font-size: var(--font-size-sm); }
+.po-saved-details p { margin: 0; font-size: var(--font-size-sm); }
+.po-saved-terms { white-space: pre-line; }

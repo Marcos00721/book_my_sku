@@ -16,8 +16,9 @@ import { QuoteProblem } from './quoteSaving'
  * `work` remembers the steps that are done, so "Try again" continues where it stopped
  * instead of creating the product twice.
  *   sage  the SAGE preview this product comes from, or null
+ *   projectReference  the project it is made for, if any: making it ready then counts for that project
  */
-export async function saveNewProduct({ base, values, sage, work, onProgress }) {
+export async function saveNewProduct({ base, values, sage, work, onProgress, projectReference = null }) {
   const catalog = buildCatalog(values)
   if (!work.productId) {
     onProgress('Saving the product…')
@@ -57,7 +58,10 @@ export async function saveNewProduct({ base, values, sage, work, onProgress }) {
 
   if (product.status !== 'active') {
     onProgress('Almost done…')
-    await mutate('post', `${path}/activate`, { expectedRevision: (await readData(path)).revision })
+    await mutate('post', `${path}/activate`, {
+      expectedRevision: (await readData(path)).revision,
+      ...(projectReference ? { projectReference } : {}),
+    })
   }
   return { id: work.productId, name: product.name }
 }

@@ -14,13 +14,39 @@ async function setup(page, { notes = '<p><strong>Project brief</strong> with <em
   await page.route('https://fonts.gstatic.com/**', route => route.abort())
   const writes = []
   const notesRequests = []
+  const uploads = []
+  const files = []
   const client = { _id: clientId, name: 'QA Client', notesHtml: notes, status: 'active', __v: 1 }
   let failed = false
+  // Note pictures are client files (#605): the private link points here, and returns the bytes.
+  await page.route('https://files.example.test/**', async route => {
+    const id = new URL(route.request().url()).pathname.slice(1)
+    const file = files.find(item => item.id === id)
+    if (!file) return route.fulfill({ status: 404, body: '' })
+    return route.fulfill({ body: file.bytes, contentType: 'application/octet-stream', headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
     const current = new URL(request.url()).pathname.replace('/api/v1', '')
     let data = { items: [], next: null }
     if (current.includes('/notes')) notesRequests.push(current)
+    const fileAccess = current.match(/\/files\/([a-f0-9]{24})\/access$/)
+    if (fileAccess) return route.fulfill({ json: { data: { url: `https://files.example.test/${fileAccess[1]}`, expiresInSeconds: 300 } } })
+    if (current === `${path}/files` && request.method() === 'POST') {
+      const id = `507f1f77bcf86cd7994395${String(uploads.length).padStart(2, '0')}`
+      const file = {
+        id, name: decodeURIComponent(request.headers()['x-file-name']), extension: 'png', contentType: request.headers()['content-type'],
+        size: Number(request.headers()['x-file-size']), state: 'ready', revision: 0, bytes: request.postDataBuffer(),
+      }
+      uploads.push({ key: request.headers()['idempotency-key'], type: file.contentType, size: file.size })
+      files.push(file)
+      const { bytes, ...listed } = file
+      void bytes
+      return route.fulfill({ status: 201, json: { data: { file: listed, currentState: 'ready' } } })
+    }
+    if (current === `${path}/files`) {
+      return route.fulfill({ json: { data: { items: files.map(({ bytes, ...listed }) => (void bytes, listed)), next: null, formats: [], storageAvailability: 'configured' } } })
+    }
     if (current === '/organizations') data = { items: [{ id: org, name: 'QA Studio', status: 'active' }], next: null }
     else if (current.endsWith('/permissions')) data = { owner: true, grants: ['clients.view', 'clients.add', 'clients.edit', 'clients.view'].map(key => ({ key, scope: key === 'clients.add' ? 'none' : 'all' })) }
     else if (current.endsWith('/access')) data = { state: 'normal', writesAllowed: true }
@@ -45,7 +71,7 @@ async function setup(page, { notes = '<p><strong>Project brief</strong> with <em
     else if (current === `${path}/management`) data = { relationshipStatus: 'customer', clientVersion: client.__v }
     await route.fulfill({ json: { data } })
   })
-  return { writes, notesRequests }
+  return { writes, notesRequests, uploads, files }
 }
 
 for (const width of [375, 1440]) {
@@ -374,37 +400,37 @@ async function sendImage(editor, { type = 'paste', width = 40, height = 30, html
   }, { type, width, height, html, fileName, mime })
 }
 
-test('pasted and dropped pictures are embedded, large ones scaled down, and render after saving', async ({ page }) => {
-  const { writes } = await setup(page, { notes: '<p>Brief</p>' })
+test('pasted and dropped pictures upload as client files, and the notes keep only a reference', async ({ page }) => {
+  const { writes, uploads } = await setup(page, { notes: '<p>Brief</p>' })
   await page.goto(`/app/clients/${clientId}?edit=1`)
   const form = page.getByRole('dialog', { name: 'Edit client' })
   const editor = form.getByRole('textbox', { name: 'Notes', exact: true })
   await editor.press('ControlOrMeta+End')
   await sendImage(editor)
-  await expect(editor.locator('img')).toHaveCount(1)
-  await expect(editor.locator('img').first()).toHaveAttribute('src', /^data:image\/png;base64,/)
-
-  await sendImage(editor, { width: 3200, height: 1600 })
-  await expect(editor.locator('img')).toHaveCount(2)
-  const large = editor.locator('img').nth(1)
-  await expect(large).toHaveAttribute('src', /^data:image\/(?:webp|jpeg);base64,/)
-  await expect.poll(() => large.evaluate(image => image.naturalWidth)).toBe(1600)
+  await expect(editor.locator('img[data-client-file-id]')).toHaveCount(1)
+  // The editor shows the picture from the browser's own copy; nothing is embedded in the notes.
+  await expect(editor.locator('img').first()).toHaveAttribute('src', /^blob:/)
+  expect(uploads[0]).toMatchObject({ type: 'image/png' })
+  expect(uploads[0].key).toMatch(/^[0-9a-f-]{36}$/i)
 
   await sendImage(editor, { type: 'drop' })
-  await expect(editor.locator('img')).toHaveCount(3)
+  await expect(editor.locator('img[data-client-file-id]')).toHaveCount(2)
   await sendImage(editor, { type: 'drop', fileName: 'brief.pdf', mime: 'application/pdf' })
   await expect(form.locator('.text-editor-notice')).toContainText('Only pictures can be dropped here')
-  await expect(editor.locator('img')).toHaveCount(3)
+  await expect(editor.locator('img')).toHaveCount(2)
 
   await form.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(page).toHaveURL(`/app/clients/${clientId}`)
-  expect(writes[0].body.notesHtml.match(/<img src="data:image\//g)).toHaveLength(3)
+  const saved = writes[0].body.notesHtml
+  expect(saved.match(/<img [^>]*data-client-file-id="[a-f0-9]{24}"/g)).toHaveLength(2)
+  expect(saved).not.toMatch(/src=|srcset=|blob:|data:image/)
+  // The overview loads each picture through its private link and shows it.
   const notes = page.getByRole('region', { name: 'Notes', exact: true })
-  await expect(notes.locator('.rich-text img')).toHaveCount(3)
-  await expect(notes.locator('.rich-text img').first()).toHaveAttribute('referrerpolicy', 'no-referrer')
+  await expect(notes.locator('.rich-text img')).toHaveCount(2)
+  await expect(notes.locator('.rich-text img').first()).toHaveAttribute('src', /^blob:/)
 })
 
-test('spreadsheet copies keep their text, and pictures only on the sender computer are dropped with a notice', async ({ page }) => {
+test('spreadsheet copies keep their text, and pictures that live elsewhere are left out with a notice', async ({ page }) => {
   await setup(page, { notes: '<p>Brief</p>' })
   await page.goto(`/app/clients/${clientId}?edit=1`)
   const form = page.getByRole('dialog', { name: 'Edit client' })
@@ -424,29 +450,34 @@ test('spreadsheet copies keep their text, and pictures only on the sender comput
   await expect(editor.locator('span[style*="font-size"], span[style*="color: #000000"]')).toHaveCount(0)
   await expect(editor.locator('span[style*="color"]')).toHaveText('red')
   await expect(form.locator('.text-editor-notice')).toContainText('saved only on your computer')
+  // A web page's picture can't be saved in client notes either.
+  await editor.evaluate(node => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/html', '<p>From the web</p><img src="https://cdn.example.com/photo.png">')
+    node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  await expect(editor).toContainText('From the web')
+  await expect(editor.locator('img')).toHaveCount(0)
+  await expect(form.locator('.text-editor-notice')).toContainText('Pictures from other pages aren’t copied')
 })
 
-test('pictures can be uploaded or linked, described, aligned and removed', async ({ page }) => {
+test('pictures can be uploaded, described, aligned and removed', async ({ page }) => {
   const picture = await pngBuffer(page)
-  await page.route('https://cdn.example.com/**', route => route.fulfill({ body: picture, contentType: 'image/png' }))
-  const { writes } = await setup(page, { notes: '<p>Brief</p>' })
+  const { writes, uploads } = await setup(page, { notes: '<p>Brief</p>' })
   await page.goto(`/app/clients/${clientId}?edit=1`)
   const form = page.getByRole('dialog', { name: 'Edit client' })
   const editor = form.getByRole('textbox', { name: 'Notes', exact: true })
   await editor.press('ControlOrMeta+End')
 
   await form.getByRole('button', { name: 'Insert image', exact: true }).click()
+  // A web address can't be saved in client notes, so only uploading is offered.
+  await expect(form.getByRole('textbox', { name: 'Or image web address', exact: true })).toHaveCount(0)
   await form.locator('input[type="file"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: picture })
-  await expect(editor.locator('img')).toHaveCount(1)
-
+  await expect(editor.locator('img[data-client-file-id]')).toHaveCount(1)
   await form.getByRole('button', { name: 'Insert image', exact: true }).click()
-  const address = form.getByRole('textbox', { name: 'Or image web address', exact: true })
-  await address.fill('javascript:alert(1)')
-  await address.press('Enter')
-  await expect(form.getByRole('alert')).toContainText('Enter a full http:// or https:// image address.')
-  await address.fill('https://cdn.example.com/mockup.png')
-  await address.press('Enter')
-  await expect(editor.locator('img[src="https://cdn.example.com/mockup.png"]')).toHaveCount(1)
+  await form.locator('input[type="file"]').setInputFiles({ name: 'mockup.png', mimeType: 'image/png', buffer: picture })
+  await expect(editor.locator('img[data-client-file-id]')).toHaveCount(2)
+  expect(uploads).toHaveLength(2)
 
   await editor.locator('img').first().click()
   await form.getByRole('button', { name: 'Align image center', exact: true }).click()
@@ -456,14 +487,34 @@ test('pictures can be uploaded or linked, described, aligned and removed', async
   await form.getByRole('button', { name: 'Save description', exact: true }).click()
   await expect(editor.locator('img').first()).toHaveAttribute('alt', 'Company logo')
 
-  await editor.locator('img[src^="https://"]').click()
+  // The editor counts two clicks on the same spot within half a second as a double-click,
+  // and these steps run that fast. Click the second picture off its center so it gets selected.
+  await editor.locator('img').nth(1).click({ position: { x: 40, y: 25 } })
   await form.getByRole('button', { name: 'Remove image', exact: true }).click()
   await expect(editor.locator('img')).toHaveCount(1)
 
   await form.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(page).toHaveURL(`/app/clients/${clientId}`)
-  expect(writes[0].body.notesHtml).toMatch(/<img src="data:image\/png;base64,[^"]+" alt="Company logo" data-align="center">/)
-  await expect(page.locator('.rich-text img[alt="Company logo"][data-align="center"]')).toHaveCount(1)
+  const image = writes[0].body.notesHtml.match(/<img [^>]*>/g)
+  expect(image).toHaveLength(1)
+  expect(image[0]).toContain('alt="Company logo"')
+  expect(image[0]).toContain('data-align="center"')
+  expect(image[0]).toMatch(/data-client-file-id="[a-f0-9]{24}"/)
+  expect(image[0]).not.toContain('src=')
+  await expect(page.locator('.rich-text img[alt="Company logo"][data-align="center"]')).toHaveAttribute('src', /^blob:/)
+})
+
+test('a new client can’t hold pictures yet: they are added once it is saved', async ({ page }) => {
+  await setup(page, { notes: '<p>Brief</p>' })
+  await page.goto('/app/clients')
+  await page.locator('.page-heading').getByRole('button', { name: 'Add client', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add client' })
+  await dialog.getByText('Add a note', { exact: true }).click()
+  const editor = dialog.locator('[contenteditable="true"]')
+  await expect(dialog.getByRole('button', { name: 'Insert image', exact: true })).toHaveCount(0)
+  await sendImage(editor)
+  await expect(editor.locator('img')).toHaveCount(0)
+  await expect(dialog.locator('.text-editor-notice')).toContainText('Add pictures after the client is saved')
 })
 
 test('colors, highlight, size, alignment, checklists and tables save and render', async ({ page }) => {

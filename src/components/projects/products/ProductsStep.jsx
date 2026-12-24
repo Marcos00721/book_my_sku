@@ -7,6 +7,7 @@ import { askConfirm } from '../../common/confirm'
 import { Action, Dialog, Empty, ErrorNotice } from '../../workspace/Elements'
 import { useUnsavedChanges } from '../journey/journeyGuard'
 import { CombineStep } from '../quote/CombineStep'
+import { isBlankDraft } from '../quote/quoteHelpers'
 import { DecorationMockups } from '../quote/DecorationMockups'
 import { HistoryPanel } from '../quote/HistoryPanel'
 import { sumMoney } from '../quote/money'
@@ -27,7 +28,7 @@ import '../../../styles/project-products.css'
  * prices, and opens the quote. Adding, removing and logos are saved straight away.
  *   lines, goods, decoration, draft   resources shared with the other steps
  *   refresh()                         reloads all of them quietly
- *   lock                              null, or { title, text, unlock } when nothing can change
+ *   lock                              null, or { title, text, unlock, unlockLabel } when nothing can change
  *   keepStep()                        stay on this screen while its data changes
  */
 export function ProductsStep({ reference, project, lines, goods, decoration, draft, canEdit, showPrices, missingAccess, lock, refresh, keepStep, notify, openQuote }) {
@@ -86,7 +87,7 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
   const withQuantity = cards.filter(card => card.amount.state !== 'empty')
   const goodsTotal = withQuantity.length ? sumMoney(withQuantity.map(card => card.amount.amount)) : null
   const logosTotal = logoPricesKnown ? logosOnQuote(components, charging) : null
-  const missing = whatIsMissing(cards, logos, canPrice)
+  const missing = whatIsMissing(cards, canPrice)
   const pricesSaved = Boolean(goods.data?.latestRevisionId) && goods.data.draftComparison !== 'changed'
 
   // ---------- Saving ----------
@@ -139,9 +140,20 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
     return !pricesSaved || current.items.some(line => savedPrices.get(line._id)?.pricingVersionId !== choiceFor(line)?.pricing.versionId)
   }
 
-  function seeQuote() {
+  async function seeQuote() {
     if (!items.length) return setDialog({ kind: 'picker' })
     if (missing) return showProblem(missing.message, missing.lineId || cards[0].line._id)
+    // No logos at all: the products are quoted blank. Ask once, so a forgotten logo isn't quoted by mistake.
+    const blank = !logos.length
+    if (blank && !isBlankDraft(draft.data)) {
+      const ok = await askConfirm({
+        title: 'Quote without logos?',
+        message: 'These products will be quoted blank, with no logo or decoration. You can still add logos later.',
+        confirmLabel: 'Quote without logos',
+        cancelLabel: 'Add a logo',
+      })
+      if (!ok) return undefined
+    }
     return run('Saving quantities…', async () => {
       const updated = new Set()
       let current = await saveTyped(updated)
@@ -156,17 +168,17 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
         goods.accept(nextGoods)
       }
       let nextDecoration = decoration.data
-      if (changed || !logosCurrent) {
+      if (!blank && (changed || !logosCurrent)) {
         setBusy('Working out logo prices…')
         nextDecoration = await saveLogoPrices(current, currentLogos(decoration.data, current.items, logoLines))
       }
       setBusy('Opening the quote…')
-      const subtotal = () => saveSubtotal({ ...shared, lines: current, goods: nextGoods, decoration: nextDecoration, draft: draft.data })
+      const subtotal = () => saveSubtotal({ ...shared, lines: current, goods: nextGoods, decoration: nextDecoration, draft: draft.data, blank })
       let message = updatedMessage(updated)
       try {
         await subtotal()
       } catch (failure) {
-        if (!logoPricesOutdated(failure) || nextDecoration !== decoration.data) throw failure
+        if (blank || !logoPricesOutdated(failure) || nextDecoration !== decoration.data) throw failure
         setBusy('Working out logo prices…')
         nextDecoration = await saveLogoPrices(current, currentLogos(decoration.data, current.items, logoLines))
         await subtotal()
@@ -280,7 +292,7 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
     {lock && <div className="products-lock" role="status">
       <Lock size={18} aria-hidden="true" />
       <div><strong>{lock.title}</strong><p>{lock.text}</p></div>
-      {lock.unlock && canEdit && <Action variant="secondary" onClick={lock.unlock}>Change this quote</Action>}
+      {lock.unlock && canEdit && <Action variant="secondary" onClick={lock.unlock}>{lock.unlockLabel || 'Change this quote'}</Action>}
     </div>}
     {!showPrices && <div className="products-lock"><ShieldAlert size={18} aria-hidden="true" />
       <div><strong>Prices are hidden</strong><p>To see prices and make the quote, ask your workspace owner for view access to: {missingAccess.join(', ')}.</p></div>
@@ -412,7 +424,7 @@ function describeLogo(logo, line, revision, priced) {
 }
 
 // The first thing the user still has to do before there can be a quote.
-function whatIsMissing(cards, logos, canPrice) {
+function whatIsMissing(cards, canPrice) {
   if (!cards.length) return { message: 'Add your first product.' }
   const name = card => card.line.catalog.productName
   const empty = cards.find(card => card.amount.state === 'empty')
@@ -423,7 +435,6 @@ function whatIsMissing(cards, logos, canPrice) {
     const unpriced = cards.find(card => card.amount.state === 'unpriced')
     if (unpriced) return { message: `${name(unpriced)} has no price for this quantity.`, lineId: unpriced.line._id }
   }
-  if (!logos.length) return { message: 'Add a logo to at least one product.' }
   return null
 }
 

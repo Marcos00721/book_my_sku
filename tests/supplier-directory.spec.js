@@ -14,6 +14,27 @@ const emptyDefaults = revision => ({
   revision, primaryContactId: null, orderingAddressId: null, shipFromAddressId: null, returnsAddressId: null, receivingAddressId: null,
 })
 
+// The server's defaults summary (#608): the chosen records and whether purchase orders can go out.
+function summaryFor(state, id) {
+  const supplier = state.suppliers.find(item => item._id === id)
+  const defaults = state.defaults[id]
+  const contact = (state.contacts[id] || []).find(item => item._id === defaults.primaryContactId) || null
+  const slot = field => {
+    const address = (state.addresses[id] || []).find(item => item._id === defaults[field]) || null
+    return address ? { state: 'selected', reasonCode: null, record: address } : { state: 'unset', reasonCode: 'SUPPLIER_ADDRESS_UNSET', record: null }
+  }
+  return {
+    version: 1, defaults, supplierRevision: supplier.revision, supplierStatus: supplier.status,
+    selected: {
+      primaryContact: contact ? { state: 'selected', reasonCode: null, record: contact } : { state: 'unset', reasonCode: null, record: null },
+      ordering: slot('orderingAddressId'), ship_from: slot('shipFromAddressId'), returns: slot('returnsAddressId'), receiving: slot('receivingAddressId'),
+    },
+    recipientReadiness: contact?.email
+      ? { version: 1, eligible: true, reasonCode: null }
+      : { version: 1, eligible: false, reasonCode: contact ? 'SUPPLIER_CONTACT_EMAIL_INVALID' : 'SUPPLIER_PRIMARY_CONTACT_REQUIRED' },
+  }
+}
+
 // One workspace with three suppliers. Writes change the state, like the server.
 async function setup(page) {
   await mockSignedIn(page)
@@ -22,6 +43,8 @@ async function setup(page) {
   await page.route('https://fonts.gstatic.com/**', route => route.abort())
   const state = {
     writes: [],
+    listQueries: [],
+    tags: [],
     suppliers: [
       { _id: acmeId, organizationId: org, name: 'Acme Supply', supplierCode: 'SUP-000001', capabilities: ['supplier'], status: 'active', revision: 1,
         website: 'https://www.acme.com', email: 'orders@acme.com', phone: '5551234567', accountNumber: null, createdAt: '2026-11-01T00:00:00.000Z' },
@@ -54,7 +77,27 @@ async function setup(page) {
     }
     if (path.endsWith('/access')) return reply({ state: 'normal', writesAllowed: true })
     if (path === '/reference/countries') return reply({ version: '2026-10-21.1', countries: [{ code: 'US', name: 'United States' }] })
-    if (path === root && method === 'GET') return reply({ items: state.suppliers, next: null })
+    // The list is searched, filtered and counted by the server (#610).
+    if (path === root && method === 'GET') {
+      const query = new URL(request.url()).searchParams
+      state.listQueries.push(query.toString())
+      const search = (query.get('search') || '').toLowerCase()
+      const status = query.get('status') || 'active'
+      const capability = query.get('capability')
+      const tags = query.getAll('tagId')
+      const scope = state.suppliers.filter(item =>
+        (!search || [item.name, item.supplierCode, item.email].some(value => (value || '').toLowerCase().includes(search))) &&
+        (!capability || item.capabilities.includes(capability)) &&
+        tags.every(tag => (item.tagIds || []).includes(tag)))
+      const counts = {
+        availability: 'available', exact: true, all: scope.length,
+        active: scope.filter(item => item.status === 'active').length,
+        archived: scope.filter(item => item.status === 'archived').length,
+      }
+      const items = scope.filter(item => status === 'all' || item.status === status).sort((a, b) => a.name.localeCompare(b.name))
+      return reply({ items, next: null, counts, consistency: 'snapshot_per_response' })
+    }
+    if (path === `${root}/tag-options`) return reply({ items: state.tags, next: null })
     const match = path.match(/^\/organizations\/[^/]+\/suppliers\/([^/]+)(?:\/(.*))?$/)
     if (!match) return reply({ items: [], next: null })
     const [, id, rest = ''] = match
@@ -70,7 +113,7 @@ async function setup(page) {
       Object.assign(supplier, { status: rest === 'archive' ? 'archived' : 'active', revision: supplier.revision + 1 })
       return reply(supplier)
     }
-    if (rest === 'defaults' && method === 'GET') return reply({ defaults: state.defaults[id], supplierRevision: supplier.revision })
+    if (rest === 'defaults' && method === 'GET') return reply(summaryFor(state, id))
     if (rest === 'defaults' && method === 'PUT') {
       const { expectedRevision, primaryContact, ...purposes } = request.postDataJSON()
       const next = { ...state.defaults[id], revision: expectedRevision + 1 }
@@ -98,7 +141,7 @@ const supplierLink = (page, name) => page.getByRole('link', { name, exact: true 
 const statusPill = (page, label) => page.getByRole('group', { name: 'Supplier status' }).getByRole('button', { name: new RegExp(`^${label}`) })
 
 test('supplier list searches anywhere, keeps its filters in the URL and exports what it shows', async ({ page }) => {
-  await setup(page)
+  const state = await setup(page)
   await page.goto('/app/suppliers')
   await expect(supplierLink(page, 'Acme Supply')).toBeVisible()
   await expect(supplierLink(page, 'Print Partner')).toBeVisible()
@@ -110,16 +153,18 @@ test('supplier list searches anywhere, keeps its filters in the URL and exports 
   await expect(statusPill(page, 'Archived')).toContainText('1')
 
   const search = page.getByRole('searchbox', { name: 'Search suppliers' })
-  // The middle of a name, a website and phone digits all match.
+  // The server searches anywhere in the name, code and email.
   await search.fill('supply')
   await expect(supplierLink(page, 'Acme Supply')).toBeVisible()
   await expect(supplierLink(page, 'Print Partner')).toHaveCount(0)
+  expect(state.listQueries.at(-1)).toContain('searchBy=any')
+  expect(state.listQueries.at(-1)).toContain('search=supply')
   await search.fill('acme.com')
   await expect(supplierLink(page, 'Acme Supply')).toBeVisible()
-  await search.fill('7946 0958')
+  await search.fill('000002')
   await expect(supplierLink(page, 'Print Partner')).toBeVisible()
   await expect(supplierLink(page, 'Acme Supply')).toHaveCount(0)
-  await expect(page).toHaveURL(/q=7946/)
+  await expect(page).toHaveURL(/q=000002/)
   await search.fill('nothing like this')
   await expect(page.getByRole('heading', { name: 'No suppliers match “nothing like this”' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add “nothing like this”', exact: true })).toBeVisible()

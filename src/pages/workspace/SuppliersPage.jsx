@@ -1,15 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Download, Mail, Phone, Plus, RefreshCw, RotateCcw, Search, Truck } from 'lucide-react'
+import { Download, FileUp, Mail, Phone, Plus, RefreshCw, RotateCcw, Search, Truck } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
-import { useSuppliers } from '../../hooks/useSuppliers'
+import { useResource } from '../../hooks/useResource'
 import { dateLabel } from '../../utils/format'
 import { Badge } from '../../components/common/Badge'
 import { TextLink } from '../../components/common/TextLink'
 import { downloadText, phoneHref, phoneLabel } from '../../components/clients/clientText'
 import { SupplierEditor } from '../../components/suppliers/SupplierEditor'
-import { capabilityLabels, capabilityNames, supplierMatches, suppliersCsv } from '../../components/suppliers/supplierText'
-import { OffsetPager } from '../../components/workspace/OffsetPager'
+import { SupplierImport } from '../../components/suppliers/SupplierImport'
+import { SupplierTagList } from '../../components/suppliers/SupplierTags'
+import { capabilityLabels, capabilityNames, suppliersCsv } from '../../components/suppliers/supplierText'
+import {
+  readMatchingSuppliers, supplierCounts, supplierListPath, supplierTagOptionsPath,
+} from '../../services/suppliers'
+import { SelectField } from '../../components/common/SelectField'
+import { CursorPager } from '../../components/workspace/CursorPager'
 import { StatusPills } from '../../components/workspace/StatusPills'
 import {
   Action,
@@ -24,18 +30,10 @@ import {
 import '../../styles/clients.css'
 import '../../styles/suppliers.css'
 
-const PAGE_SIZE = 25
 // The pills read like the product list's; the list opens on Active.
 const statuses = { all: 'All', active: 'Active', archived: 'Archived' }
 const types = { '': 'All types', ...capabilityLabels }
-const sorts = { name: 'Name A–Z', newest: 'Newest first' }
-const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
-
-function sortSuppliers(suppliers, sort) {
-  const list = [...suppliers]
-  if (sort === 'newest') return list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-  return list.sort((a, b) => collator.compare(a.name || '', b.name || ''))
-}
+const idPattern = /^[a-f0-9]{24}$/
 
 // The link carries the list's filters, so "Back to suppliers" returns to the same view.
 function SupplierLink({ supplier }) {
@@ -68,13 +66,19 @@ function Reach({ supplier }) {
 
 export function SuppliersPage() {
   const workspace = useWorkspace()
+  if (!workspace.can('suppliers.view')) return <PermissionDenied />
+  return <SupplierDirectory key={workspace.base} />
+}
+
+function SupplierDirectory() {
+  const workspace = useWorkspace()
   const navigate = useNavigate()
   const location = useLocation()
-  const canView = workspace.can('suppliers.view')
-  const { suppliers, loading, loaded, error, refetch } = useSuppliers({ autoFetch: canView })
   const [creating, setCreating] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState({ pending: false, error: null })
 
-  // Search, type, status, sort and page live in the URL, so refresh, Back and shared links keep them.
+  // Search, type, tags and status live in the URL, so refresh, Back and shared links keep them.
   const [searchParams, setSearchParams] = useSearchParams()
   const search = (searchParams.get('q') || '').slice(0, 80)
   const pick = (key, options, fallback) => {
@@ -83,8 +87,8 @@ export function SuppliersPage() {
   }
   const status = pick('status', statuses, 'active')
   const type = pick('type', types, '')
-  const sort = pick('sort', sorts, 'name')
-  const requestedPage = Math.max(1, Number.parseInt(searchParams.get('page') || '1', 10) || 1)
+  const tagParam = searchParams.get('tags') || ''
+  const tagIds = [...new Set(tagParam.split(',').filter(id => idPattern.test(id)))].sort()
   const [draft, setDraft] = useState(search)
   const [syncedSearch, setSyncedSearch] = useState(search)
   // The URL changed from outside (for example the Suppliers link in the menu): show its search.
@@ -92,8 +96,10 @@ export function SuppliersPage() {
     setSyncedSearch(search)
     if (draft !== search) setDraft(search)
   }
-  const updateParams = changes => setSearchParams(current => {
-    const next = new URLSearchParams(current)
+  // Start from the address bar, not this render: a delayed search update must not undo a
+  // filter picked in the meantime.
+  const updateParams = changes => setSearchParams(() => {
+    const next = new URLSearchParams(window.location.search)
     for (const [key, value] of Object.entries(changes)) {
       if (value) next.set(key, value)
       else next.delete(key)
@@ -105,41 +111,43 @@ export function SuppliersPage() {
   const searchTimer = useRef(null)
   useEffect(() => () => clearTimeout(searchTimer.current), [])
 
-  // The list filters as you type; the URL catches up a moment later.
-  // Each pill counts the suppliers it would show for the current search and type.
-  const { filtered, counts } = useMemo(() => {
-    const counts = { all: 0, active: 0, archived: 0 }
-    const matching = []
-    for (const supplier of suppliers) {
-      if (type && !(supplier.capabilities || []).includes(type)) continue
-      if (!supplierMatches(supplier, draft)) continue
-      const state = supplier.status || 'active'
-      counts.all += 1
-      if (Object.hasOwn(counts, state)) counts[state] += 1
-      if (status === 'all' || state === status) matching.push(supplier)
-    }
-    return { filtered: sortSuppliers(matching, sort), counts }
-  }, [suppliers, draft, status, type, sort])
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const page = Math.min(requestedPage, pageCount) - 1
-  const pageItems = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
-
-  if (!canView) return <PermissionDenied />
+  // The server searches, filters and counts. Pages are cursors; any filter change starts at page one.
+  const filters = { search, status, capability: type, tagIds }
+  const filterKey = JSON.stringify(filters)
+  const [pages, setPages] = useState({ key: filterKey, cursors: [] })
+  const cursors = pages.key === filterKey ? pages.cursors : []
+  const setCursors = change => setPages(current => ({
+    key: filterKey,
+    cursors: typeof change === 'function' ? change(current.key === filterKey ? current.cursors : []) : change,
+  }))
+  const list = useResource(supplierListPath(workspace.base, { ...filters, after: cursors.at(-1) }), { retainDataOnError: true })
+  const items = list.data?.items || []
+  const counts = supplierCounts(list.data)
+  const tagOptions = useResource(supplierTagOptionsPath(workspace.base))
+  const tagChoices = tagOptions.data?.items || []
 
   const canAdd = workspace.canWrite('suppliers.add')
-  const searching = Boolean(draft.trim())
-  const narrowed = searching || status === 'archived' || Boolean(type)
-  const activeFilterCount = [searching, status !== 'active', Boolean(type), sort !== 'name'].filter(Boolean).length
+  const searching = Boolean(search.trim())
+  const narrowed = searching || status === 'archived' || Boolean(type) || tagIds.length > 0
+  const activeFilterCount = [searching, status !== 'active', Boolean(type), tagIds.length > 0].filter(Boolean).length
+  const loaded = Boolean(list.data)
 
   function resetFilters() {
     clearTimeout(searchTimer.current)
     setDraft('')
-    updateParams({ q: '', status: '', type: '', sort: '', page: '' })
+    updateParams({ q: '', status: '', type: '', tags: '' })
   }
 
-  function exportList() {
-    const day = new Date().toISOString().slice(0, 10)
-    downloadText(`suppliers-${day}.csv`, suppliersCsv(filtered))
+  async function exportList() {
+    setExporting({ pending: true, error: null })
+    try {
+      const all = await readMatchingSuppliers(workspace.base, filters)
+      const day = new Date().toISOString().slice(0, 10)
+      downloadText(`suppliers-${day}.csv`, suppliersCsv(all))
+      setExporting({ pending: false, error: null })
+    } catch (error) {
+      setExporting({ pending: false, error })
+    }
   }
 
   const columns = [
@@ -152,6 +160,7 @@ export function SuppliersPage() {
         </span>
       ),
     },
+    { key: 'tags', label: 'Tags', className: 'client-col-wide', headerClassName: 'client-col-wide', render: supplier => <SupplierTagList supplier={supplier} empty={<span className="muted">—</span>} /> },
     { key: 'reach', label: 'Email and phone', className: 'client-col-wide', headerClassName: 'client-col-wide', render: supplier => <Reach supplier={supplier} /> },
     {
       key: 'added', label: 'Added', className: 'client-list-muted client-list-date client-col-wide', headerClassName: 'client-col-wide',
@@ -166,20 +175,29 @@ export function SuppliersPage() {
     </Action>
   )
 
+  const total = counts ? counts[status] : null
   return (
     <div className="clients-page suppliers-page">
       <PageHeader
         title="Suppliers"
         description="The companies you buy from and the decorators who brand your products."
         actions={<>
-          <Action variant="secondary" onClick={exportList} disabled={!filtered.length}
+          <Action variant="secondary" onClick={exportList} disabled={!items.length || exporting.pending}
             title="Download the suppliers in this list as a spreadsheet (CSV).">
             <Download size={16} aria-hidden="true" />
-            Export
+            {exporting.pending ? 'Exporting…' : 'Export'}
           </Action>
+          {canAdd && (
+            <Action variant="secondary" onClick={() => setImporting(true)}
+              title="Add many suppliers at once from a spreadsheet (CSV).">
+              <FileUp size={16} aria-hidden="true" />
+              Import
+            </Action>
+          )}
           {addButton}
         </>}
       />
+      <ErrorNotice error={exporting.error} retry={exportList} />
       <section className="panel client-directory" aria-label="Supplier list">
         <div className="client-filters supplier-filters" role="search" aria-label="Filter suppliers">
           <Field
@@ -187,31 +205,36 @@ export function SuppliersPage() {
             type="search"
             label="Search suppliers"
             icon={<Search size={17} aria-hidden="true" />}
-            placeholder="Name, code, email or phone"
+            placeholder="Name, code or email"
             maxLength={80}
             value={draft}
             onChange={(event) => {
               const value = event.target.value
               setDraft(value)
               clearTimeout(searchTimer.current)
-              searchTimer.current = setTimeout(() => latestUpdate.current({ q: value.trim().slice(0, 80), page: '' }), 300)
+              searchTimer.current = setTimeout(() => latestUpdate.current({ q: value.trim().slice(0, 80) }), 300)
             }}
           />
           <Field label="Type" value={type} searchable={false}
-            onChange={(event) => updateParams({ type: event.target.value, page: '' })}>
+            onChange={(event) => updateParams({ type: event.target.value })}>
             {Object.entries(types).map(([value, label]) => <option key={value || 'all'} value={value}>{label}</option>)}
           </Field>
-          <Field label="Sort by" value={sort} searchable={false}
-            onChange={(event) => updateParams({ sort: event.target.value === 'name' ? '' : event.target.value, page: '' })}>
-            {Object.entries(sorts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </Field>
+          {(tagChoices.length > 0 || tagIds.length > 0) && (
+            <SelectField label="Tags" multiple value={tagIds} placeholder="Any tags" searchPlaceholder="Search tags"
+              options={[
+                ...tagChoices.map(tag => ({ value: tag.id, label: tag.label })),
+                ...tagIds.filter(id => !tagChoices.some(tag => tag.id === id)).map(id => ({ value: id, label: 'Other tag' })),
+              ]}
+              onChange={(event) => updateParams({ tags: [...event.target.value].sort().join(',') })}
+            />
+          )}
         </div>
         <div className="client-results-heading">
           <StatusPills
             label="Supplier status"
-            options={Object.entries(statuses).map(([value, label]) => ({ value, label, count: loaded ? counts[value] : undefined }))}
+            options={Object.entries(statuses).map(([value, label]) => ({ value, label, count: counts ? counts[value] : undefined }))}
             value={status}
-            onChange={value => updateParams({ status: value === 'active' ? '' : value, page: '' })}
+            onChange={value => updateParams({ status: value === 'active' ? '' : value })}
           />
           <div className="client-results-actions">
             {activeFilterCount > 0 && (
@@ -220,44 +243,45 @@ export function SuppliersPage() {
                 Clear filters
               </Action>
             )}
-            <Action variant="secondary" aria-label="Refresh suppliers" onClick={() => refetch()} disabled={loading}>
-              <RefreshCw size={15} aria-hidden="true" className={loading && loaded ? 'client-spin' : undefined} />
+            <Action variant="secondary" aria-label="Refresh suppliers" onClick={() => list.reload()} disabled={list.loading}>
+              <RefreshCw size={15} aria-hidden="true" className={list.loading && loaded ? 'client-spin' : undefined} />
               Refresh
             </Action>
           </div>
         </div>
         <div className="client-results">
-          <ErrorNotice error={error ? { message: error } : null} retry={() => refetch()} />
+          <ErrorNotice error={list.error} retry={() => list.reload()} />
           {!loaded ? (
-            !error && <ListSkeleton label="Loading suppliers…" columns={['Supplier', 'Type', 'Email and phone', 'Added']} />
-          ) : pageItems.length ? (
+            !list.error && <ListSkeleton label="Loading suppliers…" columns={['Supplier', 'Type', 'Tags', 'Email and phone', 'Added']} />
+          ) : items.length ? (
             <>
-              <EntityDataTable columns={columns} rows={pageItems} rowKey={supplier => supplier._id} />
-              <OffsetPager
-                total={filtered.length}
-                page={page}
-                pageCount={pageCount}
-                onPageChange={next => updateParams({ page: next > 0 ? String(next + 1) : '' })}
-                label="supplier"
-                matchingLabel={searching ? ' found' : ''}
-              />
+              <EntityDataTable columns={columns} rows={items} rowKey={supplier => supplier._id} />
+              {(cursors.length > 0 || list.data?.next) ? (
+                <CursorPager count={total ?? items.length} label={searching ? 'supplier found' : 'supplier'}
+                  pages={cursors} setPages={setCursors} next={list.data?.next} />
+              ) : (
+                <p className="supplier-list-total muted">{(total ?? items.length) === 1 ? '1 supplier' : `${total ?? items.length} suppliers`}</p>
+              )}
             </>
           ) : (
             <Empty
               icon={<Truck size={24} aria-hidden="true" />}
-              title={searching ? `No suppliers match “${draft.trim()}”` : narrowed ? 'No matching suppliers' : 'No suppliers yet'}
+              title={searching ? `No suppliers match “${search.trim()}”` : narrowed ? 'No matching suppliers' : 'No suppliers yet'}
               action={searching && canAdd ? (
-                <Action onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Add “{draft.trim()}”</Action>
+                <Action onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Add “{search.trim()}”</Action>
               ) : narrowed ? (
                 <Action variant="secondary" onClick={resetFilters}>Clear filters</Action>
-              ) : addButton ? (
-                <Action onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Add your first supplier</Action>
+              ) : canAdd ? (
+                <>
+                  <Action onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Add your first supplier</Action>
+                  <Action variant="secondary" onClick={() => setImporting(true)}><FileUp size={16} aria-hidden="true" />Import from a spreadsheet</Action>
+                </>
               ) : null}
             >
               {searching
-                ? 'Check the spelling, or search by supplier code, email or phone.'
+                ? 'Check the spelling, or search by supplier code or email.'
                 : narrowed
-                  ? 'Try another type or status.'
+                  ? 'Try another type, tag or status.'
                   : 'Add the companies you buy from and the decorators you use. Each keeps its contacts and addresses together.'}
             </Empty>
           )}
@@ -266,13 +290,21 @@ export function SuppliersPage() {
       {creating && (
         <SupplierEditor
           path={`${workspace.base}/suppliers`}
-          initialName={filtered.length ? '' : draft.trim()}
+          initialName={items.length ? '' : search.trim()}
           close={() => setCreating(false)}
           saved={supplier => {
             setCreating(false)
             navigate(`/app/suppliers/${supplier._id}`, {
               state: { flash: `${supplier.name} added${supplier.supplierCode ? ` as ${supplier.supplierCode}` : ''}.`, suppliersSearch: location.search },
             })
+          }}
+        />
+      )}
+      {importing && (
+        <SupplierImport
+          close={changed => {
+            setImporting(false)
+            if (changed) list.reload()
           }}
         />
       )}

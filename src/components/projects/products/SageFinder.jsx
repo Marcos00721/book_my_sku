@@ -12,7 +12,7 @@ import '../../../styles/sage.css'
  * Find a product in the SAGE catalog and add it without leaving the project.
  * Choosing one opens the "New product" form, filled in from SAGE.
  */
-export function SageFinder({ keywords = '', close, saved }) {
+export function SageFinder({ keywords = '', projectReference = null, close, saved }) {
   const workspace = useWorkspace()
   const search = useSageAction({ idempotent: false })
   const preview = useSageAction({ idempotent: false })
@@ -34,7 +34,7 @@ export function SageFinder({ keywords = '', close, saved }) {
     if (data) setChosen({ ...data, thumbnailUrl: item.thumbnailUrl })
   }
 
-  if (chosen) return <NewProductDialog sage={chosen} close={() => setChosen(null)} saved={saved} />
+  if (chosen) return <NewProductDialog sage={chosen} projectReference={projectReference} close={() => setChosen(null)} saved={saved} />
   return <Dialog title="Search SAGE" description="Find a supplier product and add it to this project." size="xl" className="product-picker" close={close}>
     <form className="sage-finder-search" onSubmit={event => {
       event.preventDefault()

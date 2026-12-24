@@ -226,6 +226,30 @@ export const api = {
   },
 }
 
+// A client's quote link: the link's secret goes in the Authorization header, never in the
+// address, and no staff sign-in is sent (backend docs project-ux-api.md).
+function quoteLinkHeaders(token) {
+  const headers = jsonHeaders()
+  headers.set('Authorization', `Quote ${token}`)
+  return headers
+}
+
+export const quoteLinkApi = {
+  get(url, token, options = {}) {
+    return client
+      // authRetried: a 401 here must never be retried with the staff sign-in.
+      .get(url, { headers: quoteLinkHeaders(token), signal: options.signal, authRetried: true })
+      .then(readResponse)
+      .catch(handleError)
+  },
+  post(url, payload, token, options = {}) {
+    return client
+      .post(url, payload, { headers: quoteLinkHeaders(token), signal: options.signal, authRetried: true })
+      .then(readResponse)
+      .catch(handleError)
+  },
+}
+
 export const headerlessApi = {
   get(url, options = {}) {
     return client

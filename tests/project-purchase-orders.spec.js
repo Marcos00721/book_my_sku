@@ -63,7 +63,7 @@ test('the owner adds costs, issues a PO, downloads its PDF and withdraws it', as
   await dialog.getByRole('textbox', { name: 'Supplier terms' }).fill('Net 30')
   await dialog.getByRole('button', { name: 'Funding', exact: true }).click()
   await page.getByRole('option', { name: 'On credit terms (reviewed)' }).click()
-  await dialog.getByRole('textbox', { name: 'Funding note' }).fill('Credit account reviewed')
+  await dialog.getByRole('textbox', { name: 'Payment note' }).fill('Credit account reviewed')
   await dialog.getByRole('button', { name: 'Review', exact: true }).click()
   await expect(dialog.getByText('$215.00')).toBeVisible()
   await dialog.getByRole('button', { name: 'Issue PO' }).click()

@@ -123,7 +123,11 @@ export function ClientBillingFields({ disabled = false }) {
   )
 }
 
-export function ClientNotesField({ disabled = false, rows = 5 }) {
+/**
+ * `pictures` is the client's note-picture store (useNoteImages), or false before the client is saved:
+ * pictures are uploaded as client files, so the client has to exist first.
+ */
+export function ClientNotesField({ disabled = false, rows = 5, pictures = false }) {
   return (
     <FormTextEditor
       name="notesHtml"
@@ -132,6 +136,8 @@ export function ClientNotesField({ disabled = false, rows = 5 }) {
       rows={rows}
       placeholder="e.g. Prefers navy and white. Always send a proof first."
       readOnly={disabled}
+      pictures={pictures}
+      picturesHint="Add pictures after the client is saved: open the client, then Edit."
     />
   )
 }

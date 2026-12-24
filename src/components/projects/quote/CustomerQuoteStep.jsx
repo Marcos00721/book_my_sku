@@ -23,6 +23,7 @@ import {
 } from "../../workspace/Elements";
 import { useUnsavedChanges } from "../journey/journeyGuard";
 import { quoteIsOutdated } from "../journey/journeySteps";
+import { draftDecoration, isBlankDraft } from "./quoteHelpers";
 import { HistoryPanel } from "./HistoryPanel";
 import { IssuedQuoteCard } from "./IssuedQuoteCard";
 import { QuoteDocument } from "./QuoteDocument";
@@ -63,6 +64,7 @@ export function CustomerQuoteStep({
   goToProducts,
   goToOrders,
   goToEmail,
+  revising = false,
 }) {
   const workspace = useWorkspace();
   const quote = quoteData.quote;
@@ -128,6 +130,7 @@ export function CustomerQuoteStep({
           canEdit={canEdit}
           saved={saved}
           refreshQuote={refreshQuote}
+          revising={revising}
           cancel={issued ? () => setShowForm(false) : null}
         />
       )}
@@ -194,6 +197,7 @@ function QuoteForm({
   shipping,
   contacts,
   canSeeContacts,
+  revising = false,
 }) {
   const workspace = useWorkspace();
   const quote = quoteData.quote;
@@ -240,7 +244,7 @@ function QuoteForm({
 
   // Save the form. Returns the new quote revision, or null if it failed.
   async function saveForm({ forIssue }) {
-    const problems = checkFormFields(form, { forIssue });
+    const problems = checkFormFields(form, { forIssue, revising });
     if (Object.keys(problems).length) {
       setErrors(problems);
       return null;
@@ -336,6 +340,21 @@ function QuoteForm({
               yet. Finish company setup first.
             </p>
           </div>
+        )}
+
+        {revising && (
+          <Field
+            className="quote-change-reason"
+            label="Why are you changing the quote?"
+            value={form.changeReason}
+            required
+            maxLength={500}
+            disabled={locked}
+            placeholder="e.g. Client asked for 50 more shirts"
+            hint="Saved with the new version, so everyone can see what changed."
+            error={errors.changeReason}
+            onChange={(event) => update("changeReason", event.target.value)}
+          />
         )}
 
         <fieldset className="quote-section">
@@ -666,7 +685,7 @@ function QuoteSummary({
   const treatments = draft?.revision?.treatments;
   // The same request the charging choice makes for its totals, with the saved choices.
   const bodyKey =
-    treatments && goods?.latestRevisionId && decoration?.latestRevisionId
+    treatments && goods?.latestRevisionId && (decoration?.latestRevisionId || isBlankDraft(draft))
       ? JSON.stringify({
           expectedProjectRevision: project.revision,
           expectedSetRevision: lines.setRevision,
@@ -674,10 +693,7 @@ function QuoteSummary({
             revisionId: goods.latestRevisionId,
             expectedPricingRevision: goods.pricingRevision,
           },
-          decoration: {
-            revisionId: decoration.latestRevisionId,
-            expectedDecorationRevision: decoration.decorationRevision,
-          },
+          decoration: draftDecoration(draft, decoration),
           treatments: treatments.map(({ componentId, treatment }) => ({
             componentId,
             treatment,
@@ -733,7 +749,32 @@ function QuoteSummary({
           ? "Tax or freight is not decided yet, so the quote will show the charges known so far."
           : "Click “Preview quote” to see the exact document."}
       </p>
+      <EstimatedProfit profit={draft?.estimatedProfit} />
     </aside>
+  );
+}
+
+/**
+ * Owner only: the server sends this to the workspace owner and nobody else. It is an
+ * estimate from saved product costs, before tax and freight, not money received.
+ */
+function EstimatedProfit({ profit }) {
+  if (!profit) return null;
+  const loss = profit.available && String(profit.amount).startsWith("-");
+  return (
+    <div className="quote-profit" aria-label="Estimated profit">
+      <div className="quote-profit-row">
+        <span>Estimated profit</span>
+        <strong className={loss ? "is-loss" : undefined}>
+          {profit.available ? formatMoney(profit.amount) : "Not available"}
+        </strong>
+      </div>
+      <p className="muted">
+        {profit.available
+          ? `Only you see this. Products${loss ? " cost more than this quote charges" : " and logos minus their costs"}, before tax and freight.`
+          : "Only you see this. Some product or logo costs aren’t saved yet, so it can’t be worked out."}
+      </p>
+    </div>
   );
 }
 

@@ -23,17 +23,32 @@ const addressFields = [
   ['stateCode', 'State code (e.g. US-CA)'], ['postalCode', 'Postal code'], ['country', 'Country code (e.g. US)'],
 ]
 
-/** Owner-only: approve and issue one purchase order. Nothing is sent to the supplier. */
+// The supplier's saved buying details on this PO (address, terms, proof hold), or null.
+// Confirming them is enough: the server fills them in, so they aren't typed again.
+function savedSupplierDetails(draft) {
+  const values = draft.commercialSnapshot?.values
+  if (!values) return null
+  const terms = [values.paymentTerms?.label, values.orderTerms].filter(value => typeof value === 'string' && value.length).join('\n')
+  return {
+    address: values.vendorBusinessAddress || null,
+    terms,
+    hold: typeof values.supportsProofHold === 'boolean' ? values.supportsProofHold : null,
+  }
+}
+
+/** Approve and issue one purchase order. Nothing is sent to the supplier. */
 export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, vendorId, vendorName, close, done }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const isDecoration = plan.intent.steps.find(step => step.id === draft.lines[0].stepId)?.kind === 'decoration'
+  const saved = savedSupplierDetails(draft)
+  const sharedSetup = Boolean(draft.setupOccurrenceIds?.length)
   const [form, setForm] = useState({
     address: { line1: '', line2: '', city: '', region: '', stateCode: '', postalCode: '', country: '' },
     supplierTerms: '', funding: 'unresolved', fundingReference: '',
-    proof: isDecoration ? 'unresolved' : 'not_applicable', proofReference: isDecoration ? '' : 'Blank goods; no artwork on this order',
+    proof: isDecoration ? 'unresolved' : 'not_applicable', proofReference: '',
     supplierSupportsHold: false,
-    sharedSetupBasis: draft.setupOccurrenceIds?.length ? 'Setup charged as saved in the costs' : 'No shared setup on this purchase order',
+    sharedSetupBasis: sharedSetup ? 'Setup charged as saved in the costs' : '',
   })
   const [review, setReview] = useState(null) // { issue, result }
   const [reviewing, setReviewing] = useState(false)
@@ -41,15 +56,17 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
   const [problem, setProblem] = useState('')
   const locked = reviewing || mutation.pending || mutation.uncertain
 
-  // Pre-fill the supplier's business address from its ordering address.
+  // Pre-fill the supplier's business address from its ordering address, unless it's saved already.
+  const needsAddress = !saved?.address
   useEffect(() => {
+    if (!needsAddress) return undefined
     let cancelled = false
     readSupplierOrderingAddress(workspace.base, vendorId).then(found => {
       if (cancelled || !found?.address) return
       setForm(current => ({ ...current, address: { ...current.address, ...withoutNulls(found.address) } }))
     })
     return () => { cancelled = true }
-  }, [workspace.base, vendorId])
+  }, [workspace.base, vendorId, needsAddress])
 
   function update(field, value) {
     setForm(current => ({ ...current, [field]: value }))
@@ -59,20 +76,29 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
 
   async function runReview(event) {
     event.preventDefault()
-    const required = [['supplierTerms', 'supplier terms'], ['fundingReference', 'a funding note'], ['proofReference', 'a proof note'], ['sharedSetupBasis', 'a setup note']]
-    const missing = required.filter(([key]) => !form[key].trim()).map(([, label]) => label)
+    // Notes are needed only where they prove something: a payment, an approved proof, shared setup.
+    const required = [
+      [!saved?.terms, 'supplierTerms', 'supplier terms'],
+      [form.funding === 'payment_requirement_resolved', 'fundingReference', 'a payment note'],
+      [form.proof === 'approved', 'proofReference', 'a proof note'],
+      [sharedSetup, 'sharedSetupBasis', 'a setup note'],
+    ]
+    const missing = required.filter(([needed, key]) => needed && !form[key].trim()).map(([, , label]) => label)
     if (missing.length) return setProblem(`Please add ${missing.join(', ')}.`)
     if (Object.values(form).some(value => typeof value === 'string' && /[<>]/.test(value))) return setProblem('Please don’t use < or > in these fields.')
     const vendorBusinessAddress = Object.fromEntries(Object.entries(form.address).filter(([, value]) => value.trim()).map(([key, value]) => [key, value.trim()]))
-    const issue = {
-      expectedCostRevision: costRevision,
-      approvals: [{
-        draftId: draft.id, vendorBusinessAddress,
-        supplierTerms: form.supplierTerms.trim(), funding: form.funding, fundingReference: form.fundingReference.trim(),
-        proof: form.proof, proofReference: form.proofReference.trim(), supplierSupportsHold: form.supplierSupportsHold,
-        sharedSetupBasis: form.sharedSetupBasis.trim(),
-      }],
+    const note = key => (form[key].trim() ? { [key]: form[key].trim() } : {})
+    const approval = {
+      draftId: draft.id,
+      ...(saved ? { confirmSupplierDefaults: true } : {}),
+      ...(!saved?.address && Object.keys(vendorBusinessAddress).length ? { vendorBusinessAddress } : {}),
+      ...(!saved?.terms ? note('supplierTerms') : {}),
+      ...(saved?.hold === null || !saved ? { supplierSupportsHold: form.supplierSupportsHold } : {}),
+      funding: form.funding, ...note('fundingReference'),
+      proof: form.proof, ...note('proofReference'),
+      ...note('sharedSetupBasis'),
     }
+    const issue = { expectedCostRevision: costRevision, approvals: [approval] }
     setReviewing(true)
     setError(null)
     try {
@@ -99,32 +125,43 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
     hasUnsavedChanges={Boolean(form.supplierTerms || form.fundingReference)}
     description="Approve this purchase order internally. It gets a PO number; nothing is sent to the supplier.">
     <form onSubmit={runReview} className="project-line-form" noValidate>
-      <fieldset className="quote-fieldset">
+      {saved && (saved.address || saved.terms || saved.hold !== null) && <section className="po-saved-details" aria-label="Supplier’s saved details">
+        <h4>From {vendorName}’s saved details</h4>
+        <dl className="quote-summary-grid">
+          {saved.address && <div><dt>Business address</dt><dd>{postalText(saved.address)}</dd></div>}
+          {saved.terms && <div><dt>Terms</dt><dd className="po-saved-terms">{saved.terms}</dd></div>}
+          {saved.hold !== null && <div><dt>Holds production for a proof</dt><dd>{saved.hold ? 'Yes' : 'No'}</dd></div>}
+        </dl>
+        <p className="muted">Issuing confirms these. To change them, edit the supplier, then check the plan for changes.</p>
+      </section>}
+      {!saved?.address && <fieldset className="quote-fieldset">
         <legend>Supplier business address</legend>
         <div className="quote-form-grid">
           {addressFields.map(([key, label]) => <Field key={key} label={label} value={form.address[key]} disabled={locked}
             onChange={event => update('address', { ...form.address, [key]: event.target.value })} />)}
         </div>
-      </fieldset>
+      </fieldset>}
       <div className="quote-form-grid">
-        <Field className="is-wide" label="Supplier terms" value={form.supplierTerms} required disabled={locked} placeholder="e.g. Net 30"
-          onChange={event => update('supplierTerms', event.target.value)} />
+        {!saved?.terms && <Field className="is-wide" label="Supplier terms" value={form.supplierTerms} required disabled={locked} placeholder="e.g. Net 30"
+          onChange={event => update('supplierTerms', event.target.value)} />}
         <Field label="Funding" value={form.funding} disabled={locked} onChange={event => update('funding', event.target.value)}>
           {fundingChoices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </Field>
-        <Field label="Funding note" value={form.fundingReference} required disabled={locked} placeholder="e.g. Supplier credit account reviewed"
+        <Field label="Payment note" value={form.fundingReference} required={form.funding === 'payment_requirement_resolved'} disabled={locked}
+          placeholder="e.g. Deposit paid by card on 12 Dec" hint={form.funding === 'payment_requirement_resolved' ? undefined : 'Optional'}
           onChange={event => update('fundingReference', event.target.value)} />
         <Field label="Artwork proof" value={form.proof} disabled={locked} onChange={event => update('proof', event.target.value)}>
           {proofChoices.filter(choice => !(isDecoration && choice.value === 'not_applicable')).map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </Field>
-        <Field label="Proof note" value={form.proofReference} required disabled={locked} placeholder="e.g. Client approved proof v2 by email"
+        <Field label="Proof note" value={form.proofReference} required={form.proof === 'approved'} disabled={locked}
+          placeholder="e.g. Client approved proof v2 by email" hint={form.proof === 'approved' ? undefined : 'Optional'}
           onChange={event => update('proofReference', event.target.value)} />
-        <Field className="is-wide" label="Setup note" value={form.sharedSetupBasis} required disabled={locked}
-          onChange={event => update('sharedSetupBasis', event.target.value)} />
-        <label className="quote-check is-wide">
+        {sharedSetup && <Field className="is-wide" label="Setup note" value={form.sharedSetupBasis} required disabled={locked}
+          onChange={event => update('sharedSetupBasis', event.target.value)} />}
+        {(!saved || saved.hold === null) && <label className="quote-check is-wide">
           <input type="checkbox" checked={form.supplierSupportsHold} disabled={locked} onChange={event => update('supplierSupportsHold', event.target.checked)} />
           <span>This supplier can hold production until we confirm.</span>
-        </label>
+        </label>}
       </div>
 
       {problem && <p className="field-error project-line-error" role="alert">{problem}</p>}
@@ -154,6 +191,10 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
       </div>
     </form>
   </Dialog>
+}
+
+function postalText(address) {
+  return [address.line1, address.line2, address.city, address.region || address.stateCode, address.postalCode, address.country].filter(Boolean).join(', ')
 }
 
 function withoutNulls(address) {

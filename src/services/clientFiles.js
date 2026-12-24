@@ -15,6 +15,8 @@ const CONTENT_TYPES = {
   gif: 'image/gif',
   txt: 'text/plain',
   csv: 'text/csv',
+  // Supplier files only, and only when the server lists PDF as available.
+  pdf: 'application/pdf',
 }
 
 const TYPE_NAMES = {
@@ -173,18 +175,25 @@ const errorText = {
   PROCESSOR_UNAVAILABLE: 'Images can’t be checked right now. Try again in a few minutes.',
   CLIENT_ARCHIVED: 'This client is archived, so its files can’t be changed.',
   CLIENT_FILE_STATE_CHANGED: 'Someone else changed this file. The list has been refreshed.',
-  CLIENT_FILE_RETAINED: 'This file is used on a sent quote or invoice, so it has to stay.',
+  CLIENT_FILE_RETAINED: 'This file is used in the client’s notes or on a sent quote or invoice, so it has to stay. If it’s a picture in the notes, remove it there and save first.',
   CLIENT_FILE_EXTENSION_IMMUTABLE: 'Keep the same file type at the end of the name.',
   CLIENT_FILE_NOT_READY: 'This file is still being saved. Try again in a moment.',
   CLIENT_FILE_NOT_FOUND: 'This file was removed. The list has been refreshed.',
   IDEMPOTENCY_CONFLICT: 'This change was already sent with different details. Refresh and try again.',
   PAYLOAD_TOO_LARGE: 'This file is larger than 25 MB.',
+  SUPPLIER_ARCHIVED: 'This supplier is archived, so its files can’t be changed.',
+  SUPPLIER_FILE_RETAINED: 'This file is attached to a sent purchase order, so it has to stay.',
+  SUPPLIER_PDF_CONTENT_INVALID: 'This PDF couldn’t be checked. It may be damaged or protected. Save it again (for example “Print to PDF”) and retry.',
+  SUPPLIER_PDF_PROFILE_UNSUPPORTED: 'This PDF has scripts, forms or attachments inside, which aren’t allowed. Save it again as a plain PDF and retry.',
+  SUPPLIER_PDF_VALIDATOR_UNAVAILABLE: 'PDFs can’t be checked right now. Try again in a few minutes.',
 }
 
 /** The server's file errors in plain words, keeping the support reference. */
 export function clientFileError(error) {
   if (!error) return null
-  const message = errorText[error.code] || (error.status === 413 ? errorText.PAYLOAD_TOO_LARGE : null)
+  // Supplier files use the same codes with a SUPPLIER_ prefix.
+  const code = errorText[error.code] ? error.code : String(error.code || '').replace(/^SUPPLIER_FILE_/, 'CLIENT_FILE_')
+  const message = errorText[code] || (error.status === 413 ? errorText.PAYLOAD_TOO_LARGE : null)
   if (!message) return error
   // The plain sentence already says what to do, so a conflict doesn't add the general "reload" hint.
   return new ApiError(message, { status: error.status === 409 ? 0 : error.status, code: error.code, requestId: error.requestId })

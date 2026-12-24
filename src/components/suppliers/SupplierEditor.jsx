@@ -23,6 +23,20 @@ const FIELD_NAMES = [
   'accountNumber',
   'notesHtml',
 ]
+// Server errors on saved fields that the form shows under another name.
+const ERROR_FIELDS = {
+  ...Object.fromEntries(FIELD_NAMES.map(name => [name, name])),
+  tagIds: 'tagIds',
+  'paymentTerms.label': 'paymentTermsLabel',
+  'paymentTerms.days': 'paymentTermsDays',
+  paymentTerms: 'paymentTermsChoice',
+  orderTerms: 'orderTerms',
+  supportsProofHold: 'supportsProofHold',
+  fobPoint: 'fobPoint',
+  preferredCarrierService: 'preferredCarrierService',
+  portalUrl: 'portalUrl',
+  portalUsername: 'portalUsername',
+}
 
 function SupplierConflictReview({ error, path, onReview }) {
   const [name, capabilities, website, email, phone, accountNumber, notesHtml] = useWatch({
@@ -69,13 +83,15 @@ export function SupplierEditor({
   })
 
   useEffect(() => {
+    if (mutation.error?.code === 'SUPPLIER_TAG_NOT_SELECTABLE') {
+      form.setError('tagIds', { type: 'server', message: 'A tag you added was just archived or removed. Choose the tags again.' })
+    }
     const fields = mutation.error?.fields
     if (!Array.isArray(fields)) return
     for (const field of fields) {
-      const name = field?.field
+      const name = ERROR_FIELDS[field?.field]
       if (
         name &&
-        FIELD_NAMES.includes(name) &&
         typeof field.message === 'string' &&
         field.message.trim()
       ) {
@@ -135,6 +151,7 @@ export function SupplierEditor({
           autoFocusName
           excludeId={supplier?._id}
           requiredCapability={requiredCapability}
+          supplier={supplier}
         />
 
         <SupplierConflictReview

@@ -168,7 +168,7 @@ export function ProductPicker({ reference, setRevision, inProject, close, added 
       </Action>
     </div>
 
-    {finding === 'new' && <NewProductDialog name={list.items.length ? '' : search.trim()} close={() => setFinding('')} saved={addNew} />}
-    {finding === 'sage' && <SageFinder keywords={search.trim()} close={() => setFinding('')} saved={addNew} />}
+    {finding === 'new' && <NewProductDialog name={list.items.length ? '' : search.trim()} projectReference={reference} close={() => setFinding('')} saved={addNew} />}
+    {finding === 'sage' && <SageFinder keywords={search.trim()} projectReference={reference} close={() => setFinding('')} saved={addNew} />}
   </Dialog>
 }

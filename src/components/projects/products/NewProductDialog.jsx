@@ -26,7 +26,7 @@ import '../../../styles/new-product.css'
  *   description  and submitLabel replace the project wording
  *   saved({ id, name })
  */
-export function NewProductDialog({ name = '', sage = null, withPhoto = false, description, submitLabel = 'Add to project', close, saved }) {
+export function NewProductDialog({ name = '', sage = null, withPhoto = false, description, submitLabel = 'Add to project', projectReference = null, close, saved }) {
   const workspace = useWorkspace()
   const { base } = workspace
   const [fromSage] = useState(() => sage && productFromSage(sage.candidate))
@@ -74,7 +74,7 @@ export function NewProductDialog({ name = '', sage = null, withPhoto = false, de
     setError(null)
     setProgress('Saving…')
     try {
-      const product = await saveNewProduct({ base, values, sage, work: work.current, onProgress: setProgress })
+      const product = await saveNewProduct({ base, values, sage, work: work.current, onProgress: setProgress, projectReference })
       saved(product)
     } catch (failure) {
       setCreated(Boolean(work.current.productId))

@@ -97,6 +97,7 @@ export function ImagePanel({ disabled, onFiles, onUrl, close }) {
   const [error, setError] = useState('')
 
   function insertUrl() {
+    if (!onUrl) return
     const src = url.trim()
     if (!/^https?:\/\//i.test(src) || !isSafeImageSrc(src)) {
       setError('Enter a full http:// or https:// image address.')
@@ -122,9 +123,18 @@ export function ImagePanel({ disabled, onFiles, onUrl, close }) {
         </Button>
         <p className="text-editor-panel-hint">Tip: you can also paste a screenshot or drag pictures straight into the editor.</p>
       </div>
-      <TextField label="Or image web address" value={url} disabled={disabled} placeholder="https://example.com/photo.jpg" error={error}
-        onChange={(event) => { setUrl(event.target.value); setError('') }} />
-      <PanelActions disabled={disabled} applyLabel="Insert image" onApply={insertUrl} close={close} />
+      {/* Pictures kept as files (client notes) are uploaded; a web address can't be saved there. */}
+      {onUrl ? (
+        <>
+          <TextField label="Or image web address" value={url} disabled={disabled} placeholder="https://example.com/photo.jpg" error={error}
+            onChange={(event) => { setUrl(event.target.value); setError('') }} />
+          <PanelActions disabled={disabled} applyLabel="Insert image" onApply={insertUrl} close={close} />
+        </>
+      ) : (
+        <div className="text-editor-link-actions">
+          <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
+        </div>
+      )}
     </div>
   )
 }

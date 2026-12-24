@@ -12,6 +12,15 @@ export const mailPath = (base, path = '') => `${base}/mail${path}`
 // Must match one `id` in the backend's MAIL_GRAPH_REDIRECT_PROFILES_JSON.
 export const graphRedirectProfileId = import.meta.env.VITE_MAIL_GRAPH_REDIRECT_PROFILE || 'web'
 
+// Optional profiles the operator sets up (backend docs mail-outlook.com.md and
+// mail-reply-evidence.md). Empty means that option is hidden.
+// Personal Outlook.com / Hotmail / Live sending: an `id` in MAIL_GRAPH_CONSUMER_REDIRECT_PROFILES_JSON.
+export const graphPersonalProfileId = String(import.meta.env.VITE_MAIL_GRAPH_CONSUMER_REDIRECT_PROFILE || '').trim()
+// Reply checking (read-only access): ids in MAIL_REPLY_REDIRECT_PROFILES_JSON (work or school)
+// and MAIL_GRAPH_CONSUMER_READ_REDIRECT_PROFILES_JSON (personal).
+const graphReadProfileId = String(import.meta.env.VITE_MAIL_REPLY_REDIRECT_PROFILE || '').trim()
+const graphPersonalReadProfileId = String(import.meta.env.VITE_MAIL_GRAPH_CONSUMER_READ_REDIRECT_PROFILE || '').trim()
+
 // Approved SMTP profile IDs (backend MAIL_SMTP_ENDPOINT_PROFILES_JSON). The API has
 // no endpoint that lists them, so the frontend is told about them here.
 export const smtpProfileIds = String(import.meta.env.VITE_MAIL_SMTP_PROFILES || '')
@@ -70,22 +79,51 @@ export function readSender(base, connectionId, senderId, options) {
   return readData(senderPath(base, connectionId, senderId), options)
 }
 
-// ---------- Microsoft 365 (Outlook) sign-in ----------
+// ---------- Outlook sign-in (Microsoft 365 or personal Outlook) ----------
 // The browser holds a short-lived HttpOnly cookie for the flow, so the app and API
 // must be served from the same HTTPS origin (see .env.example).
 
-export async function startOutlookConnection(base, connection) {
-  const body = connection
-    ? {
-        mode: 'reconnect',
-        redirectProfileId: graphRedirectProfileId,
-        connectionId: connection.id,
-        expectedEpoch: connection.epoch,
-        expectedRevision: connection.revision,
-      }
-    : { mode: 'create', redirectProfileId: graphRedirectProfileId }
+export const isPersonalOutlook = (connection) => connection?.accountKind === 'consumer'
+export const outlookLabel = (connection) => (isPersonalOutlook(connection) ? 'Personal Outlook' : 'Outlook (Microsoft 365)')
+
+// The profile that matches the account type; '' when this app isn't set up for it.
+export function outlookProfileFor(connection, { personal = isPersonalOutlook(connection), replies = false } = {}) {
+  if (replies) return personal ? graphPersonalReadProfileId : graphReadProfileId
+  return personal ? graphPersonalProfileId : graphRedirectProfileId
+}
+
+// `connection` null = a new account. `replies` = ask to check this account for replies.
+export async function startOutlookConnection(base, connection, { personal = false, replies = false } = {}) {
+  const redirectProfileId = outlookProfileFor(connection, { personal: connection ? isPersonalOutlook(connection) : personal, replies })
+  if (!redirectProfileId) throw new ApiError('This option isn’t set up on this server yet. Ask your administrator.', { code: 'MAIL_PROFILE_MISSING' })
+  const current = connection && {
+    mode: 'reconnect',
+    redirectProfileId,
+    connectionId: connection.id,
+    expectedEpoch: connection.epoch,
+    expectedRevision: connection.revision,
+  }
+  const body = !connection
+    ? { mode: 'create', redirectProfileId }
+    : replies
+      ? { ...current, purpose: 'inbound_metadata', expectedReadRevision: connection.replyDetection?.readConsent?.revision ?? null }
+      : current
   const response = await api.post(mailPath(base, '/graph/flows'), body)
-  return microsoftSignInUrl(response?.data?.authorizationUrl)
+  const url = microsoftSignInUrl(response?.data?.authorizationUrl)
+  // Microsoft's return link doesn't say which kind of sign-in this was; remember it here.
+  try {
+    sessionStorage.setItem(flowKey, replies ? 'replies' : 'send')
+  } catch {
+    /* Blocked storage: the dialog falls back to the sending wording. */
+  }
+  return url
+}
+
+export function stopReplyCheckingRequest(base, connection) {
+  return ['post', `${connectionPath(base, connection.id)}/reply-consent/revoke`, {
+    expectedRevision: connection.replyDetection.readConsent.revision,
+    erase: false,
+  }]
 }
 
 // Only ever navigate to Microsoft's own sign-in page.
@@ -115,17 +153,28 @@ export function completeOutlookRequest(base, handle, confirmedMailbox) {
 
 // Microsoft sends the user back to /app/integrations/email/complete#mail-connect=<handle>.
 // Take the handle once, remove it from the address bar and keep it in memory only.
+const flowKey = 'bms.mail.flow'
 let connectHandle = null
+let connectPurpose = 'send'
 export function takeOutlookHandle() {
   const match = /(?:^#|&)mail-connect=([^&]+)/.exec(window.location.hash)
   if (match) {
     connectHandle = decodeURIComponent(match[1])
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+    try {
+      connectPurpose = sessionStorage.getItem(flowKey) === 'replies' ? 'replies' : 'send'
+      sessionStorage.removeItem(flowKey)
+    } catch {
+      connectPurpose = 'send'
+    }
   }
   return connectHandle
 }
+// 'replies' when the sign-in was to allow reply checking, else 'send'.
+export const outlookHandlePurpose = () => connectPurpose
 export function forgetOutlookHandle() {
   connectHandle = null
+  connectPurpose = 'send'
 }
 
 // ---------- Remembered IDs (no secrets, no message content) ----------
@@ -250,8 +299,17 @@ const messages = {
   MAIL_OAUTH_RESTART_REQUIRED: 'The Microsoft sign-in can’t be finished. Start connecting Outlook again.',
   MAIL_OAUTH_EXPIRED: 'The Microsoft sign-in expired (it lasts 10 minutes). Start connecting Outlook again.',
   MAIL_OAUTH_BROWSER_REQUIRED: 'Finish the Microsoft sign-in in the same browser you started it in, then try again.',
-  MAIL_GRAPH_MAILBOX_UNAVAILABLE: 'This Microsoft account has no Outlook mailbox to send from. Use a Microsoft 365 work or school account.',
-  MAIL_GRAPH_IDENTITY_INVALID: 'Microsoft couldn’t confirm this account. Personal Outlook.com accounts aren’t supported; use a work or school account.',
+  MAIL_GRAPH_MAILBOX_UNAVAILABLE: 'This Microsoft account has no Outlook mailbox to send from. Sign in with an account that has one.',
+  MAIL_GRAPH_IDENTITY_INVALID: graphPersonalProfileId
+    ? 'Microsoft couldn’t confirm this account. Use “Personal Outlook” for Outlook.com, Hotmail or Live, and “Outlook (Microsoft 365)” for work or school accounts.'
+    : 'Microsoft couldn’t confirm this account. Personal Outlook.com accounts aren’t supported here yet; use a work or school account.',
+  MAIL_PROFILE_MISSING: 'This option isn’t set up on this server yet. Ask your administrator.',
+  INBOUND_DISABLED: 'Checking for replies isn’t switched on for this server yet.',
+  INBOUND_READ_CONSENT_REQUIRED: 'Reply checking is already off for this account.',
+  INBOUND_ACCOUNT_CHANGED: 'This account changed since you turned on reply checking. Turn it on again.',
+  INBOUND_ACCOUNT_PROOF_REQUIRED: 'Microsoft couldn’t confirm this is the same mailbox. Sign in with the mailbox you send from.',
+  INBOUND_GRANT_CHANGED: 'Reply checking changed since you opened this page. Reload and try again.',
+  GRAPH_READ_ACCESS_UNQUALIFIED: 'Reply checking hasn’t been approved for this mailbox yet. Ask your administrator.',
   MAIL_GRAPH_CONSENT_REQUIRED: 'Microsoft needs permission to send mail for this account. Ask your Microsoft 365 admin to approve the app.',
   MAIL_GRAPH_UNAVAILABLE: 'Microsoft didn’t respond. Please try again in a moment.',
   MAIL_CREDENTIAL_UNAVAILABLE: 'Your Outlook sign-in has expired. Reconnect the account in Integrations → Email.',

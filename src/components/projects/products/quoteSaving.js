@@ -10,7 +10,7 @@ import {
   saveGoodsPricingRequest, saveQuoteDraftRequest, updateLineFromCatalog,
 } from '../../../api/projects'
 import { blockerMessage } from '../quote/money'
-import { draftUsesCurrentPrices } from '../quote/quoteHelpers'
+import { draftUsesCurrentPrices, noLogosChoice } from '../quote/quoteHelpers'
 import { buildLogosRequest, chargeChoices } from './logoHelpers'
 import { buildLineEdit } from './productHelpers'
 
@@ -195,14 +195,15 @@ export async function saveLogos(input) {
  * Save the subtotal the quote is made from: current product prices, current logo
  * prices, and how each logo charge is shown. Does nothing when it is already current.
  */
-export async function saveSubtotal({ base, reference, project, lines, goods, decoration, draft }) {
+export async function saveSubtotal({ base, reference, project, lines, goods, decoration, draft, blank = false }) {
   if (draftUsesCurrentPrices(draft, goods, decoration)) return draft
   const body = {
     expectedProjectRevision: project.revision,
     expectedSetRevision: lines.setRevision,
     goods: { revisionId: goods.latestRevisionId, expectedPricingRevision: goods.pricingRevision },
-    decoration: { revisionId: decoration.latestRevisionId, expectedDecorationRevision: decoration.decorationRevision },
-    treatments: chargeChoices(decoration.revision.components, draft.revision?.treatments),
+    // Blank products: say "no logos" out loud, with no logo charges.
+    decoration: blank ? noLogosChoice(decoration) : { revisionId: decoration.latestRevisionId, expectedDecorationRevision: decoration.decorationRevision },
+    treatments: blank ? [] : chargeChoices(decoration.revision.components, draft.revision?.treatments),
     expectedDraftRevision: draft.draftRevision,
   }
   const review = await reviewQuoteDraft(base, reference, body)

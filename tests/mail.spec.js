@@ -192,6 +192,98 @@ test('Connect Outlook only ever navigates to Microsoft sign-in', async ({ page }
   ])
 })
 
+const personalProfile = 'consumer-11111111-2222-4333-8444-555555555555-web'
+const personalOutlook = { ...outlook, label: 'sam@outlook.test', accountKind: 'consumer' }
+
+test('personal Outlook has its own Connect button and sign-in, and shows as Personal Outlook', async ({ page }) => {
+  const { requests, state } = await mockMail(page, { respond: async ({ path, reply }) => {
+    if (path === `${mail}/graph/flows`) {
+      await reply({ authorizationUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?state=abc', expiresAt: '2099-01-01T00:00:00.000Z' }, 201)
+      return true
+    }
+  } })
+  await page.goto('/app/integrations/email')
+  await expect(page.getByRole('heading', { name: 'Personal Outlook', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Connect personal Outlook', exact: true }).click()
+  await expect(page).toHaveURL(/^https:\/\/login\.microsoftonline\.com\/consumers\//)
+  expect(requests.filter(item => item.path === `${mail}/graph/flows`).map(item => item.body))
+    .toEqual([{ mode: 'create', redirectProfileId: personalProfile }])
+
+  // Reconnecting a personal account uses the personal sign-in too.
+  state.connections.push(personalOutlook)
+  await page.goto('/app/integrations/email')
+  const card = page.getByRole('listitem').filter({ hasText: 'sam@outlook.test' })
+  await expect(card.getByText(/^Personal Outlook · added/)).toBeVisible()
+  await card.getByRole('button', { name: 'Reconnect', exact: true }).click()
+  await expect(page).toHaveURL(/^https:\/\/login\.microsoftonline\.com\//)
+  expect(requests.filter(item => item.path === `${mail}/graph/flows`).at(-1).body).toEqual({
+    mode: 'reconnect', redirectProfileId: personalProfile, connectionId, expectedEpoch: 1, expectedRevision: 1,
+  })
+})
+
+test('reply checking asks Microsoft for read access, confirms the mailbox on return, and can be turned off', async ({ page }) => {
+  const readConsentId = '507f1f77bcf86cd799439058'
+  const off = { availability: 'unavailable', reasonCode: 'INBOUND_READ_CONSENT_REQUIRED', responsibleActorId: null, nextAction: { kind: 'review_read_consent' }, latestOutcome: null, sendingReady: false }
+  const { requests, state } = await mockMail(page, { seedSender: true, respond: async ({ path, body, reply, state }) => {
+    if (path === `${mail}/graph/flows`) {
+      await reply({ authorizationUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?state=abc', expiresAt: '2099-01-01T00:00:00.000Z' }, 201)
+      return true
+    }
+    if (path === `${mail}/graph/flows/inspect`) {
+      await reply({ mode: 'reconnect', address: 'Alex.Smith@acme.test', displayName: 'Alex Smith', expiresAt: '2099-01-01T00:00:00.000Z', connectionId })
+      return true
+    }
+    if (path === `${mail}/graph/flows/complete`) {
+      state.connections = state.connections.map(item => ({ ...item, replyDetection: {
+        availability: 'ready', reasonCode: 'REPLY_DETECTION_READY', responsibleActorId: null, nextAction: { kind: 'none' },
+        latestOutcome: { kind: 'reply_evidence', disposition: 'response_received', reasonCode: 'RESPONSE_RECORDED', recordedAt: '2026-12-20T09:00:00.000Z' },
+        sendingReady: false, readConsent: { id: readConsentId, revision: 0, state: 'active' },
+      } }))
+      await reply({ connectionId, id: readConsentId, revision: 0 })
+      return true
+    }
+    if (path === `${mail}/connections/${connectionId}/reply-consent/revoke`) {
+      expect(body).toEqual({ expectedRevision: 0, erase: false })
+      state.connections = state.connections.map(item => ({ ...item, replyDetection: { ...off, readConsent: { id: readConsentId, revision: 1, state: 'revoked' } } }))
+      await reply({ id: readConsentId, revision: 1, state: 'revoked' })
+      return true
+    }
+  } })
+  state.connections = state.connections.map(item => ({ ...item, replyDetection: off }))
+
+  await page.goto('/app/integrations/email')
+  const card = page.getByRole('listitem').filter({ hasText: 'Alex.Smith@acme.test' }).first()
+  await expect(card.getByText(/Off\. Turn it on/)).toBeVisible()
+  await card.getByRole('button', { name: 'Check for replies', exact: true }).click()
+  await expect(page).toHaveURL(/^https:\/\/login\.microsoftonline\.com\//)
+  expect(requests.filter(item => item.path === `${mail}/graph/flows`).map(item => item.body)).toEqual([{
+    purpose: 'inbound_metadata', mode: 'reconnect', redirectProfileId: 'read-web',
+    connectionId, expectedEpoch: 1, expectedRevision: 1, expectedReadRevision: null,
+  }])
+
+  // Microsoft sends the user back with a one-time handle.
+  await page.goto('/app/integrations/email/complete#mail-connect=read-handle-1')
+  const dialog = page.getByRole('dialog', { name: 'Check this mailbox for replies?', exact: true })
+  await expect(dialog.getByText(/not the message text/)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Yes, check Alex.Smith@acme.test', exact: true }).click()
+  await expect(page.getByText('Reply checking is on for Alex.Smith@acme.test. The first check can take a while.')).toBeVisible()
+  const complete = requests.find(item => item.path.endsWith('/graph/flows/complete'))
+  expect(complete.body).toEqual({ handle: 'read-handle-1', confirmedMailbox: 'Alex.Smith@acme.test', confirmIdentity: true })
+  expect(complete.key).toMatch(uuid)
+  const ready = page.getByRole('listitem').filter({ hasText: 'Alex.Smith@acme.test' }).first()
+  await expect(ready.getByText(/On\. BookMySku checks for replies about every 30 minutes\./)).toBeVisible()
+  await expect(ready.getByText(/^Last reply found/)).toBeVisible()
+  // The sender stays known: reply checking doesn't replace it.
+  await expect(ready.getByText('Ready to send from', { exact: true })).toBeVisible()
+
+  await ready.getByRole('button', { name: 'Stop checking replies', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Stop checking for replies?' }).getByRole('button', { name: 'Stop checking', exact: true }).click()
+  await expect(page.getByText('Reply checking is off for this account.')).toBeVisible()
+  const revoke = requests.find(item => item.path.endsWith('/reply-consent/revoke'))
+  expect(revoke.key).toMatch(uuid)
+  await expect(ready.getByRole('button', { name: 'Check for replies', exact: true })).toBeVisible()
+})
+
 test('project Email tab saves a draft, shows the exact review and sends it', async ({ page }) => {
   const { requests } = await mockMail(page, { seedSender: true })
   await page.goto(`/app/projects/${project.reference}`)

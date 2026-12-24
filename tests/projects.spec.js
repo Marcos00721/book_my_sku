@@ -78,7 +78,7 @@ test('Projects navigation loads real list columns and opens detail and activity 
   await page.goto('/app')
   await page.getByRole('navigation', { name: 'Workspace navigation' }).getByRole('link', { name: 'Projects', exact: true }).click()
   await expect(page).toHaveURL(/\/app\/projects$/)
-  await expect(page.getByRole('columnheader')).toHaveText(['Project', 'Client', 'Owner', 'Delivery date', 'Created', 'Actions'])
+  await expect(page.getByRole('columnheader')).toHaveText(['Project', 'Client', 'Status', 'Owner', 'Delivery date', 'Created', 'Actions'])
   await expect(page.getByRole('cell', { name: 'Acme Studio' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Alex Smith' })).toBeVisible()
   expect(requests.find(item => item.url.pathname === endpoint).url.searchParams.get('limit')).toBe('25')

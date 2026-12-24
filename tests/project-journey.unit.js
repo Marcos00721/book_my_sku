@@ -38,8 +38,20 @@ test('links to the older steps open the products', () => {
 test('the step bar says what the products still need', () => {
   const data = { goods: nothing, decoration: nothing, draft: nothing, quote: noQuote }
   assert.equal(step(journeyStatus({ ...data, lines: lines(line(), line(0)) }, full), 'products').short, 'Quantity missing')
-  assert.equal(step(journeyStatus({ ...data, lines: lines(line()) }, full), 'products').short, 'Add a logo')
+  // Logos are optional: blank products can be quoted too.
+  assert.equal(step(journeyStatus({ ...data, lines: lines(line()) }, full), 'products').short, 'Almost ready')
+  assert.match(step(journeyStatus({ ...data, lines: lines(line()) }, full), 'products').detail, /logos if you need them/)
   assert.equal(step(journeyStatus({ ...data, lines: lines(line()), decoration }, full), 'products').short, 'Almost ready')
+})
+
+test('blank products (no logos) are done once their total is saved', () => {
+  const blank = draft({ revision: { goodsEvidence: { _id: 'g1' }, decorationEvidence: { kind: 'none', decorationHeadRevision: 0 }, selectedChargesSubtotal: '900.00', treatments: [] } })
+  const status = journeyStatus({ ...ready, decoration: nothing, draft: blank }, full)
+  assert.equal(step(status, 'products').state, 'done')
+  assert.equal(step(status, 'products').short, '$900.00')
+  assert.equal(status.recommended, 'quote')
+  // A logo added after a blank total means the total has to be updated.
+  assert.equal(step(journeyStatus({ ...ready, draft: blank }, full), 'products').state, 'attention')
 })
 
 test('saved products show the exact total and open the quote', () => {

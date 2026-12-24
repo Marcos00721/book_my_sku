@@ -38,15 +38,35 @@ function listOf(names) {
   return `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
 }
 
-/** Logos, artwork and documents kept on the client. Only the team can open them. */
-export function ClientFiles({ path, archived }) {
+// Clients and suppliers keep files the same way; only the words and permissions differ.
+const owners = {
+  client: {
+    noun: 'client',
+    intro: 'Logos, artwork and documents for this client. Only your team can open them.',
+    empty: 'Logos and artwork your team adds for this client appear here.',
+    upload: ['clients.edit'], rename: ['clients.edit'], remove: ['clients.edit'],
+  },
+  supplier: {
+    noun: 'supplier',
+    intro: 'Price lists, catalogs, agreements and other documents for this supplier. Only your team can open them.',
+    empty: 'Price lists and documents your team adds for this supplier appear here.',
+    upload: ['suppliers.add', 'suppliers.edit'], rename: ['suppliers.edit'], remove: ['suppliers.delete'],
+  },
+}
+
+/** Logos, artwork and documents kept on a client (or a supplier, with `owner="supplier"`). Only the team can open them. */
+export function ClientFiles({ path, archived, owner = 'client' }) {
   const workspace = useWorkspace()
+  const words = owners[owner] || owners.client
   const resource = useResource(path, { load: readClientFiles })
   const files = resource.data?.items || []
   const types = fileTypes(resource.data?.formats)
   const storageReady = resource.data?.storageAvailability === 'configured'
-  const canChange = workspace.canWrite('clients.edit') && !archived
-  const canUpload = canChange && storageReady
+  const allowed = keys => !archived && keys.some(key => workspace.canWrite(key))
+  const canChange = allowed(words.upload) || allowed(words.rename) || allowed(words.remove)
+  const canUpload = allowed(words.upload) && storageReady
+  const canRename = allowed(words.rename)
+  const canRemove = allowed(words.remove)
 
   const inputRef = useRef(null)
   const [dragging, setDragging] = useState(false)
@@ -205,7 +225,7 @@ export function ClientFiles({ path, archived }) {
       <header className="client-tab-heading">
         <div>
           <h2 id="client-files-title">Files</h2>
-          <p>Logos, artwork and documents for this client. Only your team can open them.</p>
+          <p>{words.intro}</p>
         </div>
         <div className="client-tab-toolbar client-file-toolbar">
           <Action variant="secondary" aria-label="Refresh files" title="Refresh files" onClick={resource.reload} disabled={resource.loading}>
@@ -231,7 +251,7 @@ export function ClientFiles({ path, archived }) {
       {resource.data && !storageReady && canChange && (
         <p className="client-inline-warning">File storage isn’t set up for your workspace yet, so files can’t be uploaded. Ask your workspace owner.</p>
       )}
-      {resource.data && archived && <p className="client-inline-warning">This client is archived, so files can be opened but not changed.</p>}
+      {resource.data && archived && <p className="client-inline-warning">This {words.noun} is archived, so files can be opened but not changed.</p>}
 
       {queue.length > 0 && (
         <ul className="client-file-queue" aria-label="Uploads">
@@ -275,7 +295,7 @@ export function ClientFiles({ path, archived }) {
         <>
           {files.length > 0 && dropZone}
           {files.length ? (
-            <ul className="client-file-list" aria-label="Client files">
+            <ul className="client-file-list" aria-label={owner === 'supplier' ? 'Supplier files' : 'Client files'}>
               {files.map(file => {
                 const pending = pendingStates[file.state]
                 const busy = busyId === file.id
@@ -296,12 +316,12 @@ export function ClientFiles({ path, archived }) {
                           <span className="client-file-action-label">Open</span>
                         </Action>
                       )}
-                      {canChange && file.state === 'ready' && (
+                      {canRename && file.state === 'ready' && (
                         <Action variant="icon-button" disabled={busy} aria-label={`Rename ${file.name}`} title="Rename" onClick={() => setRenaming(file)}>
                           <Pencil size={16} aria-hidden="true" />
                         </Action>
                       )}
-                      {canChange && (file.state === 'ready' || file.state === 'delete_unknown') && (
+                      {canRemove && (file.state === 'ready' || file.state === 'delete_unknown') && (
                         <Action variant="icon-button" className="client-file-delete" disabled={busy}
                           aria-label={`${file.state === 'ready' ? 'Delete' : 'Finish deleting'} ${file.name}`}
                           title={file.state === 'ready' ? 'Delete' : 'Finish deleting'} onClick={() => remove(file)}>
@@ -319,7 +339,7 @@ export function ClientFiles({ path, archived }) {
             <Empty title="No files yet" icon={<FileImage size={24} aria-hidden="true" />}>
               {canChange && !storageReady
                 ? 'Files can be added once file storage is set up.'
-                : 'Logos and artwork your team adds for this client appear here.'}
+                : words.empty}
             </Empty>
           )}
         </>

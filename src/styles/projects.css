@@ -232,3 +232,10 @@
   .project-create-body { padding: var(--space-sm) var(--space-md) var(--space-md); }
   .project-create-section { padding: var(--space-sm) var(--space-md) var(--space-md); }
 }
+
+/* Quote status and work stage (project.business). */
+.project-status-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm) var(--space-lg); margin-bottom: var(--space-md); }
+.project-status-item { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 2.25rem; font-size: var(--font-size-sm); }
+.project-stage-field { width: 12rem; max-width: 100%; margin: 0; }
+.project-status-bar .notice, .project-status-bar [role="alert"] { flex-basis: 100%; }
+.project-list-status { display: grid; gap: var(--space-micro); justify-items: start; }

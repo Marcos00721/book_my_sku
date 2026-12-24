@@ -105,6 +105,8 @@ export const purchaseOrdersReport = {
   tabs: { param: 'operational', label: 'Progress', options: any('All', labels.progress) },
   search: { param: 'search', label: 'Search purchase orders', placeholder: 'Project, reference or PO number' },
   selects: [supplierRole, { param: 'closure', label: 'Open or closed', options: any('Open and closed', labels.closure) }],
+  // "See purchase orders" on a supplier opens this report for that supplier.
+  drills: [{ param: 'supplier', api: 'supplierId', name: 'Supplier', label: (items) => items[0]?.supplier?.name }],
   dates: issued,
   sorts: [
     { value: 'issued_desc', label: 'Newest first' },

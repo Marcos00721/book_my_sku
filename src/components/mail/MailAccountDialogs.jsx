@@ -8,6 +8,7 @@ import {
   createSmtpRequest,
   forgetOutlookHandle,
   inspectOutlookConnection,
+  outlookHandlePurpose,
   mailError,
   rememberSender,
   replaceSmtpRequest,
@@ -161,6 +162,8 @@ export function OutlookConfirmDialog({ handle, close, connected }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const [preview, setPreview] = useState({ loading: true, data: null, error: null })
+  // Read once: was this sign-in to send email, or to let BookMySku check for replies?
+  const [replies] = useState(() => outlookHandlePurpose() === 'replies')
 
   useEffect(() => {
     let active = true
@@ -178,14 +181,15 @@ export function OutlookConfirmDialog({ handle, close, connected }) {
   async function confirm() {
     const result = await mutation.run(...completeOutlookRequest(workspace.base, handle, preview.data.address))
     if (!result) return
-    rememberSender(workspace.organization.id, result.data.connectionId, result.data.senderId)
+    // Reply checking returns the read permission, not a sender.
+    if (result.data.senderId) rememberSender(workspace.organization.id, result.data.connectionId, result.data.senderId)
     forgetOutlookHandle()
-    connected(preview.data)
+    connected(preview.data, replies ? 'replies' : 'send')
   }
 
   const mailbox = preview.data
-  return <Dialog title={mailbox?.mode === 'reconnect' ? 'Reconnect this mailbox?' : 'Connect this mailbox?'}
-    description="Microsoft signed you in. Check this is the mailbox you want to send from."
+  return <Dialog title={replies ? 'Check this mailbox for replies?' : mailbox?.mode === 'reconnect' ? 'Reconnect this mailbox?' : 'Connect this mailbox?'}
+    description={replies ? 'Microsoft signed you in. Check this is the mailbox you send from.' : 'Microsoft signed you in. Check this is the mailbox you want to send from.'}
     close={dismiss} locked={mutation.pending || mutation.uncertain}>
     {preview.loading && <Loading label="Checking your Microsoft account…" />}
     <ErrorNotice error={mailError(preview.error)} />
@@ -198,11 +202,13 @@ export function OutlookConfirmDialog({ handle, close, connected }) {
           <span>{mailbox.address}</span>
         </div>
       </div>
-      <p className="muted">BookMySku can send email from this address only after you review and confirm each message. It can’t read your inbox.</p>
+      <p className="muted">{replies
+        ? 'About every 30 minutes, BookMySku will look for replies to emails you sent from here. It looks only at who wrote and when, not the message text. You can turn this off at any time.'
+        : 'BookMySku can send email from this address only after you review and confirm each message. It can’t read your inbox.'}</p>
       <MutationProblems mutation={mutation} />
       <div className="dialog-footer">
         <Action variant="secondary" disabled={mutation.pending || mutation.uncertain} onClick={dismiss}>Cancel</Action>
-        <Action disabled={mutation.pending} onClick={confirm}>{mutation.pending ? 'Connecting…' : mutation.uncertain ? 'Retry' : `Yes, use ${mailbox.address}`}</Action>
+        <Action disabled={mutation.pending} onClick={confirm}>{mutation.pending ? (replies ? 'Turning on…' : 'Connecting…') : mutation.uncertain ? 'Retry' : replies ? `Yes, check ${mailbox.address}` : `Yes, use ${mailbox.address}`}</Action>
       </div>
     </div>}
   </Dialog>

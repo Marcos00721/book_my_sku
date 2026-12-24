@@ -5,7 +5,7 @@ import { useMutation } from '../../../hooks/useMutation'
 import { planEnvelope, reviewProcurement, saveCostsRequest } from '../../../api/projects'
 import { Action, ErrorNotice, Field } from '../../workspace/Elements'
 import { formatMoney } from '../quote/money'
-import { activeDrafts, buildCostReview, checkCostForm, costBlockerMessages, costChoices, costFormFromSaved, setupOccurrences } from './costForm'
+import { activeDrafts, buildCostReview, checkCostForm, costBlockerMessages, costChoices, costFormFromSaved, fundingApprovalChoices, setupOccurrences } from './costForm'
 
 /** Owner-only: what each purchase order will cost. Saving costs doesn't order anything. */
 export function CostEditor({ reference, orderId, plan, costDraft, close, saved }) {
@@ -75,6 +75,17 @@ export function CostEditor({ reference, orderId, plan, costDraft, close, saved }
       <div className="quote-form-grid">
         {['tax', 'freight'].map(name => <ChargeInput key={name} label={name === 'tax' ? 'Tax' : 'Freight'} value={form.charges[draft.id][name]} disabled={locked}
           onChange={value => change(next => { next.charges[draft.id][name] = value; return next })} />)}
+      </div>
+      <div className="quote-form-grid">
+        <Field label="Payment approval" value={form.funding?.[draft.id]?.kind || ''} disabled={locked} searchable={false}
+          hint="Lets your team issue this PO without you. Saving costs alone doesn’t approve it."
+          onChange={event => change(next => { next.funding[draft.id] = { ...next.funding[draft.id], kind: event.target.value }; return next })}>
+          {fundingApprovalChoices.map(choice => <option key={choice.value || 'none'} value={choice.value}>{choice.label}</option>)}
+        </Field>
+        {form.funding?.[draft.id]?.kind && <Field label="Payment note" value={form.funding[draft.id].reference} disabled={locked}
+          required={form.funding[draft.id].kind === 'payment_requirement_resolved'} placeholder="e.g. Deposit paid by card on 12 Dec"
+          hint={form.funding[draft.id].kind === 'payment_requirement_resolved' ? undefined : 'Optional'}
+          onChange={event => change(next => { next.funding[draft.id] = { ...next.funding[draft.id], reference: event.target.value }; return next })} />}
       </div>
       {totals[draft.id] && <p className="po-card-ship">Known total {formatMoney(totals[draft.id].knownCostSubtotal)}
         {totals[draft.id].reviewedCostTotal ? ' · complete' : ' · some costs still unknown'}</p>}

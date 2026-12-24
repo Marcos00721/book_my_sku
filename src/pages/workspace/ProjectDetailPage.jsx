@@ -11,6 +11,7 @@ import { ProjectClient } from '../../components/projects/ProjectReferences'
 import { ProjectForm } from '../../components/projects/ProjectForm'
 import { ProjectJourney } from '../../components/projects/journey/ProjectJourney'
 import { ProjectSummary } from '../../components/projects/journey/ProjectSummary'
+import { ProjectStatus } from '../../components/projects/ProjectStatus'
 import { ProjectEmail } from '../../components/mail/ProjectEmail'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { TextLink } from '../../components/common/TextLink'
@@ -75,9 +76,10 @@ function ProjectDetail({ reference }) {
 
   return <StickyPageChrome sticky={false} className="project-detail-page" before={back} title={project.name} description={description} actions={actions} tabs={tabs}>
     <SuccessNotice message={flash} onClose={clearFlash} />
+    <ProjectStatus project={project} changed={message => { setFlash(message); resource.reload() }} />
 
     {/* Kept open behind the other tabs, so typed quantities are still there on return. */}
-    <div hidden={tab !== 'steps'}><ProjectJourney project={project} goToEmail={() => setTab('email')} /></div>
+    <div hidden={tab !== 'steps'}><ProjectJourney project={project} reloadProject={resource.reload} goToEmail={() => setTab('email')} /></div>
     {tab === 'details' && <ProjectSummary project={project} owners={owners} canEdit={canEdit} onEdit={() => setEditing(true)} />}
     {tab === 'email' && workspace.can('mail.view') && <ProjectEmail project={project} />}
     {tab === 'activity' && <ProjectActivity key={project.revision} reference={project.reference} />}
@@ -93,7 +95,7 @@ function ProjectDetail({ reference }) {
 
 const activityLabels = {
   name: 'Project name', brief: 'Description', clientId: 'Client', contactId: 'Contact person',
-  requestedInHandsDate: 'Delivery date', ...projectAssignments,
+  requestedInHandsDate: 'Delivery date', operationalTracking: 'Work stage', commercial: 'Quote opened for changes', ...projectAssignments,
 }
 
 function ProjectActivity({ reference }) {

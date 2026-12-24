@@ -33,6 +33,28 @@ export function updateProjectRequest(base, reference, payload) {
   return ['patch', projectPath(base, reference), payload]
 }
 
+// ---------- Project status (backend docs project-ux-api.md) ----------
+// `project.business` says where the quote stands and what the user may do next.
+
+export const workStages = { planning: 'Planning', sourcing: 'Sourcing', production: 'Production', delivery: 'Delivery' }
+
+// Only a note for the team: it doesn't approve, ship, bill or close anything.
+export function workStageRequest(base, project, stage) {
+  return ['patch', projectPath(base, project.reference), { expectedRevision: project.revision, operationalTracking: stage }]
+}
+
+// Opens an approved quote for changes. The approved order stays as it is until the
+// client approves the revised quote.
+export function unlockQuoteRequest(base, project, reason) {
+  return ['patch', projectPath(base, project.reference), {
+    expectedRevision: project.revision,
+    commercial: { action: 'unlock_quote', expectedCommercialRevision: project.business.commercial.revision, reason: reason.trim() },
+  }]
+}
+
+// True while an approved quote is open for changes.
+export const revisingQuote = project => project?.business?.commercial?.phase === 'preparing_revision'
+
 // ---------- Project products (line items) ----------
 
 function linesPath(base, reference) {
@@ -330,6 +352,21 @@ export function saveQuoteDraftRequest(base, reference, body, reviewDigest) {
 }
 
 // ---------- Client approval and Sales Orders ----------
+
+// A private link where the client can see the issued quote, approve it with a code
+// sent to their email, or ask for changes. Making a new link turns off the old one.
+export function createClientLinkRequest(base, reference, issued) {
+  return ['post', `${quotePath(base, reference)}/customer-preview`, {
+    action: 'create',
+    issuedRevisionId: issued.issuedRevisionId,
+    expectedDocumentHash: issued.documentHash,
+    validityOperationId: issued.validityOperationId,
+  }]
+}
+
+export function turnOffClientLinkRequest(base, reference, link) {
+  return ['post', `${quotePath(base, reference)}/customer-preview`, { action: 'revoke', grantId: link.grantId, expectedRevision: link.revision }]
+}
 
 // Read-only check of the approval details against the issued quote.
 export async function reviewAcceptance(base, reference, body) {

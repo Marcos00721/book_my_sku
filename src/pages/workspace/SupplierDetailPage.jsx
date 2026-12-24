@@ -23,6 +23,7 @@ import { ActivityHistory } from '../../components/workspace/RecordTools'
 import { SupplierOverview } from './SupplierOverview'
 import { SupplierContacts } from './SupplierContacts'
 import { SupplierAddresses } from './SupplierAddresses'
+import { ClientFiles } from './ClientFiles'
 import '../../styles/clients.css'
 import '../../styles/suppliers.css'
 
@@ -118,6 +119,7 @@ function SupplierRecord({ base }) {
     { value: 'overview', label: 'Overview' },
     { value: 'contacts', label: 'Contacts' },
     { value: 'addresses', label: 'Addresses' },
+    { value: 'files', label: 'Files' },
   ]
   const requestedTab = searchParams.get('tab') || 'overview'
   const tab = tabItems.some(item => item.value === requestedTab) ? requestedTab : 'overview'
@@ -224,8 +226,10 @@ function SupplierRecord({ base }) {
           />
         ) : tab === 'contacts' ? (
           <SupplierContacts path={base} archived={archived} autoAdd={adding} doneAdding={doneAdding} />
-        ) : (
+        ) : tab === 'addresses' ? (
           <SupplierAddresses path={base} archived={archived} autoAdd={adding} doneAdding={doneAdding} />
+        ) : (
+          <ClientFiles path={`${base}/files`} archived={archived} owner="supplier" />
         )}
       </div>
       {showingHistory && (

@@ -5,13 +5,15 @@ import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
 import { readData } from '../../../services/workspace'
 import {
-  customerQuotePath, decorationPricingPaths, goodsPricingPaths, invoiceListPath, loadAllLines, projectLinesPath, quoteDraftPaths, salesOrdersPath,
+  customerQuotePath, decorationPricingPaths, goodsPricingPaths, invoiceListPath, loadAllLines, projectLinesPath, quoteDraftPaths, revisingQuote,
+  salesOrdersPath, unlockQuoteRequest,
 } from '../../../api/projects'
 import { askConfirm } from '../../common/confirm'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
 import { SuccessNotice } from '../SuccessNotice'
 import { ProductsStep } from '../products/ProductsStep'
 import { CustomerQuoteStep } from '../quote/CustomerQuoteStep'
+import { ReasonDialog } from '../quote/ReasonDialog'
 import { ProjectOrders } from '../orders/ProjectOrders'
 import { ProjectInvoices } from '../invoices/ProjectInvoices'
 import { JourneyStepper } from './JourneyStepper'
@@ -35,13 +37,14 @@ const lockedReasons = {
  * do, and the step itself. The step on screen is kept in the address (?step=quote) so the
  * browser's Back button and page refreshes keep the user's place.
  */
-export function ProjectJourney({ project, goToEmail }) {
+export function ProjectJourney({ project, reloadProject, goToEmail }) {
   const workspace = useWorkspace()
   const reference = project.reference
   const [params, setParams] = useSearchParams()
   const [flash, setFlash] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [changingQuote, setChangingQuote] = useState(false)
+  const [unlocking, setUnlocking] = useState(false)
   const clearFlash = useCallback(() => setFlash(''), [])
   const dirty = useRef(false)
   const markDirty = useCallback(value => { dirty.current = value }, [])
@@ -50,6 +53,9 @@ export function ProjectJourney({ project, goToEmail }) {
   const access = { quote: missingGrants.length === 0 }
   access.invoices = access.quote && workspace.can('invoices.view')
   const canEdit = workspace.canWrite('projects.edit')
+  // An approved quote that was opened for changes: products, prices and the quote can change
+  // again, and the order stays as approved until the client approves the new version.
+  const revising = revisingQuote(project)
 
   const paths = {
     lines: projectLinesPath(workspace.base, reference),
@@ -169,6 +175,7 @@ export function ProjectJourney({ project, goToEmail }) {
   const stepByKey = key => status.steps.find(step => step.key === key)
   const finished = status.allDone && current === 'invoice'
   const order = orders.data?.items?.[0]
+  const lockedByOrder = Boolean(order) && !revising
 
   let content
   if (!contentReady) content = <section className="panel"><ListSkeleton variant="list" label="Loading this step…" /></section>
@@ -184,17 +191,22 @@ export function ProjectJourney({ project, goToEmail }) {
     content = {
       products: () => <ProductsStep reference={reference} project={project} lines={lines} goods={goods} decoration={decoration} draft={draft}
         canEdit={canEdit} showPrices={access.quote} missingAccess={missingGrants}
-        lock={productsLock({ quote: quote.data, orders: orders.data, order, changing: changingQuote, unlock: () => { pin(); setChangingQuote(true) } })}
+        lock={productsLock({
+          quote: quote.data, orders: orders.data, order: lockedByOrder ? order : null, changing: changingQuote || revising,
+          unlock: () => { pin(); setChangingQuote(true) },
+          unlockOrder: project.business?.allowedActions?.unlockQuote ? () => { pin(); setUnlocking(true) } : null,
+        })}
         refresh={refreshAll} keepStep={pin} notify={setFlash}
         openQuote={message => { setFlash(message); openStep('quote') }} />,
       quote: () => <section className="panel journey-body">
         {/* After approval the quote is only shown: a new version would create a second order. */}
         <CustomerQuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
-          quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit && !order} ordered={Boolean(order)}
-          saved={saved} refreshQuote={refreshQuote} goToProducts={() => go('products')} goToOrders={order ? null : () => go('approval')} goToEmail={goToEmail} />
+          quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit && !lockedByOrder} ordered={lockedByOrder}
+          revising={revising}
+          saved={saved} refreshQuote={refreshQuote} goToProducts={() => go('products')} goToOrders={lockedByOrder ? null : () => go('approval')} goToEmail={goToEmail} />
       </section>,
       approval: () => <ProjectOrders project={project} goToQuote={() => go('quote')} goToInvoices={() => go('invoice')}
-        onChanged={() => { pin(); quote.reload(); orders.reload() }} />,
+        onChanged={() => { pin(); quote.reload(); orders.reload(); reloadProject?.() }} />,
       invoice: () => <ProjectInvoices project={project} goToOrders={() => go('approval')}
         onChanged={() => { pin(); invoices.reload() }} />,
     }[current]()
@@ -217,7 +229,20 @@ export function ProjectJourney({ project, goToEmail }) {
       </section>
 
       <SuccessNotice message={flash} onClose={clearFlash} />
+      {revising && current !== 'approval' && current !== 'invoice' && <div className="quote-callout is-warning journey-revising">
+        <ShieldAlert size={16} aria-hidden="true" />
+        <p>You’re changing the approved quote. Order {order?.orderNumber || ''} stays as approved until your client approves the new version.</p>
+      </div>}
       {content}
+      {unlocking && <ReasonDialog title="Change the approved quote?"
+        description="Your products, prices and quote open for changes. The approved order stays as it is until your client approves the new version."
+        actionLabel="Open for changes" buildRequest={reason => unlockQuoteRequest(workspace.base, project, reason)}
+        close={() => setUnlocking(false)}
+        done={() => {
+          setUnlocking(false)
+          setFlash('The quote is open for changes. Change the products, then make the new version of the quote.')
+          reloadProject?.()
+        }} />}
 
       {prevKey && <nav className="journey-footer" aria-label="Step navigation">
         <Action variant="text-button" onClick={() => go(prevKey)}>
@@ -235,12 +260,19 @@ export function ProjectJourney({ project, goToEmail }) {
  * Products can't change once there is an order. With a final quote they can, but only
  * after the user says so, because the client has already seen those prices.
  */
-function productsLock({ quote, orders, order, changing, unlock }) {
+function productsLock({ quote, orders, order, changing, unlock, unlockOrder }) {
   if (order) {
-    return {
-      title: `Order ${order.orderNumber} is approved`,
-      text: 'Products and prices are locked, so the quote, the order and the invoice always match. For something extra, start a new project.',
-    }
+    return unlockOrder
+      ? {
+          title: `Order ${order.orderNumber} is approved`,
+          text: 'Products and prices are locked, so the quote, the order and the invoice match. If your client wants changes, open the quote for changes.',
+          unlock: unlockOrder,
+          unlockLabel: 'Change approved quote',
+        }
+      : {
+          title: `Order ${order.orderNumber} is approved`,
+          text: 'Products and prices are locked, so the quote, the order and the invoice always match. For something extra, start a new project.',
+        }
   }
   if (!quote?.issued || quote.quote.status !== 'active' || changing) return null
   return {

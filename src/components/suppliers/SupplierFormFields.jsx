@@ -8,9 +8,12 @@ import { supplierCapabilityOptions } from '../../schemas/supplierFormSchema'
 import { Badge } from '../common/Badge'
 import { SelectField } from '../common/SelectField'
 import { FormPhoneField } from '../forms/FormPhoneField'
+import { FormSelectField } from '../forms/FormSelectField'
 import { FormTextField } from '../forms/FormTextField'
 import { FormTextEditor } from '../forms/FormTextEditor'
+import { paymentTermDays, standardTermsLabel } from '../clients/clientText'
 import { Action } from '../workspace/Elements'
+import { SupplierTagField } from './SupplierTags'
 import { capabilityNames } from './supplierText'
 
 /**
@@ -121,12 +124,66 @@ function FormSection({ title, children }) {
   )
 }
 
+/** Payment terms, order conditions and shipping hints. They prefill purchase orders, nothing more. */
+function BuyingFields({ disabled = false }) {
+  const choice = useWatch({ name: 'paymentTermsChoice' }) || ''
+  return (
+    <FormSection title="Buying preferences">
+      <p className="supplier-form-hint muted">Filled in on new purchase orders, where you check them before sending.</p>
+      <div className="form-grid">
+        <FormSelectField name="paymentTermsChoice" label="Payment terms" searchable={false} disabled={disabled}
+          hint="What this supplier gives you to pay.">
+          <option value="">Not set</option>
+          {paymentTermDays.map(value => <option key={value} value={String(value)}>{standardTermsLabel(value)}</option>)}
+          <option value="custom">Other terms…</option>
+        </FormSelectField>
+        <FormSelectField name="supportsProofHold" label="Holds orders for proof approval" searchable={false} disabled={disabled}
+          hint="Will they wait for your proof approval before producing?">
+          <option value="">Not known</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </FormSelectField>
+        {choice === 'custom' && (
+          <>
+            <FormTextField name="paymentTermsLabel" label="Terms as stated" required maxLength={120} disabled={disabled}
+              placeholder="e.g. 50% deposit, balance net 30" autoComplete="off" />
+            <FormTextField name="paymentTermsDays" label="Days to pay" required inputMode="numeric"
+              maxLength={3} disabled={disabled} placeholder="30" autoComplete="off" />
+          </>
+        )}
+        <FormTextField name="fobPoint" label="FOB point" maxLength={200} disabled={disabled}
+          placeholder="e.g. Supplier dock" autoComplete="off" />
+        <FormTextField name="preferredCarrierService" label="Preferred carrier and service" maxLength={200} disabled={disabled}
+          placeholder="e.g. UPS Ground" autoComplete="off" />
+      </div>
+      <FormTextField name="orderTerms" label="Order conditions" maxLength={500} disabled={disabled}
+        placeholder="e.g. No substitutions, minimum 48 pieces" autoComplete="off" />
+    </FormSection>
+  )
+}
+
+/** The supplier's ordering website. Only the link and the username are kept, never a password. */
+function PortalFields({ disabled = false }) {
+  return (
+    <FormSection title="Ordering portal">
+      <div className="form-grid">
+        <FormTextField name="portalUrl" label="Portal link" maxLength={300} disabled={disabled}
+          placeholder="orders.supplier.com" inputMode="url" autoComplete="off" />
+        <FormTextField name="portalUsername" label="Username" maxLength={200} disabled={disabled}
+          autoComplete="off" spellCheck={false} />
+      </div>
+      <p className="supplier-form-hint muted">No password is saved here. Keep passwords in your password manager.</p>
+    </FormSection>
+  )
+}
+
 /** Shared add/edit fields — must render inside AppFormProvider / FormProvider. */
 export function SupplierFormFields({
   disabled = false,
   autoFocusName = false,
   excludeId,
   requiredCapability,
+  supplier,
 }) {
   return (
     <div className="supplier-form-fields">
@@ -151,10 +208,13 @@ export function SupplierFormFields({
         <SupplierDuplicateHints excludeId={excludeId} />
       </FormSection>
 
-      <CapabilityFields
-        disabled={disabled}
-        requiredCapability={requiredCapability}
-      />
+      <div className="form-grid">
+        <CapabilityFields
+          disabled={disabled}
+          requiredCapability={requiredCapability}
+        />
+        <SupplierTagField supplier={supplier} disabled={disabled} />
+      </div>
 
       <FormSection title="Contact details">
         <div className="form-grid supplier-contact-grid">
@@ -183,11 +243,15 @@ export function SupplierFormFields({
           />
         </div>
       </FormSection>
+      <BuyingFields disabled={disabled} />
+      <PortalFields disabled={disabled} />
       <FormTextEditor
         name="notesHtml"
         label="Notes"
         placeholder="Lead times, minimums, anything the team should know…"
         readOnly={disabled}
+        pictures={false}
+        picturesHint="Pictures can’t go in supplier notes. Add them on the supplier’s Files tab instead."
       />
     </div>
   )

@@ -1,5 +1,6 @@
-import { createElement, useMemo } from 'react'
+import { createElement, useEffect, useMemo, useState } from 'react'
 import { isSafeImageSrc, isSafeLinkUrl } from '../../utils/richText'
+import '../../styles/note-pictures.css'
 
 const ALLOWED_TAGS = new Set([
   'p', 'br', 'strong', 'b', 'em', 'i', 's', 'strike', 'del', 'u', 'mark', 'sub', 'sup',
@@ -41,7 +42,42 @@ function safeStyle(node) {
   return Object.keys(style).length ? style : undefined
 }
 
-function renderImage(node, key) {
+// A picture kept as a private client file: fetched through the store, never by a saved address.
+function FilePicture({ fileId, pictures, width, alt, align }) {
+  const [shown, setShown] = useState({ fileId: null, src: '', failed: false })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    pictures.resolve(fileId, { retry: attempt > 0 })
+      .then((src) => { if (!cancelled) setShown({ fileId, src, failed: false }) })
+      .catch(() => { if (!cancelled) setShown({ fileId, src: '', failed: true }) })
+    return () => { cancelled = true }
+  }, [fileId, pictures, attempt])
+  const current = shown.fileId === fileId ? shown : { src: '', failed: false }
+  if (current.failed) {
+    return createElement('span', { className: 'rich-text-picture-missing', role: 'note' },
+      'This picture couldn’t be shown right now. ',
+      createElement('button', { type: 'button', className: 'app-link', onClick: () => setAttempt((value) => value + 1) }, 'Try again'))
+  }
+  if (!current.src) return createElement('span', { className: 'rich-text-picture-loading', 'aria-label': 'Loading picture' })
+  return createElement('img', {
+    src: current.src, alt: alt || '', width, 'data-align': align, decoding: 'async',
+  })
+}
+
+function renderImage(node, key, options = {}) {
+  const fileId = node.dataset.clientFileId || ''
+  if (fileId) {
+    if (!options.pictures || !/^[a-f0-9]{24}$/.test(fileId)) return null
+    const width = node.getAttribute('width')
+    const align = node.dataset.align
+    return createElement(FilePicture, {
+      key, fileId, pictures: options.pictures,
+      alt: node.getAttribute('alt') || '',
+      width: PIXELS.test(width || '') ? Number(width) : undefined,
+      align: ['left', 'center', 'right'].includes(align) ? align : undefined,
+    })
+  }
   const src = node.getAttribute('src') || ''
   if (!isSafeImageSrc(src)) return null
   const width = node.getAttribute('width')
@@ -72,7 +108,7 @@ function renderNode(node, key, parentTag = '', options = { allowed: ALLOWED_TAGS
   if (node.nodeType !== 1) return null
   const tag = node.localName
   if (HIDDEN_TAGS.has(tag)) return null
-  if (tag === 'img') return options.allowed.has('img') ? renderImage(node, key) : null
+  if (tag === 'img') return options.allowed.has('img') ? renderImage(node, key, options) : null
   if (tag === 'li' && node.dataset.type === 'taskItem') return renderTaskItem(node, key, options)
   const children = Array.from(node.childNodes, (child, index) => renderNode(child, index, tag, options))
   if (tag === 'a') {
@@ -100,15 +136,18 @@ function renderNode(node, key, parentTag = '', options = { allowed: ALLOWED_TAGS
   return createElement(tag, props, children)
 }
 
-/** Render only supported formatting, without injecting stored HTML into the page. */
-export function RichText({ value = '', className = '', profile }) {
-  const options = profile === 'description'
-    ? { allowed: DESCRIPTION_TAGS, allowStyle: false }
-    : { allowed: ALLOWED_TAGS, allowStyle: true }
+/**
+ * Render only supported formatting, without injecting stored HTML into the page.
+ * `pictures` (useNoteImages) shows pictures saved as client files.
+ */
+export function RichText({ value = '', className = '', profile, pictures }) {
   const content = useMemo(() => {
+    const options = profile === 'description'
+      ? { allowed: DESCRIPTION_TAGS, allowStyle: false }
+      : { allowed: ALLOWED_TAGS, allowStyle: true, pictures }
     const document = new DOMParser().parseFromString(value || '', 'text/html')
     return Array.from(document.body.childNodes, (node, index) => renderNode(node, index, 'body', options))
-  }, [value, profile])
+  }, [value, profile, pictures])
 
   return <div className={`rich-text ${className}`.trim()}>{content}</div>
 }

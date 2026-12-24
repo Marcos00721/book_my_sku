@@ -13,9 +13,30 @@ export function chargeName(component) {
 }
 
 // The saved quote draft only counts if it was built from the prices saved right now.
+// A quote for blank products (no logos) counts while there are still no logos.
 export function draftUsesCurrentPrices(draft, goods, decoration) {
   const revision = draft?.revision
-  return Boolean(revision
-    && revision.goodsEvidence?._id === goods.latestRevisionId
-    && revision.decorationEvidence?._id === decoration.latestRevisionId)
+  const evidence = revision?.decorationEvidence
+  const decorationMatches = evidence?.kind === 'none'
+    ? !decoration?.latestRevisionId
+    : Boolean(evidence?._id) && evidence._id === decoration?.latestRevisionId
+  return Boolean(revision && revision.goodsEvidence?._id === goods.latestRevisionId && decorationMatches)
+}
+
+// ---------- Blank products (no logos) ----------
+// The server needs this said out loud: `decoration: { kind: 'none' }` with no charges.
+
+export const isBlankDraft = draft => draft?.revision?.decorationEvidence?.kind === 'none'
+
+// Logos saved earlier: name the version the user saw before choosing none.
+export function noLogosChoice(decoration) {
+  return decoration?.latestRevisionId
+    ? { kind: 'none', expectedDecorationRevision: decoration.decorationRevision }
+    : { kind: 'none' }
+}
+
+// The decoration part of a quote draft request: the saved logos, or none for blank products.
+export function draftDecoration(draft, decoration) {
+  if (!decoration?.latestRevisionId && isBlankDraft(draft)) return noLogosChoice(decoration)
+  return { revisionId: decoration.latestRevisionId, expectedDecorationRevision: decoration.decorationRevision }
 }

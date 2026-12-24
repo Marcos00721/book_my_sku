@@ -52,6 +52,12 @@ const categoryDetails = {
     description: 'Where your leads come from, like a trade show or a referral. Pick one when you add a lead.',
     memberEditable: true,
   },
+  // Supplier tags also belong to the workspace alone. Anyone who can see suppliers can pick them.
+  supplier_tag: {
+    label: 'Supplier tags', singular: 'supplier tag', article: 'a', example: 'e.g. Apparel',
+    description: 'Labels that group your suppliers, like “Apparel” or “Local”. Filter the supplier list by them.',
+    memberEditable: true,
+  },
 }
 
 export function MasterDataPage() {

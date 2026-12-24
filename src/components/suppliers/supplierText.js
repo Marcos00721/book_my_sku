@@ -36,11 +36,12 @@ export function supplierMatches(supplier, search) {
 }
 
 export function suppliersCsv(suppliers) {
-  const header = ['Supplier name', 'Supplier code', 'Type', 'Website', 'General email', 'Phone', 'Our account number', 'Status', 'Added']
+  const header = ['Supplier name', 'Supplier code', 'Type', 'Tags', 'Website', 'General email', 'Phone', 'Our account number', 'Status', 'Added']
   const rows = suppliers.map(supplier => [
     supplier.name,
     supplier.supplierCode,
     capabilityNames(supplier).join(', '),
+    (supplier.tags || []).map(tag => tag.label).filter(Boolean).join(', '),
     supplier.website,
     supplier.email,
     supplier.phone,
@@ -73,36 +74,76 @@ export function addressName(address) {
 }
 
 /**
- * What a purchase order still needs from this supplier, each step with the fix the screen offers.
+ * What a purchase order still needs from this supplier, read from the server's defaults summary.
  * Purchase orders are emailed to the primary contact and carry the ordering address.
  * A decorator also needs a receiving address, where blank goods are delivered.
+ * `hasContacts` / `hasAddresses` decide whether the fix is "add" or "choose".
  */
-export function orderReadiness({ supplier, defaults, contacts, addresses }) {
+export function summaryReadiness({ supplier, summary, hasContacts, hasAddresses }) {
   const steps = []
-  const primary = contacts.find(contact => contact._id === defaults.primaryContactId)
+  const contactSlot = summary?.selected?.primaryContact || { state: 'unset', record: null }
+  const contact = contactSlot.state === 'selected' ? contactSlot.record : null
+  const recipient = summary?.recipientReadiness || {}
+  const contactCode = contactSlot.state === 'unset'
+    ? 'SUPPLIER_PRIMARY_CONTACT_REQUIRED'
+    : contactSlot.state === 'unavailable' ? 'SUPPLIER_PRIMARY_CONTACT_UNAVAILABLE' : recipient.reasonCode
+  const contactDone = Boolean(contact) && (recipient.eligible === true || (!recipient.reasonCode && Boolean(contact.email)))
+  const contactTodo = {
+    SUPPLIER_PRIMARY_CONTACT_REQUIRED: { text: 'The person purchase orders are emailed to.', fix: hasContacts ? 'choose-contact' : 'add-contact' },
+    SUPPLIER_PRIMARY_CONTACT_UNAVAILABLE: { text: 'The chosen contact is no longer available. Choose another.', fix: hasContacts ? 'choose-contact' : 'add-contact' },
+    SUPPLIER_PRIMARY_CONTACT_ARCHIVED: { text: `${contact?.name || 'The chosen contact'} is archived. Choose an active contact.`, fix: 'choose-contact' },
+    SUPPLIER_CONTACT_EMAIL_INVALID: {
+      text: contact?.email ? `${contact.name}’s email doesn’t look right. Purchase orders are sent by email.` : `${contact?.name || 'The primary contact'} has no email. Purchase orders are sent by email.`,
+      fix: 'fix-contact',
+    },
+  }[contactCode] || { text: contact && !contact.email ? `${contact.name} has no email. Purchase orders are sent by email.` : 'The person purchase orders are emailed to.', fix: contact ? 'fix-contact' : hasContacts ? 'choose-contact' : 'add-contact' }
   steps.push({
     key: 'primary-contact',
     title: 'Primary contact',
-    done: Boolean(primary?.email),
-    doneText: `Purchase orders are emailed to ${primary?.name}.`,
-    todoText: primary ? `${primary.name} has no email. Purchase orders are sent by email.` : 'The person purchase orders are emailed to.',
-    fix: primary ? 'fix-contact' : contacts.length ? 'choose-contact' : 'add-contact',
+    done: contactDone,
+    doneText: `Purchase orders are emailed to ${contact?.name}.`,
+    todoText: contactTodo.text,
+    fix: contactTodo.fix,
   })
   const purposes = ['ordering', ...((supplier.capabilities || []).includes('decorator') ? ['receiving'] : [])]
   for (const key of purposes) {
     const purpose = addressPurpose(key)
-    const chosen = addresses.find(address => address._id === defaults[purpose.field])
-    const ready = chosen && addressReadyFor(chosen, key)
-    const candidates = addresses.some(address => (address.purposes || []).includes(key))
+    const slot = summary?.selected?.[key] || { state: 'unset', reasonCode: 'SUPPLIER_ADDRESS_UNSET', record: null }
+    const address = slot.state === 'selected' ? slot.record : null
+    const name = address ? addressName(address) : ''
+    const code = slot.reasonCode
+    const todo = {
+      SUPPLIER_ADDRESS_UNSET: { text: purpose.help, fix: hasAddresses ? 'choose-address' : 'add-address' },
+      SUPPLIER_ADDRESS_UNAVAILABLE: { text: 'The chosen address is no longer available. Choose another.', fix: hasAddresses ? 'choose-address' : 'add-address' },
+      SUPPLIER_ADDRESS_ARCHIVED: { text: `${name || 'The chosen address'} is archived. Choose an active address.`, fix: 'choose-address' },
+      SUPPLIER_ADDRESS_PURPOSE_MISMATCH: { text: `${name || 'The chosen address'} isn’t marked for ${purpose.label.toLowerCase()}.`, fix: 'finish-address' },
+      SUPPLIER_ADDRESS_INCOMPLETE: { text: `${name || 'The chosen address'} is missing ${missingText(address, key) || 'some details'}.`, fix: 'finish-address' },
+      SUPPLIER_ARCHIVED: { text: 'Restore the supplier first.', fix: '' },
+    }[code] || { text: purpose.help, fix: address ? 'finish-address' : hasAddresses ? 'choose-address' : 'add-address' }
     steps.push({
       key: `${key}-address`,
       purpose: key,
       title: `${purpose.label} address`,
-      done: Boolean(ready),
+      done: Boolean(address) && !code,
       doneText: purpose.help,
-      todoText: chosen ? `${addressName(chosen)} is missing ${missingText(chosen, key) || 'some details'}.` : purpose.help,
-      fix: chosen ? 'finish-address' : candidates ? 'choose-address' : 'add-address',
+      todoText: todo.text,
+      fix: todo.fix,
     })
   }
   return steps
+}
+
+/** Buying preferences in words, for the overview. Empty ones are left out. */
+export function buyingPreferences(supplier) {
+  const rows = []
+  if (supplier.paymentTerms) {
+    const { label, days } = supplier.paymentTerms
+    rows.push(['Payment terms', label === `Net ${days}` || (days === 0 && label === 'Due on receipt') ? label : `${label} (${days} ${days === 1 ? 'day' : 'days'})`])
+  }
+  if (supplier.supportsProofHold === true) rows.push(['Holds for proof approval', 'Yes'])
+  if (supplier.supportsProofHold === false) rows.push(['Holds for proof approval', 'No'])
+  if (supplier.orderTerms) rows.push(['Order conditions', supplier.orderTerms])
+  if (supplier.fobPoint) rows.push(['FOB point', supplier.fobPoint])
+  if (supplier.preferredCarrierService) rows.push(['Preferred carrier', supplier.preferredCarrierService])
+  return rows
 }

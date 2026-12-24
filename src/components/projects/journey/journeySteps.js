@@ -4,7 +4,7 @@
 // (goods pricing, decoration pricing, quote draft, customer quote, sales order, invoice).
 
 import { formatMoney } from '../quote/money.js'
-import { draftUsesCurrentPrices } from '../quote/quoteHelpers.js'
+import { draftUsesCurrentPrices, isBlankDraft } from '../quote/quoteHelpers.js'
 
 export const STEP_KEYS = ['products', 'quote', 'approval', 'invoice']
 
@@ -170,14 +170,15 @@ function productsStatus({ lines, goods, decoration, draft, quote, orders }, acce
   if (!goods || !decoration || !draft) return { key, state: 'loading' }
 
   const changed = goods.draftComparison === 'changed' || decoration.draftComparison === 'changed'
-  if (goods.latestRevisionId && decoration.latestRevisionId && !changed && draftUsesCurrentPrices(draft, goods, decoration)) {
+  const blank = !decoration.latestRevisionId && isBlankDraft(draft)
+  if (goods.latestRevisionId && (decoration.latestRevisionId || blank) && !changed && draftUsesCurrentPrices(draft, goods, decoration)) {
     const subtotal = draft.revision.selectedChargesSubtotal
-    return { key, state: 'done', short: subtotal ? formatMoney(subtotal) : count, detail: `${count}, prices and logos saved.` }
+    return { key, state: 'done', short: subtotal ? formatMoney(subtotal) : count, detail: blank ? `${count}, blank (no logos), prices saved.` : `${count}, prices and logos saved.` }
   }
   if (draft.latestRevisionId) {
     return { key, state: 'attention', short: 'Check the total', detail: 'Something changed since the last total. Click “See the quote” to update it.' }
   }
-  if (!decoration.latestRevisionId) return { key, state: 'todo', short: 'Add a logo', detail: 'A quote needs a logo on at least one product.' }
+  if (!decoration.latestRevisionId) return { key, state: 'todo', short: 'Almost ready', detail: 'Add logos if you need them, then click “See the quote”.' }
   return { key, state: 'todo', short: 'Almost ready', detail: 'Click “See the quote” to continue.' }
 }
 
