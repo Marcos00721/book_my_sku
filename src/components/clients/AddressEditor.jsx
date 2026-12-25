@@ -118,7 +118,8 @@ export function AddressEditor({ path, address, client, close, saved }) {
     if (!defaultsClient) return saved({})
     setFinishing(true)
     try {
-      await updateDefaults(result.data, values)
+      // An edit answers with { address, clientDefaults }; a new address answers with the address itself.
+      await updateDefaults(result.data?.clientDefaults ? result.data.address : result.data, values)
       saved({})
     } catch (error) {
       saved({ warning: `The address was saved, but it couldn’t be made the default: ${error.message || 'please try again'}. Use the Billing or Shipping button on the address.` })

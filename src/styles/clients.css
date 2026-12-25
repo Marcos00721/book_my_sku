@@ -264,6 +264,9 @@
 .record-footer-button.crm-button,
 .record-step-action.crm-button { min-height: 0; height: auto; padding: var(--space-micro) 0; font-size: var(--font-size-sm); }
 .record-section-link.crm-button { flex-shrink: 0; gap: var(--space-micro); }
+/* Two quiet links on the right of a heading: "Add contact" and "All contacts". */
+.record-section-heading { flex-wrap: wrap; }
+.record-section-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-micro) var(--space-md); margin-left: auto; }
 /* Contacts and addresses side by side; one under the other on small screens. */
 .record-overview-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-xl) var(--space-2xl); }
 /*
@@ -285,6 +288,19 @@
 }
 .record-facts > div:hover { background: rgb(var(--color-primary-soft) / 0.4); }
 .record-facts dt { color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); }
+/* "Edit" sits at the top right of its fact, on the label's line. */
+.record-facts > .has-action { position: relative; }
+.record-facts > .has-action dt { padding-right: var(--space-2xl); }
+/* The padding makes it easy to tap; the offset keeps the word in line with the text below. */
+.record-fact-action.crm-button {
+  position: absolute;
+  top: var(--space-tiny);
+  right: calc(var(--space-sm) - var(--space-xs));
+  min-height: 1.5rem;
+  height: auto;
+  padding: 0 var(--space-xs);
+  font-size: var(--font-size-xs);
+}
 .record-facts dd { display: grid; justify-items: start; gap: var(--space-micro); min-width: 0; margin: 0; font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .record-facts dd :is(.muted, a, address, .record-person) { font-weight: 400; }
 .record-facts dd :is(address, .record-person) strong { font-weight: var(--font-weight-semibold); }
@@ -341,7 +357,9 @@
 .record-readiness-steps li > div strong { font-weight: var(--font-weight-semibold); }
 .record-readiness-steps li > div span { color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); line-height: var(--line-height-normal); }
 .record-readiness-steps li.is-done > div strong { color: rgb(var(--color-text-muted)); }
-.record-step-action.crm-button { gap: var(--space-micro); margin-top: var(--space-micro); font-size: var(--font-size-xs); }
+/* A step's button can name a person or an address, so it may wrap. */
+.record-step-action.crm-button { gap: var(--space-micro); margin-top: var(--space-micro); font-size: var(--font-size-xs); max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.record-step-action.crm-button > svg { flex-shrink: 0; }
 .record-readiness-mark {
   display: inline-flex;
   flex: 0 0 1.375rem;

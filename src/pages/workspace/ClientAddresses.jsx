@@ -5,7 +5,7 @@ import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
 import { queryPath } from '../../services/workspace'
 import { AddressEditor } from '../../components/clients/AddressEditor'
-import { addressPurposes, canServe, postalLines, readAllPages, usageLabels } from '../../components/clients/clientText'
+import { addressPurposes, canServe, postalLines, readAllPages, suggestedUsage, usageLabels } from '../../components/clients/clientText'
 import { Badge } from '../../components/common/Badge'
 import { SelectField } from '../../components/common/SelectField'
 import { ListViewSwitch } from '../../components/common/ListViewSwitch'
@@ -116,9 +116,13 @@ export function ClientAddresses({ path, client, reloadClient, autoAdd = '', done
 
   // "Add a billing address" links (client overview, quote step) open the form straight away.
   // The request stays in the URL until the form closes.
+  // A new address starts as the kind the client is still missing.
+  const { defaultBillingAddressId, defaultShippingAddressId } = client
   const requested = useMemo(
-    () => (autoAdd && canCreate ? { usage: autoAdd === 'shipping' ? 'shipping' : 'billing' } : null),
-    [autoAdd, canCreate],
+    () => (autoAdd && canCreate
+      ? { usage: suggestedUsage({ defaultBillingAddressId, defaultShippingAddressId }, autoAdd === 'shipping' ? 'shipping' : 'billing') }
+      : null),
+    [autoAdd, canCreate, defaultBillingAddressId, defaultShippingAddressId],
   )
   const open = editing || requested
 
@@ -170,7 +174,7 @@ export function ClientAddresses({ path, client, reloadClient, autoAdd = '', done
       }}
     />
   ))
-  const addButton = canCreate && <Action onClick={() => setEditing({})}><Plus size={16} aria-hidden="true" />Add address</Action>
+  const addButton = canCreate && <Action onClick={() => setEditing({ usage: suggestedUsage(client) })}><Plus size={16} aria-hidden="true" />Add address</Action>
 
   return (
     <section className="panel client-tab-section" aria-labelledby="client-addresses-title">

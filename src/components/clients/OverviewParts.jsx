@@ -33,17 +33,32 @@ export function SectionLink({ onClick, children, arrow = false, ...props }) {
   )
 }
 
-/** Facts read as a list: the label above its value, a thin line under each. */
+/**
+ * Facts read as a list: the label above its value, a thin line under each.
+ * An item can end with an action (such as <FactAction>), shown at the top right of the fact.
+ */
 export function Facts({ items }) {
   return (
     <dl className="record-facts">
-      {items.map(([label, value]) => (
-        <div key={label}>
+      {items.map(([label, value, action]) => (
+        <div key={label} className={action ? 'has-action' : undefined}>
           <dt>{label}</dt>
-          <dd>{value}</dd>
+          <dd>
+            {value}
+            {action}
+          </dd>
         </div>
       ))}
     </dl>
+  )
+}
+
+/** The small "Edit" at the top right of one fact. `label` names what it edits, for screen readers. */
+export function FactAction({ label, children = 'Edit', ...props }) {
+  return (
+    <Action variant="text-button" className="record-fact-action" aria-label={label} {...props}>
+      {children}
+    </Action>
   )
 }
 

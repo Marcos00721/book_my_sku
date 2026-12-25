@@ -57,7 +57,8 @@ async function setup(page, { editable = true, archived = false, search = '' } = 
         Object.assign(item, { ...body, address: { ...item.address, ...body.address }, revision: item.revision + 1 })
         if (!item.active || item.usage === 'shipping') client.defaultBillingAddressId = null
         if (!item.active || item.usage === 'billing') client.defaultShippingAddressId = null
-        data = { ...item }
+        // The server answers an edit with the address and the client's defaults.
+        data = { address: { ...item }, clientDefaults: { defaultBillingAddressId: client.defaultBillingAddressId, defaultShippingAddressId: client.defaultShippingAddressId, clientVersion: client.__v } }
       } else data = { ...item }
     }
     await route.fulfill({ json: { data } })

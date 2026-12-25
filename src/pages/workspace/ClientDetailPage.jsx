@@ -211,6 +211,10 @@ function ClientRecord({ path }) {
             onArchive={() => setCommand('archive')}
             reloadClient={reloadClient}
             showHistory={() => setShowingHistory(true)}
+            notify={(message, problem = '') => {
+              setFlash(message)
+              setWarning(problem)
+            }}
           />
         ) : tab === 'projects' ? (
           <ClientProjects clientId={client._id} onStart={canStartProject ? () => setStartingProject(true) : null} />

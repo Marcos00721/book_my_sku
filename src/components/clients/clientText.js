@@ -30,6 +30,24 @@ export function canServe(address, purpose) {
   return address.usage === 'both' || address.usage === purpose
 }
 
+/**
+ * What a new address is most likely for. A client with no default addresses gets one
+ * address for both, so nobody types the same address twice. `wanted` is what a link
+ * asked for ("add a shipping address"); without it, the purpose still missing wins.
+ */
+export function suggestedUsage(client, wanted = '') {
+  const billing = Boolean(client?.defaultBillingAddressId)
+  const shipping = Boolean(client?.defaultShippingAddressId)
+  if (!billing && !shipping) return 'both'
+  if (wanted) return wanted
+  return billing && !shipping ? 'shipping' : 'billing'
+}
+
+/** False only when the server says the address is missing something. */
+export function addressComplete(address) {
+  return address?.readiness?.complete !== false
+}
+
 /** The address the way it is written on an envelope, one line per entry. */
 export function postalLines(address, countries = []) {
   const postal = address?.address || {}
