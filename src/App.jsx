@@ -1,5 +1,6 @@
-import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useLayoutEffect } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { applyTheme } from "./services/theme";
 import { PageSpinner } from "./components/ui/Spinner";
 
 import { WorkspaceProvider } from "./components/workspace/WorkspaceProvider";
@@ -152,8 +153,18 @@ const DecorationMatrixDetailPage = lazy(() =>
   })),
 );
 
+// Sign-in and onboarding are always light; the workspace uses the saved choice.
+function RouteTheme() {
+  const { pathname } = useLocation();
+  useLayoutEffect(() => applyTheme(pathname), [pathname]);
+  return null;
+}
+
 export default function App() {
   return (
+    <>
+    {/* Outside Suspense, so the theme is right while a page is still loading. */}
+    <RouteTheme />
     <Suspense fallback={<PageSpinner />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
@@ -259,5 +270,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </Suspense>
+    </>
   );
 }

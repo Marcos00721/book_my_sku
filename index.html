@@ -19,8 +19,10 @@
       rel="stylesheet"
     />
 
-    <!-- Use the dark glass theme by default and apply saved choices before paint.
-         Sign-in pages are always light; their layout puts the saved choice back. -->
+    <!-- Light is the default theme. A saved dark choice is applied before paint,
+         in the workspace and admin console only: sign-in, onboarding and public
+         pages are always light. Keep this path list the same as
+         src/services/theme.js. -->
     <script>
       ;(function () {
         var t
@@ -29,10 +31,8 @@
         } catch {
           /* Storage may be unavailable. */
         }
-        var signIn = /^\/(login|register|forgot-password|reset-password|auth\/callback)\/?$/.test(
-          location.pathname,
-        )
-        if (t !== 'light' && !signIn) {
+        var darkAllowed = /^\/(app|admin|organizations)(\/|$)/.test(location.pathname)
+        if (t === 'dark' && darkAllowed) {
           document.documentElement.classList.add('dark')
         }
       })()

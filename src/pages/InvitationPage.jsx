@@ -5,7 +5,6 @@ import { useMutation } from '../hooks/useMutation'
 import { captureInvitation, clearInvitation } from '../services/invitation'
 import { getAuthClient } from '../services/auth'
 import { BrandMark } from '../components/auth/BrandMark'
-import { ThemeToggle } from '../components/ui/ThemeToggle'
 import { PageLoader } from '../components/common/Loader'
 import { ButtonLink } from '../components/common/ButtonLink'
 import {
@@ -42,7 +41,6 @@ export function InvitationPage() {
     <div className="setup-layout">
       <header className="setup-top">
         <BrandMark />
-        <ThemeToggle />
       </header>
       <PageHeader
         title="There’s a place for you here."

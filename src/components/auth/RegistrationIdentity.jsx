@@ -12,7 +12,7 @@ import { authConfigured, getAuthClient } from "../../services/auth";
 
 export function RegistrationIdentity({ session, invitation = false }) {
   const form = useAppForm(signupFormSchema, {
-    defaultValues: { email: "", password: "", confirmPassword: "" },
+    defaultValues: { email: "", password: "" },
   });
   const [emailSent, setEmailSent] = useState(null);
   const [error, setError] = useState(null);
@@ -26,7 +26,7 @@ export function RegistrationIdentity({ session, invitation = false }) {
         options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
       });
       if (error) throw error;
-      form.reset({ email, password: "", confirmPassword: "" });
+      form.reset({ email, password: "" });
       setEmailSent(email);
     } catch (failure) {
       setError(failure.message);
@@ -84,18 +84,13 @@ export function RegistrationIdentity({ session, invitation = false }) {
         icon={<Mail />}
         maxLength={254}
         required
+        startHere
       />
       <FormPasswordField
         name="password"
         label="Password"
         autoComplete="new-password"
         hint="Use at least 8 characters."
-        required
-      />
-      <FormPasswordField
-        name="confirmPassword"
-        label="Confirm password"
-        autoComplete="new-password"
         required
       />
       <FormSubmitButton

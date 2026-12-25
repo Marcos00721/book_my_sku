@@ -874,6 +874,51 @@
 .company-setup-card-muted {
   background: var(--glass-bg-muted);
 }
+/* Company details in two rows: industry and street, then the rest of the
+   address with country and state side by side. */
+.company-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+.company-setup-grid > * {
+  grid-column: span 12;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.company-setup-grid .field {
+  margin-bottom: 0;
+}
+.company-setup-grid > .company-setup-industry {
+  grid-column: span 3;
+}
+.company-setup-grid > .company-setup-line1 {
+  grid-column: span 5;
+}
+.company-setup-grid > .company-setup-line2 {
+  grid-column: span 4;
+}
+.company-setup-grid > .company-setup-quarter {
+  grid-column: span 3;
+}
+/* Narrower screens: industry alone, then the address two by two. */
+@media (max-width: 960px) {
+  .company-setup-grid > .company-setup-industry {
+    grid-column: span 12;
+  }
+  .company-setup-grid > .company-setup-line1,
+  .company-setup-grid > .company-setup-line2,
+  .company-setup-grid > .company-setup-quarter {
+    grid-column: span 6;
+  }
+}
+@media (max-width: 560px) {
+  .company-setup-grid > .company-setup-line1,
+  .company-setup-grid > .company-setup-line2,
+  .company-setup-grid > .company-setup-quarter {
+    grid-column: span 12;
+  }
+}
 .company-setup-actions {
   display: flex;
   justify-content: flex-end;

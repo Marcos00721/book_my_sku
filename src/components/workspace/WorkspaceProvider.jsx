@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Provider } from 'react-redux'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuthSession } from '../../hooks/useAuthSession'
@@ -13,9 +13,9 @@ import {
 import { Action, Empty, ErrorNotice } from './Elements'
 import { PageLoader } from '../common/Loader'
 import { ButtonLink } from '../common/ButtonLink'
-import { ThemeToggle } from '../ui/ThemeToggle'
 import { BrandMark } from '../auth/BrandMark'
 import { getAuthClient } from '../../services/auth'
+import { forceLight } from '../../services/theme'
 import { createWorkspacePermissions } from '../../services/permissions'
 import { createWorkspaceStore } from '../../store'
 import { rememberedStripeOrganizationId } from '../../services/stripe'
@@ -41,6 +41,12 @@ export function WorkspaceProvider({ children, keepLoginDestination = false }) {
       {children}
     </WorkspaceSession>
   )
+}
+
+// The "no workspace yet" screen is part of onboarding, so it is always light.
+function LightScreen() {
+  useLayoutEffect(() => forceLight(), [])
+  return null
 }
 
 function WorkspaceSession({ session, children }) {
@@ -156,11 +162,9 @@ function WorkspaceSession({ session, children }) {
   if (!base)
     return (
       <div className="setup-layout">
+        <LightScreen />
         <header className="setup-top">
           <BrandMark />
-          <div className="actions">
-            <ThemeToggle />
-          </div>
         </header>
         <section className="panel">
           <Empty

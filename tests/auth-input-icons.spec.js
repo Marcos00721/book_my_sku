@@ -112,7 +112,7 @@ for (const theme of ['light', 'dark']) {
 
       await page.goto('/register')
       await expect(
-        page.getByLabel('Confirm password', { exact: true }),
+        page.getByLabel('Password', { exact: true }),
       ).toBeVisible()
       await checkInputIcons(page)
       await page.screenshot({

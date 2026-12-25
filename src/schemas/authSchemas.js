@@ -24,13 +24,10 @@ export const passwordResetSchema = z.object({
   path: ['confirmPassword'],
 });
 
+// Sign-up asks for the password once; the field has a show/hide button.
 export const signupFormSchema = z.object({
   email: emailFieldSchema.max(254).toLowerCase(),
   password: z.string().min(8, 'Use at least 8 characters.').max(128, 'Use no more than 128 characters.'),
-  confirmPassword: z.string().min(1, 'Confirm your password.'),
-}).refine(value => value.password === value.confirmPassword, {
-  message: 'Your passwords do not match.',
-  path: ['confirmPassword'],
 });
 
 export const registerFormSchema = z
@@ -45,11 +42,7 @@ export const registerFormSchema = z
   })
 
 export const unifiedSignupSchema = registerFormSchema.extend({
-  password: z.string().min(8, 'Use at least 8 characters.').max(128),
-  confirmPassword: z.string().min(1, 'Confirm your password.'),
-}).refine((value) => value.password === value.confirmPassword, {
-  message: 'Your passwords do not match.',
-  path: ['confirmPassword'],
+  password: z.string().min(8, 'Use at least 8 characters.').max(128, 'Use no more than 128 characters.'),
 })
 
 export const registrationApplicationSchema = z.object({

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDraftGuard } from "../hooks/useDraftGuard";
 import { useJourneyStatus } from "../hooks/useJourneyStatus";
 import { useResource } from "../hooks/useResource";
@@ -11,7 +11,6 @@ import { ConflictReview } from "../components/workspace/RecordTools";
 import { Navigate } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Pencil } from "lucide-react";
 import { BrandMark } from "../components/auth/BrandMark";
-import { ThemeToggle } from "../components/ui/ThemeToggle";
 import { PageLoader } from "../components/common/Loader";
 import { ButtonLink } from "../components/common/ButtonLink";
 import { BillingPanel } from "../components/workspace/BillingPanel";
@@ -36,8 +35,11 @@ import { FormApiAlert } from "../components/forms/FormApiAlert";
 import { useAppForm } from "../components/forms/useAppForm";
 import {
   companySetupDefaults,
-  companySetupFormSchema,
+  companySetupFieldErrors,
   companySetupPayload,
+  companySetupSchema,
+  countryRules,
+  postalCodeRequired,
 } from "../schemas/companySetupSchema";
 
 // Long enough to see the tick draw and the checklist fill in.
@@ -220,13 +222,15 @@ function SetupJourney({ journey }) {
       <header className="setup-top">
         <BrandMark />
         <div className="actions">
-          <ButtonLink variant="secondary" to="/app">
-            Workspace
-          </ButtonLink>
+          {/* Only useful to someone who already has a workspace. */}
+          {(current.workspaces?.items?.length || 0) > 0 && (
+            <ButtonLink variant="secondary" to="/app">
+              Workspace
+            </ButtonLink>
+          )}
           <Action variant="secondary" onClick={journey.reload}>
             Check current status
           </Action>
-          <ThemeToggle />
         </div>
       </header>
       <PageHeader
@@ -514,7 +518,12 @@ function CompanyForm({
   wizardPhase = 'company',
   onWizardPhaseChange,
 }) {
-  const form = useAppForm(companySetupFormSchema, {
+  // The server's country list says where a state and a postal code are
+  // needed, so the form asks for them before anything is sent.
+  const countries = useResource('/reference/countries')
+  const countryList = countries.data?.countries
+  const schema = useMemo(() => companySetupSchema(countryList), [countryList])
+  const form = useAppForm(schema, {
     defaultValues: companySetupDefaults(setup),
   })
   const { isDirty, isSubmitting } = form.formState
@@ -551,6 +560,18 @@ function CompanyForm({
   const mutation = state
   const completion = state
   const geographyValues = form.watch()
+  const needsPostalCode = postalCodeRequired(
+    countryRules(countryList, geographyValues.country),
+  )
+
+  // Put the server's field problems on the fields themselves.
+  function showFieldErrors(error) {
+    const problems = companySetupFieldErrors(error)
+    for (const [name, message] of problems)
+      form.setError(name, { type: 'server', message })
+    // The fields are locked while saving; focus once they are open again.
+    if (problems.length) setTimeout(() => form.setFocus(problems[0][0]), 0)
+  }
 
   function clearApiError() {
     setState((current) =>
@@ -646,6 +667,12 @@ function CompanyForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actorId])
 
+  // The fields unlock when the saved details have loaded; start typing at once.
+  const fieldsReady = Boolean(coordinator) && !readOnly
+  useEffect(() => {
+    if (fieldsReady && !form.getValues('industry')) form.setFocus('industry')
+  }, [fieldsReady, form])
+
   const busy =
     isSubmitting ||
     mutation.pending ||
@@ -691,6 +718,7 @@ function CompanyForm({
         error,
         uncertain,
       })
+      showFieldErrors(error)
     }
   }
 
@@ -727,6 +755,7 @@ function CompanyForm({
         setState({ pending: false, error: null, uncertain: false })
       } catch (error) {
         setState({ pending: false, error, uncertain: false })
+        showFieldErrors(error)
         return
       }
     }
@@ -860,49 +889,70 @@ function CompanyForm({
         animated={false}
         className="company-setup-card w-full space-y-md"
       >
-        <fieldset
-          disabled={locked}
-          className="m-0 min-w-0 space-y-md border-0 p-0"
-        >
-          <FormTextField
-            name="industry"
-            label="Industry"
-            maxLength={100}
-            required
-          />
-          <FormTextField
-            name="line1"
-            label="Address line 1"
-            maxLength={160}
-            required
-          />
-          <FormTextField
-            name="line2"
-            label="Address line 2 (optional)"
-            maxLength={160}
-          />
-          <div className="form-grid">
+        <fieldset disabled={locked} className="m-0 min-w-0 border-0 p-0">
+          {/* Two rows: industry and street, then country, state, city and
+              postal code. The fields are in reading order for the Tab key. */}
+          <div className="company-setup-grid">
             <FormTextField
+              className="company-setup-industry"
+              name="industry"
+              label="Industry"
+              placeholder="e.g. Promotional products"
+              maxLength={100}
+              required
+              startHere
+            />
+            <FormTextField
+              className="company-setup-line1"
+              name="line1"
+              label="Address line 1"
+              placeholder="Street and number"
+              autoComplete="address-line1"
+              maxLength={160}
+              required
+            />
+            <FormTextField
+              className="company-setup-line2"
+              name="line2"
+              label="Address line 2 (optional)"
+              placeholder="Suite, floor"
+              autoComplete="address-line2"
+              maxLength={160}
+            />
+            <div className="company-setup-quarter">
+              <GeographyFields
+                part="country"
+                countries={countries}
+                values={geographyValues}
+                change={setGeography}
+                errors={{ country: errors.country?.message }}
+              />
+            </div>
+            <div className="company-setup-quarter">
+              <GeographyFields
+                part="state"
+                requireState
+                countries={countries}
+                values={geographyValues}
+                change={setGeography}
+                errors={{ stateCode: errors.stateCode?.message }}
+              />
+            </div>
+            <FormTextField
+              className="company-setup-quarter"
               name="city"
               label="City"
+              autoComplete="address-level2"
               maxLength={100}
               required
             />
             <FormTextField
+              className="company-setup-quarter"
               name="postalCode"
-              label="Postal code"
+              label={needsPostalCode ? 'Postal code' : 'Postal code (optional)'}
+              autoComplete="postal-code"
               maxLength={24}
-              required
-            />
-          </div>
-          <div className="form-grid">
-            <GeographyFields
-              values={geographyValues}
-              change={setGeography}
-              errors={{
-                country: errors.country?.message,
-                stateCode: errors.stateCode?.message,
-              }}
+              required={needsPostalCode}
             />
           </div>
         </fieldset>

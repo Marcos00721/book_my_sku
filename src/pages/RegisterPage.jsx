@@ -8,7 +8,7 @@ import {
   RefreshCw,
   UserRound,
 } from 'lucide-react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AuthLayout } from '../components/auth/AuthLayout'
 import { AuthNotice } from '../components/auth/AuthNotice'
 import { AuthPageContent } from '../components/auth/AuthPageContent'
@@ -25,12 +25,21 @@ import { useAppForm } from '../components/forms/useAppForm'
 import { formatNumber } from '../utils/phone'
 import { api, ApiError } from '../services/api'
 import { useAuthSession } from '../hooks/useAuthSession'
+import { getAuthClient } from '../services/auth'
+import { useJourneyStatus } from '../hooks/useJourneyStatus'
 import { hasPendingInvitation } from '../services/invitation'
+import { clearSignup } from '../services/signupDraft'
+import { setupActions } from '../utils/setupProgress'
 import {
   registerFormSchema,
   registrationApplicationSchema,
   onboardingStatusSchema,
 } from '../schemas/authSchemas'
+
+// A later check never comes sooner than this after the last one.
+const MIN_CHECK_GAP_MS = 60000
+// Automatic checks stop after this many; the button still works.
+const AUTO_CHECK_LIMIT = 5
 
 const defaultValues = {
   firstName: '',
@@ -44,6 +53,7 @@ const defaultValues = {
 
 export function RegisterPage() {
   const { session, loading, error } = useAuthSession()
+  const navigate = useNavigate()
   const unifiedEnabled = import.meta.env.VITE_REGISTRATION_HOOK_ENABLED !== 'false'
   const invitationSignup = hasPendingInvitation()
 
@@ -76,12 +86,29 @@ export function RegisterPage() {
         ) : (
           <RegistrationIdentity session={session} invitation={invitationSignup} />
         )}
-        <p className="auth-switch">
-          Already have an account?{' '}
-          <Link to="/login" className="app-link">
-            Sign in
-          </Link>
-        </p>
+        {session ? (
+          // Already signed in here, so "Sign in" would lead nowhere.
+          <p className="auth-switch">
+            Not {session.user.email}?{' '}
+            <button
+              type="button"
+              className="app-link"
+              onClick={async () => {
+                await getAuthClient().auth.signOut()
+                navigate('/login', { replace: true })
+              }}
+            >
+              Use another account
+            </button>
+          </p>
+        ) : (
+          <p className="auth-switch">
+            Already have an account?{' '}
+            <Link to="/login" className="app-link">
+              Sign in
+            </Link>
+          </p>
+        )}
       </AuthPageContent>
     </AuthLayout>
   )
@@ -103,6 +130,10 @@ function RegistrationApplication({ session }) {
   const submission = useRef(null)
   const retryAfter = useRef(0)
   const resumeAfter = useRef(0)
+  const autoChecks = useRef(0)
+
+  // The email is confirmed, so the saved sign-up fields are no longer needed.
+  useEffect(() => clearSignup(), [])
 
   const loadStatus = useCallback(async (signal) => {
     if (Date.now() < resumeAfter.current)
@@ -157,6 +188,35 @@ function RegistrationApplication({ session }) {
       setRefreshing(false)
     }
   }
+
+  // While the saved details are still being processed, check again without a
+  // click: after the server's one-minute wait, then less and less often.
+  const processing =
+    !loading && !application && !recovery && phase === 'awaiting_email_verification'
+  useEffect(() => {
+    if (!processing || refreshing || autoChecks.current >= AUTO_CHECK_LIMIT)
+      return undefined
+    const wait =
+      Math.max(resumeAfter.current - Date.now(), 0) +
+      1000 +
+      Math.min(240000, MIN_CHECK_GAP_MS * (2 ** autoChecks.current - 1))
+    function check() {
+      // A hidden tab waits until it is looked at again.
+      if (document.visibilityState !== 'visible') {
+        document.addEventListener('visibilitychange', check, { once: true })
+        return
+      }
+      autoChecks.current += 1
+      void refreshStatus()
+    }
+    const timer = setTimeout(check, wait)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+    // refreshStatus only uses stable setters and refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [processing, refreshing])
 
   function correctApplication() {
     reset({
@@ -263,42 +323,15 @@ function RegistrationApplication({ session }) {
       {loading ? (
         <p role="status">Loading your application...</p>
       ) : application && !editing ? (
-        <>
-          <RegistrationResult application={application} />
-          <div className="flex w-full flex-col gap-sm">
-            {application.status === 'approved' && (
-              <ButtonLink variant="primary" to="/setup">
-                Continue to payment and company setup
-                <ArrowRight size={16} aria-hidden="true" />
-              </ButtonLink>
-            )}
-            <ButtonLink variant="secondary" to="/app">
-              <LayoutDashboard size={16} aria-hidden="true" />
-              Open an existing workspace
-            </ButtonLink>
-            {application.status === 'rejected' && (
-              <Button variant="secondary" onClick={correctApplication}>
-                Correct application
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              disabled={refreshing}
-              onClick={refreshStatus}
-              aria-busy={refreshing}
-            >
-              <RefreshCw
-                size={16}
-                aria-hidden="true"
-                className={refreshing ? 'motion-safe:animate-spin' : undefined}
-              />
-              {refreshing ? 'Refreshing…' : 'Refresh status'}
-            </Button>
-          </div>
-        </>
+        <ApplicationStatus
+          application={application}
+          refreshing={refreshing}
+          refreshStatus={refreshStatus}
+          correctApplication={correctApplication}
+        />
       ) : phase === 'awaiting_email_verification' && !recovery ? (
         <AuthNotice title="We’re checking your application">
-          <p>Your email is verified. Your saved registration details are still being processed. Check the status again in a minute.</p>
+          <p>Your email is verified. Your saved registration details are still being processed. This page checks again by itself in about a minute.</p>
           <Button
             variant="secondary"
             disabled={refreshing}
@@ -437,7 +470,99 @@ function RegistrationApplication({ session }) {
   )
 }
 
-function RegistrationResult({ application }) {
+// The saved application and what to do next. It keeps watching for the review
+// result, so an approval moves on to setup without a click.
+function ApplicationStatus({ application, refreshing, refreshStatus, correctApplication }) {
+  const journey = useJourneyStatus()
+  const reloadJourney = journey.reload
+  const lastCheck = useRef(0)
+  const nextAction = journey.data?.nextAction
+  const reviewedStatus = journey.data?.application?.status
+  const changed = Boolean(reviewedStatus) && reviewedStatus !== application.status
+  const hasWorkspace = (journey.data?.workspaces?.items?.length || 0) > 0
+  const watching = application.status === 'pending' && !journey.error
+
+  // Coming back to this tab, for example from the approval email, checks at once.
+  useEffect(() => {
+    // Opening this screen has just checked.
+    lastCheck.current = Date.now()
+    function check() {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastCheck.current < MIN_CHECK_GAP_MS) return
+      lastCheck.current = Date.now()
+      reloadJourney()
+    }
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    return () => {
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('focus', check)
+    }
+  }, [reloadJourney])
+
+  // The review result arrived: load it once, with any feedback.
+  useEffect(() => {
+    if (changed) void refreshStatus()
+    // refreshStatus only uses stable setters and refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changed])
+
+  if (setupActions.has(nextAction)) return <Navigate to="/setup" replace />
+
+  return (
+    <>
+      <RegistrationResult
+        application={application}
+        note={
+          !watching
+            ? null
+            : journey.pollingExhausted
+              ? 'Automatic checks have paused. Use Refresh status to check again.'
+              : 'No need to refresh. When you are approved, this page moves on to setup by itself.'
+        }
+      />
+      <div className="flex w-full flex-col gap-sm">
+        {application.status === 'approved' && (
+          <ButtonLink variant="primary" to="/setup">
+            Continue to payment and company setup
+            <ArrowRight size={16} aria-hidden="true" />
+          </ButtonLink>
+        )}
+        {/* Only useful to someone who already has a workspace. */}
+        {(hasWorkspace || journey.error) && (
+          <ButtonLink variant="secondary" to="/app">
+            <LayoutDashboard size={16} aria-hidden="true" />
+            Open an existing workspace
+          </ButtonLink>
+        )}
+        {application.status === 'rejected' && (
+          <Button variant="secondary" onClick={correctApplication}>
+            Correct application
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          disabled={refreshing}
+          onClick={() => {
+            lastCheck.current = Date.now()
+            reloadJourney()
+            void refreshStatus()
+          }}
+          aria-busy={refreshing}
+        >
+          <RefreshCw
+            size={16}
+            aria-hidden="true"
+            className={refreshing ? 'motion-safe:animate-spin' : undefined}
+          />
+          {refreshing ? 'Refreshing…' : 'Refresh status'}
+        </Button>
+      </div>
+    </>
+  )
+}
+
+function RegistrationResult({ application, note = null }) {
   return (
     <AuthNotice
       title={
@@ -459,6 +584,7 @@ function RegistrationResult({ application }) {
       {application.status === 'rejected' && application.reason && (
         <p>Review feedback: {application.reason}</p>
       )}
+      {note && <p className="auth-notice-muted">{note}</p>}
     </AuthNotice>
   )
 }

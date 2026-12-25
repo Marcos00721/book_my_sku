@@ -10,27 +10,7 @@ import { PageLoader } from '../components/common/Loader'
 import { hasPendingInvitation } from '../services/invitation'
 import { ApiError } from '../services/api'
 import { useJourneyStatus } from '../hooks/useJourneyStatus'
-
-const registerActions = new Set([
-  'verify_email',
-  'choose_onboarding',
-  'resume_registration',
-  'submit_application',
-  'correct_application',
-  'await_review',
-  'await_offer',
-])
-const setupActions = new Set([
-  'complete_company',
-  'prepare_workspace',
-  'review_offer',
-  'refresh_billing',
-  'wait_billing',
-  'wait_provisioning',
-  'review_and_start',
-  'recover_payment',
-  'activate_workspace',
-])
+import { registerActions, setupActions } from '../utils/setupProgress'
 
 export function ContinuePage() {
   if (hasPendingInvitation()) return <Navigate to="/team/accept" replace />

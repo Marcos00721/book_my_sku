@@ -73,6 +73,7 @@ export function LoginPage({ returnTo }) {
             placeholder="you@company.com"
             icon={<Mail />}
             required
+            startHere
           />
           <div>
             <FormPasswordField

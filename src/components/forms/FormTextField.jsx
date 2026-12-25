@@ -1,9 +1,16 @@
+import { useRef } from 'react'
 import { useController, useFormContext } from 'react-hook-form'
 import { TextField } from '../common/TextField'
 
-/** RHF text field — uses shared TextField chrome. */
+/**
+ * RHF text field — uses shared TextField chrome.
+ * `startHere` puts the cursor in this field when the form opens. The user did
+ * not choose to be there, so leaving it empty without typing shows no error
+ * (and moves nothing under the pointer) until they type or submit.
+ */
 export function FormTextField({
   name,
+  startHere = false,
   label,
   hint,
   icon,
@@ -22,7 +29,10 @@ export function FormTextField({
     field.disabled || formState.disabled || disabled || formState.isSubmitting,
   )
 
+  const typed = useRef(false)
+
   const handleChange = (event) => {
+    typed.current = true
     const input = event.currentTarget
     const originalValue = input.value
     const nextValue = formatValue ? formatValue(originalValue) : originalValue
@@ -67,10 +77,11 @@ export function FormTextField({
       error={fieldState.error?.message}
       disabled={isDisabled}
       className={className}
+      autoFocus={startHere || inputProps.autoFocus}
       value={field.value ?? ''}
       onChange={handleChange}
       onBlur={(event) => {
-        field.onBlur()
+        if (!(startHere && !typed.current && !field.value)) field.onBlur()
         onBlur?.(event)
       }}
     />

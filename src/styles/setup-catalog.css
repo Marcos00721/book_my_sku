@@ -102,8 +102,51 @@
 }
 
 @media (max-width: 720px) {
-  .setup-stepper-list:has(> :nth-child(4)) {
-    grid-template-columns: 1fr;
+  /* Phones: one short row. Only the current step shows its name; the others
+     keep their number or tick (their names stay for screen readers). */
+  .setup-stepper .setup-stepper-list {
+    display: flex;
+    gap: var(--space-xs);
+  }
+
+  .setup-stepper .setup-stepper-item {
+    flex: none;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    justify-content: center;
+    padding: var(--space-xs) var(--space-sm);
+  }
+
+  .setup-stepper .setup-stepper-item.is-active {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+
+  .setup-stepper-item:not(.is-active) .setup-stepper-label,
+  .setup-stepper-item:not(.is-active) .setup-stepper-optional {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Logo, status button and theme switch stay on one line. */
+  .setup-top .actions {
+    flex-wrap: nowrap;
+  }
+
+  .setup-top .actions > .crm-button,
+  .setup-top .actions > .button {
+    padding-inline: var(--space-sm);
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+  }
+
+  .setup-top .brand-mark-logo {
+    width: 7.5rem;
   }
 
   .catalog-sync-actions,

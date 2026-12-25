@@ -67,17 +67,14 @@ test('signup waits for email confirmation before making any backend application 
   await page.goto('/register')
   await fillRegistration(page)
   await page.getByLabel('Email address').fill('Alex@Example.com')
-  await page.getByLabel('Password', { exact: true }).fill('StrongPassword1')
-  await page
-    .getByLabel('Confirm password', { exact: true })
-    .fill('DifferentPassword1')
+  // The password is asked for once; the eye button shows what was typed.
+  await expect(page.getByLabel('Confirm password', { exact: true })).toHaveCount(0)
+  await page.getByLabel('Password', { exact: true }).fill('short')
   await page
     .getByRole('button', { name: 'Create account and apply', exact: true })
     .click()
-  await expect(page.getByText('Your passwords do not match.')).toBeVisible()
-  await page
-    .getByLabel('Confirm password', { exact: true })
-    .fill('StrongPassword1')
+  await expect(page.getByText('Use at least 8 characters.').last()).toBeVisible()
+  await page.getByLabel('Password', { exact: true }).fill('StrongPassword1')
   await page
     .getByRole('button', { name: 'Create account and apply', exact: true })
     .click()

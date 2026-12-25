@@ -18,8 +18,9 @@ test('sign-in stays light with a clear password icon when the saved theme is dar
     .locator('svg')
   await expect(icon).toBeVisible()
   expect(await contrastRatio(icon, 'stroke')).toBeGreaterThanOrEqual(3)
-  // The saved dark theme still applies after sign-in.
-  await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/)
+  // Sign-in is light all the way through; the saved choice waits for the workspace.
+  await expect(page.locator('html')).not.toHaveClass(/(^|\s)dark(\s|$)/)
+  expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark')
 })
 
 test('login validates accessibly and shows provider errors without logging credentials', async ({

@@ -498,3 +498,60 @@ test('a failed connection check keeps the saved account and offers to check agai
   await expect(page.getByRole('heading', { name: 'Catalog sync is on', exact: true })).toBeVisible()
   expect(state.calls.filter(call => call.path === `${sage}/test`).map(call => call.body)).toEqual([{ expectedRevision: 1 }, { expectedRevision: 1 }])
 })
+
+test('company details ask for a state before anything is sent, and show server field problems on the field', async ({ page }) => {
+  let rejected = false
+  const state = await setup(page, { complete: false, handle: async ({ path, route, reply, request, state }) => {
+    if (path === '/onboarding/setup' && request.method() === 'PATCH') {
+      state.current.setup = { ...state.current.setup, ...request.postDataJSON(), revision: 5 }
+      await reply(state.current.setup)
+      return true
+    }
+    if (path !== '/onboarding/setup/complete' || rejected) return false
+    rejected = true
+    await route.fulfill({ status: 409, json: { error: {
+      code: 'SETUP_INCOMPLETE', message: 'Complete the required company setup fields',
+      fields: [{ field: 'address.city', message: 'This field is required.' }],
+    } } })
+    return true
+  } })
+  state.current.setup = { revision: 0, complete: false, locked: false, industry: '', address: {} }
+  await page.goto('/setup')
+  // The cursor starts in the first field, and the address fields can autofill.
+  await expect(page.getByLabel('Industry')).toBeFocused()
+  await expect(page.getByLabel('Address line 1')).toHaveAttribute('autocomplete', 'address-line1')
+  await expect(page.getByLabel('Postal code')).toHaveAttribute('autocomplete', 'postal-code')
+  await page.getByLabel('Industry').fill('Promotional products')
+  await page.getByLabel('Address line 1').fill('1 Main Street')
+  await page.getByLabel('City').fill('Austin')
+  await page.getByLabel('Postal code').fill('78701')
+  await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
+  await expect(page.getByText('Choose a state.', { exact: true })).toBeVisible()
+  expect(state.calls.filter(call => call.method !== 'GET')).toEqual([])
+  await page.getByRole('button', { name: 'State', exact: true }).click()
+  await page.getByRole('option', { name: 'Texas', exact: true }).click()
+  await expect(page.getByText('Choose a state.', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
+  // A problem only the server found lands on its own field.
+  await expect(page.getByLabel('City')).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.locator('p[id$="-error"]').filter({ hasText: 'This field is required.' })).toBeVisible()
+})
+
+test('setup hides the Workspace button until a workspace exists', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto('/setup')
+  await expect(page.getByRole('button', { name: 'Check current status', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Workspace', exact: true })).toHaveCount(0)
+  expect(state.current.workspaces.items).toEqual([])
+})
+
+test('setup is always light and has no theme switch, even when dark is saved', async ({ page }) => {
+  await setup(page)
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
+  await page.goto('/setup')
+  await expect(page.getByRole('button', { name: 'Check current status', exact: true })).toBeVisible()
+  await expect(page.locator('html')).not.toHaveClass(/(^|\s)dark(\s|$)/)
+  await expect(page.getByRole('button', { name: /Switch to (light|dark) mode/ })).toHaveCount(0)
+  // The saved choice is kept for the workspace.
+  expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark')
+})

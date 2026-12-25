@@ -6,18 +6,25 @@ export function GeographyFields({
   change,
   errors = {},
   requireState = false,
+  // A country list the caller already loads; without it this loads its own.
+  countries: sharedCountries = null,
+  // 'country' or 'state' draws that one field alone, so a form can place the
+  // two apart (for example City, State, Postal code on one line).
+  part = null,
 }) {
-  const countries = useResource('/reference/countries')
+  const ownCountries = useResource(sharedCountries ? null : '/reference/countries')
+  const countries = sharedCountries || ownCountries
   const states = useResource(
-    values.country
+    values.country && part !== 'country'
       ? `/reference/countries/${encodeURIComponent(values.country)}/states`
       : null,
   )
   const catalog = countries.data?.countries || []
   const country = catalog.find((item) => item.code === values.country)
   const choices = states.data?.states || []
-  if (countries.loading) return <Loading variant="field" label="Loading countries…" />
-  return (
+  if (countries.loading)
+    return part === 'state' ? null : <Loading variant="field" label="Loading countries…" />
+  const countryField = (
     <>
       <ErrorNotice error={countries.error} retry={countries.reload} />
       <Field
@@ -42,7 +49,9 @@ export function GeographyFields({
           </option>
         ))}
       </Field>
-      {values.country ? (
+    </>
+  )
+  const stateField = values.country ? (
         <>
           <ErrorNotice error={states.error} retry={states.reload} />
           <Field
@@ -86,7 +95,14 @@ export function GeographyFields({
             </p>
           ) : null}
         </>
-      ) : null}
+  ) : null
+  // Alone, a part is one block so it sits in one cell of the caller's grid.
+  if (part === 'country') return <div>{countryField}</div>
+  if (part === 'state') return stateField ? <div>{stateField}</div> : null
+  return (
+    <>
+      {countryField}
+      {stateField}
     </>
   )
 }

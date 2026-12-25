@@ -13,19 +13,41 @@ import { FormTextField } from '../forms/FormTextField'
 import { useAppForm } from '../forms/useAppForm'
 import { unifiedSignupSchema } from '../../schemas/authSchemas'
 import { authConfigured, getAuthClient } from '../../services/auth'
+import {
+  clearSignupSent,
+  readSignupDraft,
+  readSignupSent,
+  saveSignupDraft,
+  saveSignupSent,
+} from '../../services/signupDraft'
 
 const termsVersion = import.meta.env.VITE_REGISTRATION_TERMS_VERSION || ''
+const RESEND_WAIT_SECONDS = 60
+
+// A refresh keeps the wait that is left since the last email.
+function resendWaitLeft(sent) {
+  if (!sent) return 0
+  return Math.max(0, RESEND_WAIT_SECONDS - Math.floor((Date.now() - sent.sentAt) / 1000))
+}
 
 export function UnifiedRegistration({ session }) {
   const navigate = useNavigate()
   const [message, setMessage] = useState('')
   const [error, setError] = useState(null)
-  const [email, setEmail] = useState('')
-  const [resendWait, setResendWait] = useState(session ? 60 : 0)
+  // A refresh comes back to "Check your email", not to an empty form.
+  const [restored] = useState(() => (session ? null : readSignupSent()))
+  const [email, setEmail] = useState(restored?.email || '')
+  const [resendWait, setResendWait] = useState(session ? RESEND_WAIT_SECONDS : resendWaitLeft(restored))
   const [resending, setResending] = useState(false)
   const form = useAppForm(unifiedSignupSchema, { defaultValues: {
-    firstName:'', lastName:'', email:'', contactNumber:'', companyName:'', companyWebsite:'', termsAccepted:false, password:'', confirmPassword:'',
+    ...readSignupDraft(), termsAccepted:false, password:'',
   } })
+
+  // Keep what was typed (never the password or the terms tick) for a refresh.
+  useEffect(() => {
+    const subscription = form.watch((values) => saveSignupDraft(values))
+    return () => subscription.unsubscribe()
+  }, [form])
 
   useEffect(() => {
     if (!resendWait) return
@@ -61,9 +83,9 @@ export function UnifiedRegistration({ session }) {
       })
       if (signupError) throw signupError
       setEmail(values.email)
-      form.reset({ ...form.getValues(), password: '', confirmPassword: '' })
-      setResendWait(60)
-      setMessage('If this address can start a new application, a confirmation email will arrive. Confirm your email so we can review your account request. The link will take you to your application status.')
+      saveSignupSent(values.email)
+      form.reset({ ...form.getValues(), password: '' })
+      setResendWait(RESEND_WAIT_SECONDS)
       if (data.session?.user?.email_confirmed_at) {
         navigate('/continue', { replace: true })
       }
@@ -83,15 +105,24 @@ export function UnifiedRegistration({ session }) {
       })
       if (resendError) throw resendError
       setMessage('If a confirmation can be sent, it will arrive shortly.')
-      setResendWait(60)
+      setResendWait(RESEND_WAIT_SECONDS)
     } catch (failure) {
-      setResendWait(60)
+      setResendWait(RESEND_WAIT_SECONDS)
       setError(failure)
     } finally { setResending(false) }
   }
 
+  // Wrong address? Go back to the form with everything still filled in.
+  function changeEmail() {
+    clearSignupSent()
+    setEmail('')
+    setMessage('')
+    setError(null)
+    setResendWait(0)
+  }
+
   const confirmationEmail = session?.user.email || email
-  const awaitingConfirmation = Boolean(session || message)
+  const awaitingConfirmation = Boolean(session || email)
 
   return (
     <AuthLayout variant="register" tone="lagoon" wide={!awaitingConfirmation}>
@@ -106,28 +137,34 @@ export function UnifiedRegistration({ session }) {
         {awaitingConfirmation ? (
           <AuthNotice title={session ? 'Confirm your email' : 'Check your email'}>
             <p className="wrap-break-words">
-              {message || `Confirm your email so we can review your account request. Check ${confirmationEmail}; the confirmation link will take you to your application status.`}
+              If <strong>{confirmationEmail}</strong> can be used for a new account, a confirmation link is on its way. Open the link to send your application for review.
             </p>
+            {message && <p className="auth-notice-muted">{message}</p>}
             <button
               type="button"
               className="app-link auth-resend"
               disabled={resendWait > 0 || resending}
               onClick={() => { void resend(confirmationEmail) }}
             >
-              {resendWait ? `Try again in ${resendWait}s` : resending ? 'Sending…' : 'Resend confirmation email'}
+              {resendWait ? `Resend the email in ${resendWait}s` : resending ? 'Sending…' : 'Resend confirmation email'}
             </button>
             <p className="auth-notice-muted">If you already confirmed your email, <Link className="app-link" to="/login">sign in to check your status</Link>.</p>
+            {!session && (
+              <p className="auth-notice-muted">
+                Wrong address?{' '}
+                <button type="button" className="app-link auth-resend" onClick={changeEmail}>Use a different email</button>
+              </p>
+            )}
           </AuthNotice>
         ) : (
           <AppFormProvider form={form} onSubmit={submit} animated={false} aria-labelledby="register-title" className="auth-signup-grid">
-            <FormTextField name="firstName" label="First name" autoComplete="given-name" icon={<UserRound />} maxLength={80} required />
+            <FormTextField name="firstName" label="First name" autoComplete="given-name" icon={<UserRound />} maxLength={80} required startHere />
             <FormTextField name="lastName" label="Last name (optional)" autoComplete="family-name" icon={<UserRound />} maxLength={80} />
             <FormTextField className="auth-signup-full" name="email" label="Email address" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} icon={<Mail />} maxLength={254} required />
             <FormPhoneField className="auth-signup-full" name="contactNumber" label="Phone" placeholder="" showCountryCode={false} required />
             <FormTextField name="companyName" label="Company name" autoComplete="organization" icon={<Building2 />} maxLength={160} required />
             <FormTextField name="companyWebsite" label="Company website (optional)" autoComplete="url" placeholder="https://example.com" icon={<Globe />} maxLength={500} />
-            <FormPasswordField name="password" label="Password" autoComplete="new-password" hint="Use at least 8 characters." required />
-            <FormPasswordField name="confirmPassword" label="Confirm password" autoComplete="new-password" required />
+            <FormPasswordField className="auth-signup-full" name="password" label="Password" autoComplete="new-password" hint="Use at least 8 characters." required />
             <div className="auth-signup-full auth-terms">
               <FormCheckbox name="termsAccepted">
                 I accept the registration terms ({termsVersion}).

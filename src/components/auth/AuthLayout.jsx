@@ -1,4 +1,3 @@
-import { useLayoutEffect } from 'react'
 import { Shield } from 'lucide-react'
 import { BrandMark } from './BrandMark'
 
@@ -7,18 +6,8 @@ export function AuthLayout({ variant, tone, wide = false, footer = 'Secure acces
     .filter(Boolean)
     .join(' ')
 
-  // Sign-in screens are always light, so index.html skips the dark class on
-  // them. Put the saved choice back so the pages after sign-in open in it.
-  useLayoutEffect(() => {
-    let saved = null
-    try {
-      saved = localStorage.getItem('theme')
-    } catch {
-      /* Storage may be unavailable. */
-    }
-    if (saved !== 'light') document.documentElement.classList.add('dark')
-  }, [])
-
+  // Sign-in screens are always light. `theme-light` keeps this card light even
+  // where it is shown inside a workspace address (a signed-out deep link).
   return (
     <div className={shellClass}>
       <main className="auth-main">

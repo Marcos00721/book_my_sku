@@ -341,8 +341,15 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 }
 
+/* The first-charge note reads top to bottom, not as two squeezed columns. */
 .billing-quote > .notice {
+  flex-direction: column;
+  gap: var(--space-xs);
   margin-bottom: var(--space-md);
+}
+
+.billing-quote > .notice p {
+  margin: 0;
 }
 
 /* The price dims while a new seat count is being priced. */
@@ -407,6 +414,24 @@
 .seat-stepper-buttons button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* Touch screens: a 44px target. The tap area reaches a little past the box. */
+@media (pointer: coarse) {
+  .seat-stepper input {
+    padding-right: 6.75rem;
+  }
+
+  .seat-stepper-buttons button {
+    position: relative;
+    width: 2.75rem;
+  }
+
+  .seat-stepper-buttons button::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
 }
 
 .seat-stepper-status {
