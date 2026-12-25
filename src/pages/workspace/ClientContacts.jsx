@@ -12,7 +12,7 @@ import { TextField } from '../../components/common/TextField'
 import { askConfirm } from '../../components/common/confirm'
 import { DefaultBadges, DefaultToggle } from '../../components/common/DefaultToggle'
 import { ListViewSwitch } from '../../components/common/ListViewSwitch'
-import { useListView } from '../../hooks/useListView'
+import { screenDefaultView, useListView } from '../../hooks/useListView'
 import { Action, Empty, ErrorNotice, ListSkeleton, PermissionDenied } from '../../components/workspace/Elements'
 import { OffsetPager } from '../../components/workspace/OffsetPager'
 import { MutationRetry } from '../../components/workspace/RecordTools'
@@ -24,6 +24,13 @@ const ROLES = [
 ]
 const statuses = { active: 'Active', inactive: 'Archived', all: 'All contacts' }
 const collator = new Intl.Collator(undefined, { sensitivity: 'base' })
+
+// "Elena Ruiz" → "ER": the first letters of the first and last name.
+function initials(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean)
+  const letters = [words[0], words.length > 1 ? words.at(-1) : ''].map(word => [...(word || '')][0] || '')
+  return letters.join('').toUpperCase()
+}
 
 export function ClientContacts(props) {
   const workspace = useWorkspace()
@@ -39,7 +46,7 @@ function ContactDirectory({ path, archived, reloadClient, autoAdd = '', doneAddi
   const [page, setPage] = useState(0)
   const [flash, setFlash] = useState('')
   const [warning, setWarning] = useState('')
-  const [view, setView] = useListView('client-contacts-view')
+  const [view, setView] = useListView('client-contacts-view', screenDefaultView())
   const lifecycle = useMutation()
   // Every contact at once: search then matches any part of a name, email or phone, in any case.
   const resource = useResource(queryPath(path, { state: 'all', limit: 50 }), { load: readAllPages })
@@ -164,8 +171,13 @@ function ContactDirectory({ path, archived, reloadClient, autoAdd = '', doneAddi
       return (
         <tr key={contact._id} className={active ? undefined : 'is-archived'}>
           <td>
-            <span className="client-contact-name"><strong>{contact.name}</strong>{archivedBadge}</span>
-            {contact.jobTitle && <small className="muted">{contact.jobTitle}</small>}
+            <div className="client-row-identity">
+              <span className="client-contact-icon" aria-hidden="true"><UserRound size={17} /></span>
+              <div>
+                <span className="client-contact-name"><strong>{contact.name}</strong>{archivedBadge}</span>
+                {contact.jobTitle && <small className="muted">{contact.jobTitle}</small>}
+              </div>
+            </div>
           </td>
           <td>{details}</td>
           <td>{roles || <span className="muted">—</span>}</td>
@@ -176,7 +188,7 @@ function ContactDirectory({ path, archived, reloadClient, autoAdd = '', doneAddi
     return (
       <article className={`client-contact-card${active ? '' : ' is-archived'}`} key={contact._id} aria-label={contact.name}>
         <header className="client-contact-heading">
-          <span className="client-contact-icon" aria-hidden="true"><UserRound size={18} /></span>
+          <span className="client-contact-icon client-contact-initials" aria-hidden="true">{initials(contact.name) || <UserRound size={18} />}</span>
           <div className="client-contact-identity"><h3>{contact.name}</h3>{contact.jobTitle && <p>{contact.jobTitle}</p>}</div>
           {archivedBadge}
         </header>

@@ -2744,15 +2744,6 @@
 .client-address-fields .form-grid {
   gap: var(--space-sm);
 }
-.client-address-status {
-  display: grid;
-  gap: var(--space-xs);
-  margin-top: var(--space-md);
-}
-.client-address-status p {
-  margin: 0;
-  font-size: var(--font-size-xs);
-}
 .client-address-form .dialog-footer {
   position: sticky;
   bottom: 0;

@@ -7,8 +7,10 @@ const clientId = '507f1f77bcf86cd799439021'
 const base = `/organizations/${org}/clients/${clientId}`
 const addressId = '507f1f77bcf86cd799439031'
 
-async function setup(page, { editable = true, archived = false, search = '' } = {}) {
+// Addresses open as a table; most checks here read the cards, so they ask for that view.
+async function setup(page, { editable = true, archived = false, search = '', view = 'cards' } = {}) {
   await mockSignedIn(page)
+  if (view) await page.addInitScript(value => { localStorage.setItem('client-addresses-view', value) }, view)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('https://fonts.googleapis.com/**', route => route.abort())
   await page.route('https://fonts.gstatic.com/**', route => route.abort())
@@ -147,7 +149,9 @@ test('address edits preserve unchanged geography and save changes made with the 
   await dialog.getByRole('button', { name: 'Save address', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   expect(writes).toHaveLength(1)
-  expect(writes[0].body).toMatchObject({ label: 'Main office', expectedRevision: 4, active: true })
+  expect(writes[0].body).toMatchObject({ label: 'Main office', expectedRevision: 4 })
+  // Archiving has its own button, so an edit never sends the status.
+  expect(writes[0].body).not.toHaveProperty('active')
   expect(writes[0].body.address).not.toHaveProperty('country')
   expect(writes[0].body.address).not.toHaveProperty('stateCode')
   await page.getByRole('button', { name: 'Edit Main office', exact: true }).click()
@@ -183,17 +187,16 @@ test('default buttons change at once with exact revisions, and the status filter
   expect(writes[2].body).toEqual({ expectedVersion: 4, billing: { addressId, expectedRevision: 4 }, shipping: { addressId, expectedRevision: 4 } })
 
   await panel.getByRole('button', { name: 'Address status', exact: true }).click()
-  await page.getByRole('option', { name: 'Turned off', exact: true }).click()
+  await page.getByRole('option', { name: 'Archived', exact: true }).click()
   const oldOffice = panel.getByRole('article', { name: 'Old office' })
   await expect(oldOffice).toBeVisible()
   await expect(office).toHaveCount(0)
-  await oldOffice.getByRole('button', { name: 'Edit Old office' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Edit address' })
-  await dialog.getByRole('checkbox', { name: 'Active address', exact: true }).check()
-  await dialog.getByRole('button', { name: 'Save address', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
-  expect(writes[3].body).toMatchObject({ active: true, expectedRevision: 2 })
-  await expect(panel.getByRole('heading', { name: 'No turned-off addresses' })).toBeVisible()
+  // An archived address is restored in one click, then it can be changed again.
+  await expect(oldOffice.getByRole('button', { name: /^(Edit|Duplicate) Old office$/ })).toHaveCount(0)
+  await oldOffice.getByRole('button', { name: 'Restore Old office', exact: true }).click()
+  await expect(panel.getByRole('status')).toHaveText('Old office restored.')
+  expect(writes[3]).toEqual({ method: 'PATCH', path: `${base}/addresses/inactive`, body: { expectedRevision: 2, active: true } })
+  await expect(panel.getByRole('heading', { name: 'No archived addresses' })).toBeVisible()
   await panel.getByRole('button', { name: 'Show active addresses', exact: true }).click()
   await expect(panel.getByRole('article', { name: 'Old office' })).toBeVisible()
 })
@@ -215,7 +218,7 @@ for (const options of [{ editable: false }, { archived: true }]) {
     const office = panel.getByRole('article', { name: 'Head office', exact: true })
     await expect(office).toBeVisible()
     await expect(office.getByRole('list', { name: 'Defaults' })).toHaveText('Billing')
-    await expect(panel.getByRole('button', { name: /Add address|Edit Head office|Duplicate Head office|Head office the default|Use Head office|Remove Head office/ })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: /Add address|Edit Head office|Duplicate Head office|Archive Head office|Head office the default|Use Head office|Remove Head office/ })).toHaveCount(0)
   })
 }
 
@@ -245,4 +248,25 @@ test('Clear restores saved geography and a country without states saves a null s
   await dialog.getByRole('button', { name: 'Save address', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   expect(writes[1].body.address).toMatchObject({ country: 'SG', stateCode: null })
+})
+
+test('addresses open as a table, and Archive asks first, then clears the default', async ({ page }) => {
+  const { writes, client } = await setup(page, { view: '' })
+  const panel = panelOf(page)
+  const row = panel.getByRole('row').filter({ hasText: 'Head office' })
+  await expect(row).toContainText('123 Test Street')
+  await expect(panel.getByRole('article')).toHaveCount(0)
+
+  await row.getByRole('button', { name: 'Archive Head office', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: 'Archive address?' })
+  await expect(confirm).toContainText('It stops being a default address.')
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+  expect(writes).toHaveLength(0)
+
+  await row.getByRole('button', { name: 'Archive Head office', exact: true }).click()
+  await confirm.getByRole('button', { name: 'Archive', exact: true }).click()
+  await expect(panel.getByRole('status')).toHaveText('Head office archived.')
+  expect(writes).toEqual([{ method: 'PATCH', path: `${base}/addresses/${addressId}`, body: { expectedRevision: 4, active: false } }])
+  expect(client.defaultBillingAddressId).toBeNull()
+  await expect(panel.getByRole('row').filter({ hasText: 'Head office' })).toHaveCount(0)
 })

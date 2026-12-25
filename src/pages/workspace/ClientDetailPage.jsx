@@ -184,7 +184,7 @@ function ClientRecord({ path }) {
           {canEdit && (
             <Action variant="secondary" onClick={() => updateParams({ edit: '1' })}>
               <Pencil size={15} aria-hidden="true" />
-              Edit
+              Edit client
             </Action>
           )}
           {canStartProject && (

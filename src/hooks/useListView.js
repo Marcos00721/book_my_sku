@@ -1,5 +1,11 @@
 import { useState } from 'react'
 
+// A wide table needs sideways scrolling on a phone, so a list that was never switched opens as cards there.
+export function screenDefaultView() {
+  try { return window.matchMedia('(max-width: 640px)').matches ? 'cards' : 'table' }
+  catch { return 'table' }
+}
+
 export function useListView(storageKey, defaultView = 'table') {
   const [view, setView] = useState(() => {
     try {

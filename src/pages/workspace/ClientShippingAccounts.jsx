@@ -182,38 +182,50 @@ export function ClientShippingAccounts({ client }) {
           {loading ? (
             <ListSkeleton label="Loading shipping accounts…" columns={['Account', 'Number', 'Default', 'Actions']} rows={2} />
           ) : !error && (items.length ? (
-            <ul className="client-shipping-list">
-              {items.map(account => {
-                const isDefault = owner?.defaultAccountId === account.id
-                return (
-                  <li key={account.id} className={account.active ? undefined : 'is-archived'}>
-                    <span className="client-shipping-icon" aria-hidden="true"><Truck size={18} /></span>
-                    <div className="client-shipping-main">
-                      <strong>{account.nickname}</strong>
-                      <span className="muted">
-                        {account.carrier} · <span className="client-shipping-number">{account.maskedAccountNumber}</span>
-                        {account.billingPostalCode && <> · Billing ZIP {account.billingPostalCode}</>}
-                      </span>
-                    </div>
-                    <div className="client-shipping-side">
-                      {!account.active && <Badge>Archived</Badge>}
-                      {canEdit && account.active ? (
-                        <DefaultToggle label="Default" active={isDefault} disabled={locked}
-                          setLabel={`Use ${account.nickname} by default`} clearLabel={`Stop using ${account.nickname} by default`}
-                          onClick={() => toggleDefault(account, isDefault)} />
-                      ) : <DefaultBadges labels={isDefault ? ['Default'] : []} />}
-                      {canEdit && (
-                        <div className="actions">
-                          {account.active && <Action variant="secondary" size="sm" aria-label={`Edit ${account.nickname}`} disabled={locked} onClick={() => setEditing(account)}>Edit</Action>}
-                          <Action variant="secondary" size="sm" aria-label={`${account.active ? 'Archive' : 'Restore'} ${account.nickname}`} disabled={locked}
-                            onClick={() => changeStatus(account)}>{account.active ? 'Archive' : 'Restore'}</Action>
-                        </div>
-                      )}
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
+            <div className="table-scroll directory-table-scroll" role="region" aria-label="Shipping accounts table" tabIndex={0}>
+              <table className="data-table directory-table client-contact-table client-shipping-table">
+                <caption className="sr-only">Client shipping accounts</caption>
+                <thead><tr><th scope="col">Account</th><th scope="col">Number</th><th scope="col">Default</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {items.map(account => {
+                    const isDefault = owner?.defaultAccountId === account.id
+                    return (
+                      <tr key={account.id} className={account.active ? undefined : 'is-archived'}>
+                        <td>
+                          <div className="client-row-identity">
+                            <span className="client-contact-icon" aria-hidden="true"><Truck size={17} /></span>
+                            <div>
+                              <span className="client-contact-name"><strong>{account.nickname}</strong>{!account.active && <Badge>Archived</Badge>}</span>
+                              <small className="muted">{account.carrier}</small>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className="client-shipping-number">{account.maskedAccountNumber}</span>
+                          {account.billingPostalCode && <small className="muted">Billing ZIP {account.billingPostalCode}</small>}
+                        </td>
+                        <td>
+                          {canEdit && account.active ? (
+                            <DefaultToggle label="Default" active={isDefault} disabled={locked}
+                              setLabel={`Use ${account.nickname} by default`} clearLabel={`Stop using ${account.nickname} by default`}
+                              onClick={() => toggleDefault(account, isDefault)} />
+                          ) : isDefault ? <DefaultBadges labels={['Default']} /> : <span className="muted">—</span>}
+                        </td>
+                        <td>
+                          {canEdit && (
+                            <div className="actions">
+                              {account.active && <Action variant="secondary" size="sm" aria-label={`Edit ${account.nickname}`} disabled={locked} onClick={() => setEditing(account)}>Edit</Action>}
+                              <Action variant="secondary" size="sm" aria-label={`${account.active ? 'Archive' : 'Restore'} ${account.nickname}`} disabled={locked}
+                                onClick={() => changeStatus(account)}>{account.active ? 'Archive' : 'Restore'}</Action>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <Empty title="No shipping accounts" icon={<Truck size={24} aria-hidden="true" />} action={addButton}>
               If this client ships on their own UPS, FedEx or other carrier account, add it here.

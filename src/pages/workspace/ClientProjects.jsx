@@ -6,6 +6,7 @@ import { assignmentOptionsPath, projectListPath } from '../../api/projects'
 import { dateLabel } from '../../utils/format'
 import { TextLink } from '../../components/common/TextLink'
 import { ProjectMember } from '../../components/projects/ProjectReferences'
+import { ProjectStatusBadge, WorkStage } from '../../components/projects/ProjectStatus'
 import { Action, CursorPager, Empty, EntityDataTable, ErrorNotice, ListSkeleton } from '../../components/workspace/Elements'
 import '../../styles/projects.css'
 
@@ -31,6 +32,14 @@ export function ClientProjects({ clientId, onStart }) {
         </TextLink>
       ),
     },
+    // The quote's status and the team's work stage, as on the Projects list.
+    ...(items.some(project => project.business) ? [{
+      key: 'stage',
+      label: 'Stage',
+      render: project => project.business
+        ? <span className="project-list-status"><ProjectStatusBadge business={project.business} /><WorkStage business={project.business} /></span>
+        : <span className="muted">—</span>,
+    }] : []),
     ...(owners.data ? [{ key: 'owner', label: 'Owner', render: project => <ProjectMember actorId={project.ownerId} options={owners.data.items} /> }] : []),
     {
       key: 'delivery',

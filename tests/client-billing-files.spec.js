@@ -202,7 +202,7 @@ test('editing payment terms checks custom days and sends only what changed', asy
   const { writes } = await setup(page)
   await page.goto(`/app/clients/${clientId}`)
   await expect(page.getByText('Tax exempt', { exact: true }).first()).toBeVisible()
-  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit client', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit client' })
   await expect(dialog.getByRole('button', { name: 'Payment terms', exact: true })).toContainText('Net 45')
   await expect(dialog.getByRole('checkbox', { name: /^Tax exempt/ })).toBeChecked()
@@ -227,7 +227,7 @@ test('editing payment terms checks custom days and sends only what changed', asy
   await expect(page.locator('.record-facts > div').filter({ hasText: 'Sales tax' })).toContainText('Charged as usual')
 
   // Clearing the terms sends null.
-  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit client', exact: true }).click()
   await pick(dialog, 'Payment terms', 'Not set')
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(dialog).toHaveCount(0)

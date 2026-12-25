@@ -31,8 +31,8 @@ const loadingText = <span className="muted">Loading…</span>
 const addressName = address => address.label || 'this address'
 
 /**
- * The client at a glance. The steps still missing for a quote, and the main contacts and
- * addresses, are fixed right here: one click, or the contact/address form on top of this page.
+ * The client at a glance, one card per part. The steps still missing for a quote, and the main
+ * contacts and addresses, are fixed right here: one click, or the contact/address form on top of this page.
  * `notify(message, warning)` shows the result at the top of the page.
  */
 export function ClientOverview({ path, client, management, canEdit, canArchive, openTab, onEdit, onEditRelationship, onArchive, reloadClient, showHistory, notify }) {
@@ -262,48 +262,51 @@ export function ClientOverview({ path, client, management, canEdit, canArchive, 
     : [place('Billing', billingAddress), place('Shipping', shippingAddress)]
 
   return (
-    <div className="panel record-overview">
+    <div className="client-overview">
       <ErrorNotice error={problem} />
       <Readiness
+        list
         title="Get ready to quote"
         intro="Quotes need a billing contact and a billing address. Orders also need a shipping address."
         steps={steps}
       />
 
-      <OverviewSection title="Account"
-        action={canEdit && management.data && <SectionLink onClick={onEditRelationship}>Change relationship</SectionLink>}>
-        <ErrorNotice error={management.error} retry={management.reload} />
-        <Facts items={accountFacts} />
-      </OverviewSection>
+      <div className="client-overview-columns">
+        <OverviewSection title="Account" className="panel"
+          action={canEdit && management.data && <SectionLink onClick={onEditRelationship}>Change relationship</SectionLink>}>
+          <ErrorNotice error={management.error} retry={management.reload} />
+          <Facts rows items={accountFacts} />
+        </OverviewSection>
 
-      <div className="record-overview-pair">
-        {canSeeContacts && (
-          <OverviewSection title="Main contacts" action={(
+        <div className="client-overview-side">
+          {canSeeContacts && (
+            <OverviewSection title="Main contacts" className="panel" action={(
+              <span className="record-section-actions">
+                {canAddContacts && defaults.data && (
+                  <SectionLink disabled={waiting} onClick={() => addContact()}><Plus size={14} aria-hidden="true" />Add contact</SectionLink>
+                )}
+                <SectionLink arrow onClick={() => openTab('contacts')}>All contacts</SectionLink>
+              </span>
+            )}>
+              <ErrorNotice error={defaults.error || contacts.error} retry={() => { defaults.reload(); contacts.reload() }} />
+              {defaults.loading || contacts.loading ? loadingText : <Facts rows items={contactFacts} />}
+            </OverviewSection>
+          )}
+          <OverviewSection title="Default addresses" className="panel" action={(
             <span className="record-section-actions">
-              {canAddContacts && defaults.data && (
-                <SectionLink disabled={waiting} onClick={() => addContact()}><Plus size={14} aria-hidden="true" />Add contact</SectionLink>
+              {canAddAddresses && addresses.data && (
+                <SectionLink disabled={waiting} onClick={() => addAddress()}><Plus size={14} aria-hidden="true" />Add address</SectionLink>
               )}
-              <SectionLink arrow onClick={() => openTab('contacts')}>All contacts</SectionLink>
+              <SectionLink arrow onClick={() => openTab('addresses')}>All addresses</SectionLink>
             </span>
           )}>
-            <ErrorNotice error={defaults.error || contacts.error} retry={() => { defaults.reload(); contacts.reload() }} />
-            {defaults.loading || contacts.loading ? loadingText : <Facts items={contactFacts} />}
+            <ErrorNotice error={addresses.error} retry={addresses.reload} />
+            {addresses.loading ? loadingText : <Facts rows items={addressFacts} />}
           </OverviewSection>
-        )}
-        <OverviewSection title="Default addresses" action={(
-          <span className="record-section-actions">
-            {canAddAddresses && addresses.data && (
-              <SectionLink disabled={waiting} onClick={() => addAddress()}><Plus size={14} aria-hidden="true" />Add address</SectionLink>
-            )}
-            <SectionLink arrow onClick={() => openTab('addresses')}>All addresses</SectionLink>
-          </span>
-        )}>
-          <ErrorNotice error={addresses.error} retry={addresses.reload} />
-          {addresses.loading ? loadingText : <Facts items={addressFacts} />}
-        </OverviewSection>
+        </div>
       </div>
 
-      <OverviewSection title="Notes"
+      <OverviewSection title="Notes" className="panel"
         action={canEdit && <SectionLink aria-label="Edit notes" onClick={onEdit}>Edit</SectionLink>}>
         {client.notesHtml
           ? <div className="record-notes"><RichText value={client.notesHtml} pictures={pictures} /></div>

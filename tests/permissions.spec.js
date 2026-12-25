@@ -62,7 +62,7 @@ test('Clients View exposes history but hides create, edit, archive and Contacts'
   await expect(page.getByRole('button', { name: 'History', exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Contacts', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Archive client|Change relationship/ })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^Edit( notes)?$/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Edit( client| notes)?$/ })).toHaveCount(0)
   expect(state.requests.some(path => path.includes('/contacts'))).toBe(false)
 })
 
@@ -75,7 +75,7 @@ for (const action of ['add', 'edit', 'delete']) {
     await page.getByRole('link', { name: 'Permitted client', exact: true }).click()
     await expect(page.getByRole('tabpanel', { name: 'Overview', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Change relationship', exact: true })).toHaveCount(action === 'edit' ? 1 : 0)
-    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(action === 'edit' ? 1 : 0)
+    await expect(page.getByRole('button', { name: 'Edit client', exact: true })).toHaveCount(action === 'edit' ? 1 : 0)
     await expect(page.getByRole('button', { name: 'Archive client', exact: true })).toHaveCount(action === 'delete' ? 1 : 0)
   })
 }

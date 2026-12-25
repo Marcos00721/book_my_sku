@@ -9,16 +9,17 @@ import { addressPurposes, canServe, postalLines, readAllPages, suggestedUsage, u
 import { Badge } from '../../components/common/Badge'
 import { SelectField } from '../../components/common/SelectField'
 import { ListViewSwitch } from '../../components/common/ListViewSwitch'
+import { askConfirm } from '../../components/common/confirm'
 import { DefaultBadges, DefaultToggle } from '../../components/common/DefaultToggle'
-import { useListView } from '../../hooks/useListView'
+import { screenDefaultView, useListView } from '../../hooks/useListView'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../../components/workspace/Elements'
 import { MutationRetry } from '../../components/workspace/RecordTools'
 import { addressFieldLabel } from '../../utils/format'
 
-const statuses = { active: 'Active', inactive: 'Turned off', all: 'All addresses' }
+const statuses = { active: 'Active', inactive: 'Archived', all: 'All addresses' }
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
-function AddressCard({ address, client, countries, editable, busy, edit, duplicate, toggleDefault, setBoth, view }) {
+function AddressCard({ address, client, countries, editable, busy, edit, duplicate, toggleDefault, setBoth, changeStatus, view }) {
   const name = address.label || 'Untitled address'
   const lines = postalLines(address, countries)
   const missing = (address.readiness?.missingFields || []).map(addressFieldLabel)
@@ -60,7 +61,7 @@ function AddressCard({ address, client, countries, editable, busy, edit, duplica
     : <DefaultBadges labels={held.map(purpose => purpose.label)} />
   const actions = editable && (
     <div className="actions">
-      <Action variant="secondary" size="sm" aria-label={`Edit ${name}`} disabled={busy} onClick={edit}>Edit</Action>
+      {address.active && <Action variant="secondary" size="sm" aria-label={`Edit ${name}`} disabled={busy} onClick={edit}>Edit</Action>}
       {address.active && (
         <Action variant="secondary" size="sm" aria-label={`Duplicate ${name}`} title="Make a copy to change, for example another floor in the same building."
           disabled={busy} onClick={duplicate}>Duplicate</Action>
@@ -70,16 +71,25 @@ function AddressCard({ address, client, countries, editable, busy, edit, duplica
           Use for both
         </Action>
       )}
+      {/* An archived address is restored first, then changed. */}
+      <Action variant="secondary" size="sm" aria-label={`${address.active ? 'Archive' : 'Restore'} ${name}`} disabled={busy} onClick={changeStatus}>
+        {address.active ? 'Archive' : 'Restore'}
+      </Action>
     </div>
   )
-  const offBadge = !address.active && <Badge>Turned off</Badge>
+  const offBadge = !address.active && <Badge>Archived</Badge>
 
   if (view === 'table') {
     return (
       <tr className={address.active ? undefined : 'is-archived'}>
         <td>
-          <span className="client-contact-name"><strong>{name}</strong>{offBadge}</span>
-          <small className="muted">{usageLabels[address.usage]}</small>
+          <div className="client-row-identity">
+            <span className="client-contact-icon" aria-hidden="true"><MapPin size={17} /></span>
+            <div>
+              <span className="client-contact-name"><strong>{name}</strong>{offBadge}</span>
+              <small className="muted">{usageLabels[address.usage]}</small>
+            </div>
+          </div>
         </td>
         <td>{details}</td>
         <td>{defaults || <span className="muted">—</span>}</td>
@@ -106,7 +116,7 @@ export function ClientAddresses({ path, client, reloadClient, autoAdd = '', done
   const [editing, setEditing] = useState(null)
   const [flash, setFlash] = useState('')
   const [warning, setWarning] = useState('')
-  const [view, setView] = useListView('client-addresses-view', 'cards')
+  const [view, setView] = useListView('client-addresses-view', screenDefaultView())
   const command = useMutation()
   const resource = useResource(queryPath(`${path}/addresses`, { state: 'all', limit: 50 }), { load: readAllPages })
   const countries = useResource('/reference/countries')
@@ -159,11 +169,28 @@ export function ClientAddresses({ path, client, reloadClient, autoAdd = '', done
     if (result.data?.id) setEditing(result.data)
   }
 
+  // Archiving clears the address as a default; restoring does not bring the default back.
+  async function changeStatus(address) {
+    const name = address.label || 'this address'
+    const restoring = !address.active
+    const isDefault = [client.defaultBillingAddressId, client.defaultShippingAddressId].includes(address.id)
+    if (!restoring && !await askConfirm({
+      title: 'Archive address?',
+      message: `Archive ${name}? ${isDefault ? 'It stops being a default address. ' : ''}It can’t be chosen for new quotes and orders until it is restored.`,
+      confirmLabel: 'Archive',
+      tone: 'danger',
+    })) return
+    if (await command.run('patch', `${path}/addresses/${address.id}`, { expectedRevision: address.revision, active: restoring })) {
+      changed(restoring ? `${address.label || 'Address'} restored.` : `${address.label || 'Address'} archived.`)
+    }
+  }
+
   const countryList = countries.data?.countries || []
   const records = items.map(address => (
     <AddressCard key={address.id} address={address} client={client} countries={countryList} editable={editable} busy={busy} view={view}
       edit={() => setEditing(address)}
       duplicate={() => duplicate(address)}
+      changeStatus={() => changeStatus(address)}
       toggleDefault={(purpose, active) => setDefaults(
         { [purpose.key]: active ? null : { addressId: address.id, expectedRevision: address.revision } },
         active ? `No default ${purpose.key} address now.` : `${address.label || 'Address'} is now the default ${purpose.key} address.`,
@@ -217,7 +244,7 @@ export function ClientAddresses({ path, client, reloadClient, autoAdd = '', done
       ) : !resource.error && (
         <Empty
           icon={<MapPin size={24} aria-hidden="true" />}
-          title={state === 'inactive' ? 'No turned-off addresses' : all?.length ? 'No active addresses' : 'No addresses yet'}
+          title={state === 'inactive' ? 'No archived addresses' : all?.length ? 'No active addresses' : 'No addresses yet'}
           action={state !== 'active'
             ? <Action variant="secondary" onClick={() => setState('active')}>Show active addresses</Action>
             : addButton}

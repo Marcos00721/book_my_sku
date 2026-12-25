@@ -4,9 +4,10 @@ import { Action } from '../workspace/Elements'
 import { phoneHref, phoneLabel, postalLines } from './clientText'
 
 /*
- * The pieces of the client and supplier Overview tabs. Like a product's
- * Details tab, the overview is one panel: what is still missing, then the
- * facts as a list, then the notes, then a footer with the history link.
+ * The pieces of the client and supplier Overview tabs: what is still missing,
+ * then the facts, then the notes, then a footer with the history link.
+ * A supplier shows them in one panel, like a product's Details tab.
+ * A client shows each part as its own card (`className="panel"`).
  */
 
 /** One part of the overview: a small heading with an optional link on the right. */
@@ -35,11 +36,12 @@ export function SectionLink({ onClick, children, arrow = false, ...props }) {
 
 /**
  * Facts read as a list: the label above its value, a thin line under each.
- * An item can end with an action (such as <FactAction>), shown at the top right of the fact.
+ * With `rows`, each fact is one line instead: the label on the left, its value on the right.
+ * An item can end with an action (such as <FactAction>), shown beside the fact's label.
  */
-export function Facts({ items }) {
+export function Facts({ items, rows = false }) {
   return (
-    <dl className="record-facts">
+    <dl className={rows ? 'record-facts record-facts--rows' : 'record-facts'}>
       {items.map(([label, value, action]) => (
         <div key={label} className={action ? 'has-action' : undefined}>
           <dt>{label}</dt>
@@ -53,7 +55,7 @@ export function Facts({ items }) {
   )
 }
 
-/** The small "Edit" at the top right of one fact. `label` names what it edits, for screen readers. */
+/** The small "Edit" beside one fact's label. `label` names what it edits, for screen readers. */
 export function FactAction({ label, children = 'Edit', ...props }) {
   return (
     <Action variant="text-button" className="record-fact-action" aria-label={label} {...props}>
@@ -95,14 +97,14 @@ export function StepAction({ children, ...props }) {
 
 /**
  * What still blocks a quote or an order, each step with the one action that fixes it.
- * Hidden once everything is in place.
+ * Hidden once everything is in place. With `list`, it is a card of its own with one step per line.
  */
-export function Readiness({ title, intro, steps }) {
+export function Readiness({ title, intro, steps, list = false }) {
   const id = useId()
   const done = steps.filter(step => step.done).length
   if (!steps.length || done === steps.length) return null
   return (
-    <section className="record-readiness" aria-labelledby={id}>
+    <section className={list ? 'panel record-readiness record-readiness--list' : 'record-readiness'} aria-labelledby={id}>
       <header className="record-readiness-heading">
         <div>
           <h2 id={id}>{title}</h2>

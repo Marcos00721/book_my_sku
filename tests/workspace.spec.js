@@ -195,7 +195,7 @@ test('restricted billing preserves reads while hiding client writes', async ({
   ).toBeVisible()
   await page.getByRole('link', { name: 'Acme Promotions', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Acme Promotions', level: 1 })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^(Edit|Start a project)$/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Edit client|Start a project)$/ })).toHaveCount(0)
 })
 
 test('background billing verification keeps Create and the current draft mounted', async ({ page }) => {

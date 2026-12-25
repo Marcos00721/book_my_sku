@@ -103,7 +103,7 @@ export function AddressEditor({ path, address, client, close, saved }) {
         city: values.city.trim(),
         postalCode: values.postalCode.trim(),
       },
-      ...(address.id ? { expectedRevision: address.revision, active: values.active } : {}),
+      ...(address.id ? { expectedRevision: address.revision } : {}),
     }
     if (!address.id || geographyChanged) {
       payload.address.country = values.country || null
@@ -147,12 +147,7 @@ export function AddressEditor({ path, address, client, close, saved }) {
             <AddressFields disabled={locked} changed={() => setGeographyChanged(true)} />
           </div>
           <DefaultChoices client={defaultsClient} isNew={!address.id} />
-          {address.id ? (
-            <div className="client-address-status">
-              <FormCheckbox name="active">Active address</FormCheckbox>
-              <p className="muted">Turning an address off, or changing what it’s used for, removes it as a default where it no longer fits.</p>
-            </div>
-          ) : null}
+          {address.id ? <p className="client-form-note client-address-note">Changing what an address is used for removes it as a default where it no longer fits.</p> : null}
         </fieldset>
         <SaveFooter
           mutation={{ ...mutation, pending: mutation.pending || finishing }}
