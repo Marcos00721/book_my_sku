@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ArrowDownWideNarrow, ArrowLeft, Download, RefreshCw, SearchX } from 'lucide-react'
-import { theme } from '@/crm-theme'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
+import { SelectField } from '../../components/common/SelectField'
 import { TextLink } from '../../components/common/TextLink'
 import { StatusPills } from '../../components/workspace/StatusPills'
 import {
@@ -53,14 +53,15 @@ function ReportView({ report }) {
         description={report.description}
         actions={<>
           {others.length > 1 && (
-            <select
-              aria-label="Open another report"
-              className={theme.cx(theme.select, 'report-switcher')}
+            <SelectField
+              aria-label={`${report.title} report. Open another report`}
+              className="report-switcher"
+              searchable={false}
+              maxPanelHeight={480}
               value={report.id}
+              options={others.map((other) => ({ value: other.id, label: other.title }))}
               onChange={(event) => navigate(reportHref(event.target.value))}
-            >
-              {others.map((other) => <option key={other.id} value={other.id}>{other.title}</option>)}
-            </select>
+            />
           )}
           <Action
             variant="secondary"

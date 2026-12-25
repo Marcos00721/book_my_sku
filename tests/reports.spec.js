@@ -97,6 +97,33 @@ test('the sidebar opens a 3 × 3 grid of reports, and each card opens its report
   await expect(nav.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
+test('the report switcher is the app’s own dropdown and opens the report you pick', async ({ page }, testInfo) => {
+  await mockReports(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/app/reports/inquiries')
+  const switcher = page.getByRole('button', { name: /Open another report/ })
+  await expect(switcher).toHaveText('Leads')
+  await expect(page.locator('select')).toHaveCount(0)
+  await switcher.click()
+  await expect(page.getByRole('option')).toHaveText(['Leads', 'Quotes', 'Sales orders', 'Sales by client', 'Product sales', 'Invoices', 'Projects', 'Purchase orders', 'Deliveries'])
+  await expect(page.getByRole('option', { name: 'Leads', exact: true })).toHaveAttribute('aria-selected', 'true')
+  // Every report shows at once, with no scrolling inside the list.
+  await expect(page.getByRole('option', { name: 'Deliveries', exact: true })).toBeInViewport({ ratio: 1 })
+  expect(await page.getByRole('listbox').evaluate((list) => list.scrollHeight <= list.clientHeight)).toBe(true)
+  // The list sits under its button, ends right after the last report and stays inside the page.
+  const button = await switcher.boundingBox()
+  const list = await page.getByRole('listbox').boundingBox()
+  const lastOption = await page.getByRole('option', { name: 'Deliveries', exact: true }).boundingBox()
+  expect(list.y + list.height - (lastOption.y + lastOption.height)).toBeLessThan(4)
+  expect(list.y).toBeGreaterThanOrEqual(button.y + button.height)
+  expect(list.x + list.width).toBeLessThanOrEqual(1440)
+  await page.screenshot({ path: testInfo.outputPath('report-switcher-1440.png') })
+  await page.getByRole('option', { name: 'Invoices', exact: true }).click()
+  await expect(page).toHaveURL(/\/app\/reports\/invoices$/)
+  await expect(page.getByRole('heading', { name: 'Invoices', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Open another report/ })).toHaveText('Invoices')
+})
+
 test('reports a role cannot read are hidden and never requested', async ({ page }) => {
   const requests = await mockReports(page, { grants: ['inquiries.view'] })
   await page.goto('/app/reports')

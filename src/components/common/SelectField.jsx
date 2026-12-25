@@ -87,6 +87,9 @@ export const SelectField = forwardRef(function SelectField(
     searchable = true,
     searchPlaceholder = 'Search…',
     multiple = false,
+    // Set it to size the list to its options, up to this height, so a short
+    // list shows whole. Without it the list keeps its usual fixed height.
+    maxPanelHeight,
     title,
     ...props
   },
@@ -161,9 +164,21 @@ export const SelectField = forwardRef(function SelectField(
     const gap = 6
     const spaceBelow = window.innerHeight - rect.bottom - gap
     const spaceAbove = rect.top - gap
-    const openUp = spaceBelow < PANEL_HEIGHT && spaceAbove > spaceBelow
+    let wanted = maxPanelHeight || PANEL_HEIGHT
+    const panel = panelRef.current
+    const list = optionsRef.current
+    if (maxPanelHeight && panel && list?.firstElementChild) {
+      // Everything in the panel that is not the list: padding, border, search.
+      const chrome = panel.offsetHeight - list.clientHeight
+      // The list stretches to fill the panel, so measure its rows instead.
+      const rows =
+        list.lastElementChild.getBoundingClientRect().bottom -
+        list.firstElementChild.getBoundingClientRect().top
+      wanted = Math.min(wanted, Math.ceil(rows) + chrome)
+    }
+    const openUp = spaceBelow < wanted && spaceAbove > spaceBelow
     const height = Math.min(
-      PANEL_HEIGHT,
+      wanted,
       Math.max(160, openUp ? spaceAbove : spaceBelow),
     )
     setCoords({
