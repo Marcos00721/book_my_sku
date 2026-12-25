@@ -192,11 +192,115 @@
 .matrix-row-remove { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; color: rgb(var(--color-text-muted)); cursor: pointer; }
 .matrix-row-remove:hover { background: rgb(var(--color-danger-muted)); color: rgb(var(--color-danger)); }
 
+/* ---------- Editing in place: the form on the matrix page and in the pop-up ---------- */
+.matrix-form.is-page { gap: var(--space-ml); }
+.matrix-fields { display: grid; gap: var(--space-lg); min-width: 0; }
+.matrix-basics { grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); align-items: start; }
+.matrix-basics > .reference-picker { margin: 0; }
+
+/* Header rows stay in view while a long table scrolls. */
+.matrix-grid-scroll { max-height: min(70vh, 44rem); overflow: auto; }
+.matrix-grid thead th { position: sticky; top: 0; z-index: 2; }
+.matrix-grid thead tr:first-child th { height: 2rem; }
+.matrix-grid thead tr + tr th { top: 2rem; }
+.matrix-grid thead th.matrix-grid-corner { z-index: 3; }
+
+/* The price table you type in: a plain white card, one line between rows, and a box for every number. */
+.matrix-grid-scroll.is-edit { width: fit-content; max-height: max(80vh, 36rem); border-radius: var(--radius-card); background: rgb(var(--color-surface)); }
+.matrix-grid-edit { width: auto; }
+.matrix-grid-edit thead th, .matrix-grid-edit tbody th, .matrix-grid-edit td { padding: var(--space-sm) var(--space-md); border-left: 0; background: rgb(var(--color-surface)); text-align: left; vertical-align: top; }
+.matrix-grid-edit thead tr + tr > th:first-child { border-left: 0; }
+.matrix-grid-edit thead th { color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
+.matrix-grid-edit thead tr:first-child > * { border-bottom: 0; }
+.matrix-grid-edit thead th.matrix-grid-axis { padding-block: var(--space-sm) 0; color: rgb(var(--color-text-muted)); letter-spacing: 0; text-align: left; text-transform: none; }
+.matrix-grid-edit thead th.matrix-grid-corner, .matrix-grid-edit thead td.matrix-grid-end { border-bottom: 1px solid var(--matrix-line); vertical-align: bottom; }
+.matrix-grid-edit thead tr + tr th { padding-top: var(--space-xs); }
+.matrix-grid-edit thead .matrix-grid-end { position: sticky; top: 0; z-index: 2; padding-bottom: var(--space-sm); white-space: nowrap; }
+.matrix-grid-edit tbody th { width: auto; min-width: 0; font-weight: var(--font-weight-normal); }
+.matrix-grid-edit tbody td { min-width: 0; }
+.matrix-grid-edit tbody tr:hover > td { background-color: rgb(var(--color-surface)); }
+.matrix-grid-edit tbody tr:last-child > * { border-bottom: 1px solid var(--matrix-line); }
+.matrix-grid-edit tbody .matrix-grid-end { padding-inline: 0 var(--space-sm); vertical-align: middle; text-align: right; }
+.matrix-grid-edit tfoot td { padding: var(--space-xs) var(--space-sm); border-bottom: 0; }
+
+.matrix-grid-heading { display: flex; align-items: center; gap: 2px; }
+.matrix-grid-edit .matrix-range { width: 7.75rem; height: 2.25rem; border-color: rgb(var(--color-border-control) / .7); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.matrix-grid-edit .matrix-range input::placeholder { font-weight: var(--font-weight-normal); }
+.matrix-range.is-invalid, .matrix-grid-edit .matrix-range.is-invalid, .matrix-row.is-invalid .matrix-range, .matrix-cell-rate.is-invalid { border-color: rgb(var(--color-danger)); box-shadow: 0 0 0 1px rgb(var(--color-danger) / .35); }
+
+/* Remove buttons stay out of the way until the row or column is pointed at. */
+.matrix-grid-edit .matrix-row-remove { width: 1.5rem; height: 1.5rem; opacity: 0; transition: opacity var(--duration-fast); }
+.matrix-grid-edit tr:hover .matrix-grid-end .matrix-row-remove, .matrix-grid-edit th:hover .matrix-row-remove, .matrix-grid-edit .matrix-row-remove:focus-visible { opacity: 1; }
+@media (hover: none) { .matrix-grid-edit .matrix-row-remove { opacity: 1; } }
+
+.matrix-cell { display: grid; gap: var(--space-tiny); width: 10rem; }
+.matrix-cell-rate { display: flex; align-items: center; gap: var(--space-tiny); min-width: 0; padding: 0 var(--space-sm); border: 1px solid transparent; border-radius: var(--radius-control);
+  color: rgb(var(--color-text-muted)); font-variant-numeric: tabular-nums; cursor: text; transition: border-color var(--duration-fast), background-color var(--duration-fast); }
+.matrix-cell-rate > span { flex-shrink: 0; }
+.matrix-cell-rate input { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: rgb(var(--color-text-base)); font: inherit; }
+.matrix-cell-rate input::placeholder { color: rgb(var(--color-text-subtle)); font-weight: var(--font-weight-normal); }
+.matrix-cell-rate.is-sale { height: 2.25rem; border-color: rgb(var(--color-border-control) / .7); background: rgb(var(--color-surface)); }
+.matrix-cell-rate.is-sale input { font-weight: var(--font-weight-semibold); }
+.matrix-cell-rate.is-cost { height: 1.5rem; font-size: .8125rem; }
+.matrix-cell-rate.is-cost input { color: rgb(var(--color-text-muted)); }
+.matrix-cell-rate.is-cost:hover, .matrix-cell-rate.is-cost:focus-within { background: rgb(var(--color-surface-muted)); }
+.matrix-cell-rate.is-sale:hover { border-color: rgb(var(--color-border-control)); }
+.matrix-cell-rate.is-sale:focus-within { border-color: rgb(var(--color-primary)); box-shadow: var(--shadow-focus); }
+/* A price that is not saved yet stands out, so a wrong paste or a slip is easy to spot. */
+.matrix-cell-rate.is-changed { border-color: rgb(var(--color-warning) / .6); background: rgb(var(--color-warning-muted) / .7); }
+.matrix-grid-edit td.is-unavailable { background-image: none; white-space: normal; vertical-align: middle; }
+.matrix-cell-offer { display: block; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+
+.matrix-grid-note strong { color: rgb(var(--color-text-base)); font-weight: var(--font-weight-semibold); }
+.matrix-grid-note button { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.matrix-table-problem { margin: 0; font-size: var(--font-size-sm); }
+.matrix-hints { display: grid; gap: 2px; margin: 0; padding: var(--space-xs) var(--space-md) var(--space-xs) calc(var(--space-md) + 1.1rem); border-radius: var(--radius-control);
+  background: rgb(var(--color-warning-muted) / .6); color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); list-style: disc; }
+
+/* Settings most people never change. */
+.matrix-advanced { min-width: 0; }
+.matrix-advanced > summary { display: inline-flex; align-items: center; gap: var(--space-micro); width: fit-content; margin-left: calc(-1 * var(--space-xs)); padding: var(--space-micro) var(--space-xs);
+  border-radius: var(--radius-pill); color: rgb(var(--color-primary-ink)); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); list-style: none; cursor: pointer; }
+.matrix-advanced > summary::-webkit-details-marker { display: none; }
+.matrix-advanced > summary:hover { background: rgb(var(--color-primary) / .1); }
+.matrix-advanced > summary svg { transition: transform var(--duration-fast) var(--ease-standard); }
+.matrix-advanced[open] > summary svg { transform: rotate(90deg); }
+.matrix-advanced-body { display: grid; gap: var(--space-md); margin-top: var(--space-sm); }
+.matrix-scale { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: var(--space-md); align-items: start; }
+.matrix-scale > button, .matrix-flat-row > .matrix-remove { margin-top: 1.625rem; }
+
+/* One line per setup or extra charge. */
+.matrix-flat-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1.3fr)) repeat(2, minmax(0, 1fr)) auto; gap: var(--space-md); align-items: start; }
+.matrix-flat-row + .matrix-flat-row { padding-top: var(--space-md); border-top: 1px solid var(--matrix-line); }
+
+.matrix-add-grid.is-compact { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.matrix-add-grid.is-compact .matrix-add-option { align-items: center; }
+
+/* What just happened, with a way back. */
+.matrix-notice, .matrix-page-problem, .matrix-page-saved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); margin: 0; padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-control); font-size: var(--font-size-sm); }
+.matrix-notice { background: rgb(var(--color-primary-soft) / .6); }
+.matrix-page-problem { background: rgb(var(--color-danger-muted)); color: rgb(var(--color-danger)); font-weight: var(--font-weight-medium); }
+.matrix-page-saved { background: rgb(var(--color-success-muted)); color: rgb(var(--color-success)); font-weight: var(--font-weight-medium); }
+/* The header lines up with the form below it, and the back link stays where the loading screen shows it. */
+.matrix-page > .sticky-page-chrome { padding: 0 0 var(--space-sm); }
+.matrix-page .sticky-page-before .back-link { margin-bottom: var(--space-md); }
+.matrix-page .sticky-page-meta { display: grid; gap: var(--space-xs); }
+.matrix-page .sticky-page-meta:empty { display: none; }
+
+.matrix-list-find { flex: 0 1 18rem; }
+.matrix-list-actions { width: 1%; white-space: nowrap; text-align: right; }
+
 /* ---------- Small screens ---------- */
 @media (max-width: 900px) {
   .matrix-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
   .matrix-summary-item, .matrix-summary-item:first-child { padding: var(--space-xs) 0; }
   .matrix-summary-item + .matrix-summary-item { border-left: 0; }
+  .matrix-add-grid.is-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .matrix-basics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .matrix-basics > :first-child { grid-column: 1 / -1; }
+  .matrix-flat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .matrix-flat-row > .matrix-remove { margin-top: 0; justify-self: start; }
 }
 
 @media (max-width: 640px) {
@@ -210,7 +314,9 @@
   .matrix-event { grid-template-columns: minmax(0, 1fr); }
   .matrix-event-icon, .matrix-event:not(:last-child)::before { display: none; }
   .matrix-versions > li > .crm-button, .matrix-versions > li > button { flex: 1 1 100%; }
-  .matrix-form-pair, .matrix-add-grid { grid-template-columns: minmax(0, 1fr); }
+  .matrix-form-pair, .matrix-add-grid, .matrix-add-grid.is-compact, .matrix-basics, .matrix-scale { grid-template-columns: minmax(0, 1fr); }
+  .matrix-flat-row { grid-template-columns: minmax(0, 1fr); }
+  .matrix-scale > button, .matrix-flat-row > .matrix-remove { margin-top: 0; justify-self: start; }
   .matrix-row { gap: var(--space-xs); }
   .matrix-range, .matrix-money { padding: 0 var(--space-tiny); font-size: .8125rem; }
   .matrix-list-charges { max-width: 12rem; }

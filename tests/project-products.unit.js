@@ -7,7 +7,7 @@ import {
 import {
   buildLogosRequest, chargeChoices, chargeMode, currentLogos, keepRules, logoAmount, logosOnQuote, methodProblem, needsPrice, startingMethod, startingRules,
 } from '../src/components/projects/products/logoHelpers.js'
-import { checkForProject, forProject, newCharge, toForm } from '../src/components/decorationMatrices/matrixForm.js'
+import { checkForProject, forProject, newCharge, setCell, toForm } from '../src/components/decorationMatrices/matrixForm.js'
 
 const dimensions = [
   { id: 'size', label: 'Size', values: [{ id: 's', label: 'S' }, { id: 'm', label: 'M' }] },
@@ -185,14 +185,14 @@ test('new charges start with the setting projects can use', () => {
 
 test('a price list is only used in a project when it can give a price', () => {
   const color = newCharge('color', [])
-  const priced = { ...color, rows: [{ ...color.rows[0], sale: '1.50' }] }
+  const priced = setCell(color, color.quantities[0], color.units[0], { sale: '1.50' })
   const setup = newCharge('setup', [])
   assert.equal(checkForProject({ ...ready(), name: ' ' }), 'Enter a name.')
   assert.equal(checkForProject({ ...ready(priced), supplierId: null }), 'Choose the decorator.')
   assert.match(checkForProject(ready()), /Add a price by number of colors or by stitch count/)
   assert.match(checkForProject(ready({ ...setup, sale: '40' })), /Add a price by number of colors or by stitch count/)
   assert.match(checkForProject(ready({ ...priced, basis: 'attempted' })), /Good pieces only/)
-  assert.equal(checkForProject(ready(color)), 'Print price, row 1: enter the client price.')
+  assert.equal(checkForProject(ready(color)), 'Print price, 1+ pieces with 1 color: enter the client price.')
   assert.match(checkForProject(ready(priced, setup)), /Setup: enter the client price/)
   assert.equal(checkForProject(ready(priced, { ...setup, sale: '0' })), '')
 })

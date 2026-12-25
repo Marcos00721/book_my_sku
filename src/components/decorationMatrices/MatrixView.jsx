@@ -52,7 +52,7 @@ function ChargeHead({ Icon, title, chips, aside }) {
 export function MatrixDefinition({ content }) {
   if (!content.rules.length) {
     return <Empty title="No charges yet" icon={<ListChecks size={22} />}>
-      Click Edit to add a price table, a setup charge or an extra charge.
+      This matrix has no price table, setup charge or extra charge.
     </Empty>
   }
   const tables = content.rules.filter(isTable)
@@ -75,7 +75,7 @@ function PriceTable({ rule, currency }) {
       ]} />
     {rule.cells.length
       ? <PriceGrid name={name} cells={rule.cells} unit={labels.unit || 'Units'} currency={currency} />
-      : <p className="matrix-charge-empty">No prices yet. Click Edit to add price rows.</p>}
+      : <p className="matrix-charge-empty">No prices yet.</p>}
   </article>
 }
 

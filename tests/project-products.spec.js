@@ -225,7 +225,7 @@ test('a method with a price projects can’t use is fixed without leaving the lo
   await dialog.getByRole('button', { name: 'Fix the price' }).click()
   const editor = page.getByRole('dialog', { name: 'Price of Stitch' })
   await expect(editor.getByText('Check the prices, then save.')).toBeVisible()
-  await expect(editor.getByRole('button', { name: 'Which pieces are charged' })).toContainText('Good pieces only')
+  await expect(editor.locator('.matrix-chips').getByText('Good pieces only')).toBeVisible()
   await editor.getByRole('button', { name: 'Save and use' }).click()
   await expect(editor).toHaveCount(0)
 
@@ -257,12 +257,13 @@ test('a logo price that is missing for this many colors can be added on the spot
   await dialog.getByRole('button', { name: 'Add the price' }).click()
   const editor = page.getByRole('dialog', { name: 'Price of Stitch' })
   await expect(editor.getByText('Add a client price for 10 pieces with 3 colors, then save.')).toBeVisible()
-  await editor.getByRole('button', { name: 'Add row' }).click()
-  await editor.getByRole('textbox', { name: 'Row 2: colors from' }).fill('2')
-  await editor.getByRole('textbox', { name: 'Row 2: colors to' }).fill('')
+  // One more column in the price table: 2 colors and up.
+  await editor.getByRole('button', { name: 'Add colors' }).click()
+  await expect(editor.getByRole('textbox', { name: 'Colors 2: from' })).toHaveValue('2')
+  await editor.getByRole('textbox', { name: 'Colors 2: to' }).fill('')
   await editor.getByRole('button', { name: 'Save and use' }).click()
-  await expect(editor.getByRole('alert')).toHaveText('Print price, row 2: enter the client price.')
-  await editor.getByRole('textbox', { name: 'Row 2: client price' }).fill('2.50')
+  await expect(editor.getByRole('alert')).toHaveText('Print price, 1+ pieces with 2+ colors: enter the client price.')
+  await editor.getByRole('textbox', { name: '1+ pieces with 2+ colors: client price' }).fill('2.50')
   await editor.getByRole('button', { name: 'Save and use' }).click()
   await expect(editor).toHaveCount(0)
   await expect(dialog.getByRole('textbox', { name: 'How many colors in the logo?' })).toHaveValue('3')
@@ -282,14 +283,15 @@ test('a new method is ready to use as soon as it is saved, and a new position do
   const editor = page.getByRole('dialog', { name: 'New logo method' })
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Printing')
   await editor.getByRole('button', { name: 'Save and use' }).click()
-  await expect(editor.getByRole('alert')).toHaveText('Choose the decorator.')
+  // Everything that is missing is shown at once, each next to its field.
+  await expect(editor.getByRole('alert')).toHaveText(['Choose the decorator.', 'Choose the decoration method.', 'Add at least one charge.'])
   for (const [field, option] of [['Decorator', 'Shirt Co'], ['Decoration method', 'Printing']]) {
     await editor.getByRole('button', { name: field, exact: true }).click()
     await page.getByRole('option', { name: option }).click()
   }
   await editor.getByRole('button', { name: 'Add price by number of colors' }).click()
-  await expect(editor.getByRole('button', { name: 'Which pieces are charged' })).toContainText('Good pieces only')
-  await editor.getByRole('textbox', { name: 'Row 1: client price' }).fill('1.00')
+  await expect(editor.locator('.matrix-chips').getByText('Good pieces only')).toBeVisible()
+  await editor.getByRole('textbox', { name: '1+ pieces with 1 color: client price' }).fill('1.00')
 
   // Publishing fails once: trying again doesn't make a second method.
   state.fail.publish = true

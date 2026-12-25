@@ -29,7 +29,7 @@ const listings = [
   { url: '/app/suppliers', endpoint: `${base}/suppliers`, label: 'Loading suppliers…', columns: 5, empty: 'No suppliers yet' },
   { url: '/app/products', endpoint: `${base}/products`, label: 'Loading products…', columns: 6, empty: 'No products yet' },
   { url: '/app/master-data', endpoint: `${base}/master-data/industry`, label: 'Loading reference lists…', columns: 5 },
-  { url: '/app/decoration-matrices', endpoint: `${base}/decoration-matrices`, label: 'Loading decoration matrices…', columns: 4 },
+  { url: '/app/decoration-matrices', endpoint: `${base}/decoration-matrices`, label: 'Loading decoration matrices…', columns: 5 },
   { url: '/app/team', endpoint: `${base}/members`, label: 'Loading workspace members…', columns: 4 },
   { url: '/app/roles', endpoint: `${base}/roles`, label: 'Loading roles…', columns: 4 },
   { url: '/admin?section=applications', endpoint: '/admin/applications', label: 'Loading applications…', columns: 4 },
