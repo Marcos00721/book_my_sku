@@ -841,6 +841,17 @@ test('invitation tokens leave the URL immediately and acceptance does not start 
   const invitationId = '507f1f77bcf86cd799439071'
   const privateToken = 'test-invitation-token-stays-in-memory'
   let submitted
+  let prepared
+  // Opening the link asks the server which screen to show, without a sign-in.
+  await page.route(`**/invitations/${invitationId}/account`, (route) => {
+    prepared = {
+      body: route.request().postDataJSON(),
+      authorization: route.request().headers().authorization,
+    }
+    return route.fulfill({
+      json: { data: { flow: 'sign_in', email: 'alex@example.com' } },
+    })
+  })
   await page.route(`**/invitations/${invitationId}/accept`, (route) => {
     submitted = route.request().postDataJSON()
     return route.fulfill({ json: { data: { state: 'accepted' } } })
@@ -854,6 +865,10 @@ test('invitation tokens leave the URL immediately and acceptance does not start 
   await page.getByRole('button', { name: 'Accept invitation' }).click()
   await expect(page).toHaveURL('/app')
   expect(submitted).toEqual({ token: privateToken })
+  expect(prepared).toEqual({
+    body: { token: privateToken },
+    authorization: undefined,
+  })
   expect(
     requested.some(
       (url) => url.includes('/billing/checkout') || url.includes(privateToken),

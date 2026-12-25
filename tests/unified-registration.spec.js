@@ -74,13 +74,19 @@ test('resending signup confirmation observes cooldown and uses the original norm
   await expect(page.getByRole('button', { name: /Resend the email in/ })).toBeDisabled()
 })
 
-test('team invitation signup creates only a sign-in, without an owner application', async ({ page }) => {
+test('when invitation setup is unavailable, team signup still creates only a sign-in, without an owner application', async ({ page }) => {
   let signup
   await page.route(`${authUrl}/auth/v1/signup*`, route => {
     signup = route.request().postDataJSON()
     return route.fulfill({ json: { ...user, email_confirmed_at: null, identities: [{ provider: 'email' }] } })
   })
+  await page.route('**/invitations/*/account', route => route.fulfill({
+    status: 503,
+    json: { error: { code: 'INVITATION_AUTH_UNAVAILABLE', message: 'Invitation account setup is temporarily unavailable' } },
+  }))
   await page.goto('/team/accept#organizationId=507f1f77bcf86cd799439011&invitationId=507f1f77bcf86cd799439041&token=test-invitation')
+  await expect(page.getByRole('alert')).toContainText('temporarily unavailable')
+  await page.getByRole('button', { name: 'Sign in instead', exact: true }).click()
   await page.getByRole('link', { name: 'Create an account', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Join your team.', exact: true })).toBeVisible()
   await expect(page.getByLabel('Company name')).toHaveCount(0)

@@ -52,7 +52,9 @@ function LightScreen() {
 function WorkspaceSession({ session, children }) {
   const { organizationId: linkedOrganizationId } = useParams()
   const navigate = useNavigate()
-  const [selectedId, setSelectedId] = useState(linkedOrganizationId || rememberedStripeOrganizationId())
+  // A just-accepted team invitation opens the workspace the person was invited to.
+  const invitedOrganizationId = useLocation().state?.invitedOrganizationId
+  const [selectedId, setSelectedId] = useState(linkedOrganizationId || invitedOrganizationId || rememberedStripeOrganizationId())
   const [lastLinkedId, setLastLinkedId] = useState(linkedOrganizationId)
   // Remember a linked workspace when navigation returns to ordinary app routes.
   if (linkedOrganizationId !== lastLinkedId) {

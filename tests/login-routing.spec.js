@@ -214,9 +214,17 @@ test('an invitation sign-in keeps its recipient flow ahead of admin discovery', 
     discoveryReads++
     return route.fulfill({ json: { data: { role: 'super_admin' } } })
   })
+  await page.route('**/invitations/*/account', (route) =>
+    route.fulfill({ json: { data: { flow: 'sign_in', email: user.email } } }),
+  )
   await page.goto(
     '/team/accept#organizationId=507f1f77bcf86cd799439011&invitationId=507f1f77bcf86cd799439041&token=invitation-secret',
   )
+  // The invited email is already filled in; only the password is typed.
+  await expect(
+    page.getByRole('textbox', { name: 'Email address', exact: true }),
+  ).toHaveValue(user.email)
+  await expect(page.getByRole('link', { name: 'Create an account' })).toHaveCount(0)
   await signIn(page)
   await expect(page).toHaveURL('/team/accept')
   await expect(

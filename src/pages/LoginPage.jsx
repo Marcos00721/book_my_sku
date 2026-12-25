@@ -15,13 +15,15 @@ import { loginFormSchema } from '../schemas/authSchemas'
 import { getAuthClient } from '../services/auth'
 import { hasPendingInvitation } from '../services/invitation'
 
-export function LoginPage({ returnTo }) {
+// `invitedEmail`: the invitation page knows this person already has an account,
+// so the email is filled in and there is no "Create an account" link.
+export function LoginPage({ returnTo, invitedEmail = '' }) {
   const navigate = useNavigate()
   const { session, loading } = useAuthSession()
   const destination = returnTo || (hasPendingInvitation() ? '/team/accept' : '/continue')
   const [error, setError] = useState('')
   const loginForm = useAppForm(loginFormSchema, {
-    defaultValues: { email: '', password: '' },
+    defaultValues: { email: invitedEmail, password: '' },
   })
 
   async function handleLoginSubmit({ email, password }) {
@@ -47,9 +49,13 @@ export function LoginPage({ returnTo }) {
     <AuthLayout variant="login" tone="lagoon">
       <AuthPageContent
         id="login-title"
-        eyebrow="Your workspace awaits"
+        eyebrow={invitedEmail ? 'Team invitation' : 'Your workspace awaits'}
         title="Welcome back."
-        description="Sign in and pick up right where you left off."
+        description={
+          invitedEmail
+            ? 'Sign in to accept your team invitation.'
+            : 'Sign in and pick up right where you left off.'
+        }
       >
         <AppFormProvider
           form={loginForm}
@@ -73,7 +79,7 @@ export function LoginPage({ returnTo }) {
             placeholder="you@company.com"
             icon={<Mail />}
             required
-            startHere
+            startHere={!invitedEmail}
           />
           <div>
             <FormPasswordField
@@ -82,6 +88,7 @@ export function LoginPage({ returnTo }) {
               autoComplete="current-password"
               placeholder="Enter your password"
               required
+              startHere={Boolean(invitedEmail)}
             />
             <div className="flex justify-end">
               <Link to="/forgot-password" className="app-link auth-link">
@@ -93,12 +100,14 @@ export function LoginPage({ returnTo }) {
             Sign in
           </FormSubmitButton>
         </AppFormProvider>
-        <p className="auth-switch">
-          New to BookMySKU?{' '}
-          <Link to="/register" className="app-link">
-            Create an account
-          </Link>
-        </p>
+        {!invitedEmail && (
+          <p className="auth-switch">
+            New to BookMySKU?{' '}
+            <Link to="/register" className="app-link">
+              Create an account
+            </Link>
+          </p>
+        )}
       </AuthPageContent>
     </AuthLayout>
   )

@@ -24,6 +24,11 @@ export const passwordResetSchema = z.object({
   path: ['confirmPassword'],
 });
 
+// An invited team member's first password. Asked once, like sign-up.
+export const invitationPasswordSchema = z.object({
+  password: z.string().min(8, 'Use at least 8 characters.').max(128, 'Use no more than 128 characters.'),
+});
+
 // Sign-up asks for the password once; the field has a show/hide button.
 export const signupFormSchema = z.object({
   email: emailFieldSchema.max(254).toLowerCase(),
