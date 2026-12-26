@@ -295,11 +295,14 @@ test('setup loads its current revision once and preserves entered company detail
   )
   await page.goto('/setup')
   const industry = page.getByLabel('Industry', { exact: true })
+  // The fields open at once; the saved copy loads behind them.
   await expect(industry).toBeEnabled()
-  expect(state.calls.map((call) => call.path)).toEqual([
-    '/onboarding/journey',
-    '/onboarding/setup',
-  ])
+  await expect
+    .poll(() => state.calls.map((call) => call.path))
+    .toEqual(['/onboarding/journey', '/onboarding/setup'])
+  await expect(
+    page.getByRole('button', { name: 'Save and continue', exact: true }),
+  ).toBeEnabled()
   await industry.fill('My unsaved classification')
   state.fail = true
   await page
@@ -309,11 +312,17 @@ test('setup loads its current revision once and preserves entered company detail
     'Status temporarily unavailable',
   )
   await expect(industry).toHaveValue('My unsaved classification')
+  // A failed status read is tried once more before the error shows.
   expect(
     state.calls
       .filter((call) => call.method === 'GET')
       .map((call) => call.path),
-  ).toEqual(['/onboarding/journey', '/onboarding/setup', '/onboarding/journey'])
+  ).toEqual([
+    '/onboarding/journey',
+    '/onboarding/setup',
+    '/onboarding/journey',
+    '/onboarding/journey',
+  ])
 })
 
 test('workspace preparation and subscription start follow nextAction with separate explicit consent', async ({
@@ -455,9 +464,10 @@ test('Finish uses the loaded setup revision, adopts the coordinator journey and 
   await expect(
     page.getByRole('button', { name: 'Start subscription', exact: true }),
   ).toBeDisabled()
+  // One read to open the page and one after completion; none before saving.
   expect(
     state.calls.filter((call) => call.path === '/onboarding/journey'),
-  ).toHaveLength(3)
+  ).toHaveLength(2)
   expect(
     state.calls.filter(
       (call) => call.path === '/onboarding/setup' && call.method === 'GET',
@@ -1158,4 +1168,163 @@ test('two tabs for the same account share one automatic journey poll owner', asy
     [...first.calls, ...second.calls].every((call) => call.method === 'GET'),
   ).toBe(true)
   await secondPage.close()
+})
+
+test('a journey read that fails once is tried again, with no error screen and no reload', async ({
+  page,
+}) => {
+  await mockFlow(
+    page,
+    journey({
+      nextAction: 'complete_company',
+      setup: { ...completeSetup, complete: false },
+    }),
+  )
+  let attempts = 0
+  await page.route('**/api/v1/onboarding/journey', (route) =>
+    ++attempts === 1
+      ? route.fulfill({
+          status: 503,
+          json: {
+            error: {
+              code: 'SERVICE_UNAVAILABLE',
+              message: 'Status temporarily unavailable.',
+            },
+          },
+        })
+      : route.fallback(),
+  )
+  await page.goto('/setup')
+  await expect(page.getByLabel('Industry', { exact: true })).toBeEnabled()
+  await expect(page.getByText('Status temporarily unavailable')).toHaveCount(0)
+  expect(attempts).toBe(2)
+})
+
+test('a journey read the server refuses is not repeated', async ({ page }) => {
+  await mockFlow(page, journey())
+  let attempts = 0
+  await page.route('**/api/v1/onboarding/journey', (route) => {
+    attempts++
+    return route.fulfill({
+      status: 429,
+      json: { error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
+    })
+  })
+  await page.goto('/setup')
+  await expect(page.getByRole('alert')).toContainText('Too many requests')
+  expect(attempts).toBe(1)
+})
+
+test('signing in reads the journey once and hands it to setup', async ({
+  page,
+}) => {
+  const state = await mockFlow(
+    page,
+    journey({
+      nextAction: 'complete_company',
+      setup: { ...completeSetup, complete: false },
+    }),
+    async ({ path, route }) => {
+      if (path !== '/admin/me') return false
+      await route.fulfill({
+        status: 403,
+        json: {
+          error: {
+            code: 'PLATFORM_ACCESS_REQUIRED',
+            message: 'Platform administrator access is required.',
+          },
+        },
+      })
+      return true
+    },
+  )
+  await page.goto('/continue')
+  await expect(page).toHaveURL('/setup')
+  await expect(page.getByLabel('Industry', { exact: true })).toBeEnabled()
+  await expect
+    .poll(() => state.calls.map((call) => call.path))
+    .toEqual(['/admin/me', '/onboarding/journey', '/onboarding/setup'])
+  // A manual check still asks the server.
+  await page
+    .getByRole('button', { name: 'Check current status', exact: true })
+    .click()
+  await expect
+    .poll(
+      () =>
+        state.calls.filter((call) => call.path === '/onboarding/journey')
+          .length,
+    )
+    .toBe(2)
+})
+
+test('a company save refused for a stale sign-in is sent again after one refresh', async ({
+  page,
+}) => {
+  let refreshes = 0
+  const saves = []
+  const state = await mockFlow(
+    page,
+    journey({
+      nextAction: 'complete_company',
+      setup: { ...completeSetup, complete: false },
+    }),
+    async ({ path, request, route, reply, state }) => {
+      if (path === '/onboarding/setup' && request.method() === 'PATCH') {
+        saves.push({
+          body: request.postDataJSON(),
+          authorization: request.headers().authorization,
+        })
+        if (saves.length === 1) {
+          await route.fulfill({
+            status: 401,
+            json: {
+              error: {
+                code: 'UNAUTHENTICATED',
+                message: 'A valid access token is required',
+              },
+            },
+          })
+          return true
+        }
+        const { expectedRevision, ...fields } = request.postDataJSON()
+        state.current.setup = {
+          ...state.current.setup,
+          ...fields,
+          revision: expectedRevision + 1,
+        }
+        await reply(state.current.setup)
+        return true
+      }
+      if (path === '/onboarding/setup/complete') {
+        state.current = {
+          ...state.current,
+          nextAction: 'review_and_start',
+          setup: { ...state.current.setup, complete: true, revision: 6 },
+        }
+        await reply(state.current.setup)
+        return true
+      }
+      return false
+    },
+  )
+  await page.route(
+    'https://registration-test.supabase.co/auth/v1/token?grant_type=refresh_token',
+    (route) => {
+      refreshes++
+      return route.fulfill({ json: makeSession('refreshed-access-token') })
+    },
+  )
+  await page.goto('/setup')
+  await page.getByLabel('Industry', { exact: true }).fill('Education')
+  await page
+    .getByRole('button', { name: 'Save and continue', exact: true })
+    .click()
+  await expect(
+    page.getByRole('button', { name: 'Start subscription', exact: true }),
+  ).toBeDisabled()
+  expect(refreshes).toBe(1)
+  expect(saves).toHaveLength(2)
+  expect(saves[1].body).toEqual(saves[0].body)
+  expect(saves[1].authorization).toBe('Bearer refreshed-access-token')
+  expect(state.current.setup.industry).toBe('Education')
 })

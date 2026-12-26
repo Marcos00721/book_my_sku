@@ -25,9 +25,14 @@ client.interceptors.response.use(undefined, async (error) => {
   )
     throw error
   const token = await refreshTokenProvider()
-  // Only replay writes carrying their original operation key and serialized body.
+  // Replay a write only when it carries its original operation key, or when the
+  // server refused the sign-in itself: that check runs before the request is
+  // handled, so nothing was saved and sending the same body again is safe.
+  const refusedAtSignIn = error.response.data?.error?.code === 'UNAUTHENTICATED'
   const canRetry =
-    config.method === 'get' || config.headers.has('Idempotency-Key')
+    config.method === 'get' ||
+    config.headers.has('Idempotency-Key') ||
+    refusedAtSignIn
   if (!token || !canRetry) throw error
   config.authRetried = true
   config.headers.set('Authorization', `Bearer ${token}`)

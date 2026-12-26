@@ -104,6 +104,9 @@ test('company completion waits for automatic preparation, checks again by itself
     state.current.billing.status = 'preparing'
     state.current.offer = { state: 'preparing', checkoutAllowed: false, checkoutMode: 'subscription' }
     state.current.nextAction = 'wait_provisioning'
+    // The server names the end of the worker's two-minute slot; the page must
+    // still look again within seconds.
+    state.current.retryAfter = new Date(Date.now() + 120000).toISOString()
     await reply(state.current.setup)
     return true
   } })
@@ -121,6 +124,7 @@ test('company completion waits for automatic preparation, checks again by itself
   state.current.billing.status = 'not_started'
   state.current.provisioning = { status: 'prepared' }
   state.current.nextAction = 'review_offer'
+  state.current.retryAfter = null
   // No "Check current status" click: the page checks again within seconds.
   await page.clock.fastForward(9000)
   await expect(page.getByRole('spinbutton', { name: 'Number of seats' })).toBeVisible()

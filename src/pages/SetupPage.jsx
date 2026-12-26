@@ -5,6 +5,7 @@ import { useResource } from "../hooks/useResource";
 import { useCheckoutRefresh } from "../hooks/useCheckoutRefresh";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../services/api";
+import { readWithRetry } from "../services/workspace";
 import { getAuthClient } from "../services/auth";
 import { createOnboardingCoordinator } from "../services/onboardingCoordinator";
 import { ConflictReview } from "../components/workspace/RecordTools";
@@ -284,6 +285,7 @@ function SetupJourney({ journey }) {
                 key={current.actorId}
                 actorId={current.actorId}
                 setup={current.setup}
+                snapshot={current}
                 organization={current.provisioning}
                 nextAction={action}
                 subscriptionCheckout={subscriptionCheckout}
@@ -346,6 +348,7 @@ function SetupJourney({ journey }) {
 function CompanySetup({
   actorId,
   setup,
+  snapshot,
   organization,
   nextAction,
   subscriptionCheckout,
@@ -491,6 +494,7 @@ function CompanySetup({
         <CompanyForm
           actorId={actorId}
           setup={setup}
+          snapshot={snapshot}
           readOnly={setup.locked}
           applicationId={applicationId}
           paymentPreview={paymentPreview}
@@ -510,6 +514,7 @@ function CompanySetup({
 function CompanyForm({
   actorId,
   setup,
+  snapshot,
   readOnly,
   saved,
   applicationId,
@@ -626,9 +631,10 @@ function CompanyForm({
                 return result
               }
               const options = { signal: controller.signal }
+              // A read may be asked a second time; a write is sent once.
               return (
                 await (method === 'GET'
-                  ? api.get(path, options)
+                  ? readWithRetry(() => api.get(path, options), controller.signal)
                   : api[method.toLowerCase()](path, body, options))
               ).data
             },
@@ -651,7 +657,9 @@ function CompanyForm({
         const instance = factory.current()
         const current = await instance.load()
         if (active) {
-          form.reset(companySetupDefaults(current))
+          // The fields were already open with the journey's copy. Take the
+          // saved details, but keep anything typed in the meantime.
+          form.reset(companySetupDefaults(current), { keepDirtyValues: true })
           setCoordinator(instance)
         }
       } catch (error) {
@@ -667,8 +675,10 @@ function CompanyForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actorId])
 
-  // The fields unlock when the saved details have loaded; start typing at once.
-  const fieldsReady = Boolean(coordinator) && !readOnly
+  // The fields open at once with the details the journey already brought, so
+  // typing can start while the saved copy and its revision load. Saving still
+  // waits for that copy.
+  const fieldsReady = !readOnly
   useEffect(() => {
     if (fieldsReady && !form.getValues('industry')) form.setFocus('industry')
   }, [fieldsReady, form])
@@ -681,6 +691,7 @@ function CompanyForm({
     completion.uncertain ||
     redirectingToPayment
   const locked = readOnly || !coordinator || busy
+  const fieldsLocked = readOnly || busy
 
   async function finish() {
     if (!coordinator || readOnly || redirectingToPayment) return
@@ -691,7 +702,11 @@ function CompanyForm({
     try {
       const values = form.getValues()
       if (!state.uncertain) coordinator.edit(companySetupPayload(values))
-      const journey = await coordinator.finish()
+      // The screen already shows the current journey, so Finish need not read
+      // it again first. After an unclear result it reads a fresh one.
+      const journey = await coordinator.finish(
+        state.uncertain ? undefined : snapshot,
+      )
       form.reset(values)
       const paymentRequest =
         applicationId &&
@@ -889,7 +904,7 @@ function CompanyForm({
         animated={false}
         className="company-setup-card w-full space-y-md"
       >
-        <fieldset disabled={locked} className="m-0 min-w-0 border-0 p-0">
+        <fieldset disabled={fieldsLocked} className="m-0 min-w-0 border-0 p-0">
           {/* Two rows: industry and street, then country, state, city and
               postal code. The fields are in reading order for the Tab key. */}
           <div className="company-setup-grid">

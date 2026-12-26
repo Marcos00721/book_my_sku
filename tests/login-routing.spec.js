@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { authUrl, makeSession, mockSignedIn, user } from './helpers/auth'
+import {
+  authUrl,
+  makeSession,
+  mockOnboardingStatus,
+  mockSignedIn,
+  user,
+} from './helpers/auth'
 
 test.beforeEach(async ({ page }) => {
   await page.route('https://fonts.googleapis.com/**', (route) => route.abort())
@@ -204,6 +210,50 @@ test('an access-check outage preserves a retry instead of starting onboarding', 
   recovered = true
   await page.getByRole('button', { name: 'Reload latest data' }).click()
   await expect(page).toHaveURL('/admin')
+})
+
+test('a journey answer is never handed over to another account signing in on the same tab', async ({
+  page,
+}) => {
+  await mockSignedIn(page)
+  await mockOnboardingStatus(page, {
+    id: '507f1f77bcf86cd799439011',
+    status: 'pending',
+    revision: 0,
+    companyName: 'Studio Goods',
+    email: user.email,
+  })
+  let journeyReads = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/onboarding/journey'))
+      journeyReads++
+  })
+  await page.route(`${authUrl}/auth/v1/logout*`, (route) =>
+    route.fulfill({ status: 204, body: '' }),
+  )
+  await page.route(`${authUrl}/auth/v1/token?grant_type=password`, (route) =>
+    route.fulfill({
+      json: makeSession('other-access-token', {
+        ...user,
+        id: '9d1c1b1e-6a0e-4a53-9a39-0c3f5f0a7b11',
+        email: 'sam@example.com',
+      }),
+    }),
+  )
+  const received = page.getByRole('heading', {
+    name: 'Application received',
+    exact: true,
+  })
+  await page.goto('/register')
+  await expect(received).toBeVisible()
+  await expect.poll(() => journeyReads).toBe(1)
+  await page.getByRole('button', { name: 'Use another account' }).click()
+  await expect(page).toHaveURL('/login')
+  // The first account's answer is only seconds old, but it is not the second
+  // account's: signing in must ask the server again.
+  await signIn(page)
+  await expect(received).toBeVisible()
+  expect(journeyReads).toBe(2)
 })
 
 test('an invitation sign-in keeps its recipient flow ahead of admin discovery', async ({

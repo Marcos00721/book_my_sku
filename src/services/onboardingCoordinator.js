@@ -128,9 +128,14 @@ export function createOnboardingCoordinator({
         return setup
       }),
     save: () => serial(flush),
-    finish: () =>
+    // known: the journey the screen already shows. With it, Finish skips its
+    // first journey read; saving still checks the revision on the server.
+    finish: (known) =>
       serial(async () => {
-        let state = await call('GET', '/onboarding/journey')
+        let state =
+          known?.actorId === actorId
+            ? known
+            : await call('GET', '/onboarding/journey')
         if (
           state.nextAction !== 'complete_company' &&
           Object.keys(draft).length === 0 &&

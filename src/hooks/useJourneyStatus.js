@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useResource } from './useResource'
+import { readData, readWithRetry } from '../services/workspace'
+import { recentJourney, rememberJourney } from '../services/journeyHandoff'
+
+// The journey read can be slow or drop on its first try. Ask once more before
+// showing an error, so the person does not have to reload the page.
+function readJourney(path, options) {
+  return readWithRetry(() => readData(path, options), options?.signal)
+}
 
 const waiting = new Set([
   'await_review',
@@ -17,8 +25,12 @@ function firstCheckDelay(nextAction) {
 }
 
 export function useJourneyStatus() {
+  // The screen before this one may have just read the journey: start from it.
+  const [handedOver] = useState(recentJourney)
   const resource = useResource('/onboarding/journey', {
     retainDataOnError: true,
+    load: readJourney,
+    initialData: handedOver,
   })
   const [polls, setPolls] = useState({ key: null, count: 0 })
   const [manualRun, setManualRun] = useState(0)
@@ -26,7 +38,11 @@ export function useJourneyStatus() {
   const latest = useRef(null)
   useEffect(() => {
     latest.current = resource.data
-  }, [resource.data])
+    // Only a fresh answer is kept for the next screen; a handed-over one keeps
+    // its own age, so it cannot be passed along again and again.
+    if (resource.data && resource.data !== handedOver)
+      rememberJourney(resource.data)
+  }, [resource.data, handedOver])
   const actorId = resource.data?.actorId
   const shouldPoll = waiting.has(resource.data?.nextAction)
   const baseDelay = firstCheckDelay(resource.data?.nextAction)
@@ -67,7 +83,14 @@ export function useJourneyStatus() {
                 Math.min(300000, baseDelay * 2 ** count) +
                 Math.random() * 3000
               while (!canceled) {
-                const suggested = Date.parse(latest.current?.retryAfter || '')
+                // While a workspace is being prepared the server's time is the
+                // end of the worker's slot (up to two minutes), but the work
+                // usually ends in seconds. Checking is only a read, so keep
+                // the short 5s, 10s, 20s… steps there.
+                const suggested =
+                  latest.current?.nextAction === 'wait_provisioning'
+                    ? NaN
+                    : Date.parse(latest.current?.retryAfter || '')
                 const remaining =
                   Math.max(due, Number.isFinite(suggested) ? suggested : 0) -
                   Date.now()

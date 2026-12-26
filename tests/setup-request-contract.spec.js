@@ -96,10 +96,11 @@ test('company PATCH uses the revision from setup GET, bearer JSON and no cookie 
     .click()
   await expect.poll(() => current.complete).toBe(true)
   expect(current.revision).toBe(9)
-  expect(calls.slice(0, 5)).toEqual([
+  // Finish starts from the journey already on screen: no second journey read
+  // before saving.
+  expect(calls.slice(0, 4)).toEqual([
     { method: 'GET', path: '/onboarding/journey' },
     { method: 'GET', path: '/onboarding/setup' },
-    { method: 'GET', path: '/onboarding/journey' },
     { method: 'PATCH', path: '/onboarding/setup' },
     { method: 'POST', path: '/onboarding/setup/complete' },
   ])

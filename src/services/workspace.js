@@ -22,6 +22,20 @@ export async function readData(path, options) {
   return response.data
 }
 
+// One quiet second try for a read that got no usable answer (connection lost,
+// timeout or a server error). A read changes nothing, so asking again is safe.
+// Never use this for a write.
+export async function readWithRetry(read, signal) {
+  try {
+    return await read()
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'CanceledError') throw error
+    // The server answered and said no (sign-in, permission, limit): keep it.
+    if (error?.status && error.status < 500) throw error
+    return read()
+  }
+}
+
 // Keep uncertain operations in memory across dialog/page changes. Never persist
 // customer payloads or private payment URLs. Clear these on account changes.
 const intents = new Map()

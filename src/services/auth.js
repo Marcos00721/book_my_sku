@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { ApiError, setAccessTokenProvider } from './api'
+import { forgetJourney } from './journeyHandoff'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -10,14 +11,24 @@ let callbackExchange
 
 export function getAuthClient() {
   if (!authConfigured) throw new Error('Sign-in is not configured. Please contact support.')
-  client ??= createClient(url, publishableKey, {
-    auth: {
-      flowType: 'pkce',
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: false,
-    },
-  })
+  if (!client) {
+    client = createClient(url, publishableKey, {
+      auth: {
+        flowType: 'pkce',
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: false,
+      },
+    })
+    // A journey answer belongs to one person: drop it on sign-out or a switch.
+    let signedInUser
+    client.auth.onAuthStateChange((_event, session) => {
+      const id = session?.user?.id ?? null
+      if (id === signedInUser) return
+      signedInUser = id
+      forgetJourney()
+    })
+  }
   return client
 }
 

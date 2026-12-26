@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../services/api'
 import { getAuthClient } from '../services/auth'
+import { readWithRetry } from '../services/workspace'
 
 // A return URL only requests provider reconciliation. It never confirms payment.
 export function useCheckoutRefresh({ snapshot, returned, enabled, accept }) {
@@ -28,7 +29,8 @@ export function useCheckoutRefresh({ snapshot, returned, enabled, accept }) {
         const current = await getAuthClient().auth.getSession()
         if (current.data.session?.user.id !== subject)
           throw new Error('Your account changed. Reload before checking payment.')
-        const journey = (await api.get('/onboarding/journey')).data
+        // The payment check above is sent once; only this read may be repeated.
+        const journey = (await readWithRetry(() => api.get('/onboarding/journey'))).data
         if (!journey?.actorId || typeof journey.nextAction !== 'string')
           throw new ApiError('The server returned an unexpected setup status. Please retry.', { status: 502, code: 'INVALID_RESPONSE' })
         return { journey, billing: response.data }
