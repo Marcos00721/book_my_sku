@@ -15,6 +15,7 @@ export const setupActions = new Set([
   'prepare_workspace',
   'review_offer',
   'refresh_billing',
+  'wait_platform',
   'wait_billing',
   'wait_provisioning',
   'review_and_start',

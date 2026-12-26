@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { mockSignedIn } from './helpers/auth'
 import { mockGeography } from './helpers/geography'
 
-test('company PATCH uses the revision from setup GET, bearer JSON and no cookie credentials', async ({
+test('company Finish uses the revision from setup GET, bearer JSON and no cookie credentials', async ({
   page,
 }) => {
   await mockSignedIn(page)
@@ -12,7 +12,7 @@ test('company PATCH uses the revision from setup GET, bearer JSON and no cookie 
     const open = XMLHttpRequest.prototype.open
     const send = XMLHttpRequest.prototype.send
     XMLHttpRequest.prototype.open = function (method, url, ...args) {
-      this.isSetupRequest = String(url).endsWith('/onboarding/setup')
+      this.isSetupRequest = /\/onboarding\/setup(\/finish)?$/.test(String(url))
       this.setupMethod = method
       return open.call(this, method, url, ...args)
     }
@@ -67,20 +67,36 @@ test('company PATCH uses the revision from setup GET, bearer JSON and no cookie 
           },
         },
       })
-    if (path === '/onboarding/setup/complete') {
-      current = { ...current, complete: true }
-      return route.fulfill({ json: { data: current } })
-    }
-    if (path === '/onboarding/setup') {
-      if (request.method() === 'GET')
-        return route.fulfill({ json: { data: current } })
-      expect(request.method()).toBe('PATCH')
+    if (path === '/onboarding/setup/finish') {
+      expect(request.method()).toBe('POST')
       expect(request.headers()['content-type']).toBe('application/json')
       const { expectedRevision, ...fields } = request.postDataJSON()
+      // The revision of the saved copy, not the older one in the journey.
       expect(expectedRevision).toBe(8)
-      current = { ...current, ...fields, revision: 9 }
-      return route.fulfill({ json: { data: current } })
+      current = { ...current, ...fields, revision: 9, complete: true }
+      return route.fulfill({
+        json: {
+          data: {
+            setup: current,
+            journey: {
+              actorId,
+              nextAction: 'await_offer',
+              application: {
+                id: '507f1f77bcf86cd799439031',
+                status: 'approved',
+                mode: 'shared',
+              },
+              setup: current,
+              billing: null,
+              offer: null,
+              provisioning: null,
+            },
+          },
+        },
+      })
     }
+    if (path === '/onboarding/setup' && request.method() === 'GET')
+      return route.fulfill({ json: { data: current } })
     return route.fulfill({
       status: 500,
       json: { error: { code: 'UNEXPECTED_REQUEST' } },
@@ -96,17 +112,17 @@ test('company PATCH uses the revision from setup GET, bearer JSON and no cookie 
     .click()
   await expect.poll(() => current.complete).toBe(true)
   expect(current.revision).toBe(9)
-  // Finish starts from the journey already on screen: no second journey read
-  // before saving.
-  expect(calls.slice(0, 4)).toEqual([
+  expect(current.industry).toBe('Education')
+  // Three requests in all: open the page, load the saved copy, Finish. The
+  // answer to Finish carries the next step, so nothing is read after it.
+  expect(calls).toEqual([
     { method: 'GET', path: '/onboarding/journey' },
     { method: 'GET', path: '/onboarding/setup' },
-    { method: 'PATCH', path: '/onboarding/setup' },
-    { method: 'POST', path: '/onboarding/setup/complete' },
+    { method: 'POST', path: '/onboarding/setup/finish' },
   ])
   const transports = await page.evaluate(() => window.setupTransports)
   expect(transports).toEqual([
     { method: 'GET', withCredentials: false },
-    { method: 'PATCH', withCredentials: false },
+    { method: 'POST', withCredentials: false },
   ])
 })

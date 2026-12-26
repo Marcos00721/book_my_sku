@@ -27,6 +27,7 @@ test('an uncertain company completion remains retryable after an offer change wi
     completions = 0,
     prepared = false
   const billingWrites = []
+  const finishes = []
   await page.route('https://fonts.googleapis.com/**', (route) => route.abort())
   await page.route('https://fonts.gstatic.com/**', (route) => route.abort())
   await page.route('**/api/v1/**', async (route) => {
@@ -64,7 +65,8 @@ test('an uncertain company completion remains retryable after an offer change wi
         },
       })
     if (path === '/onboarding/setup') return reply(company)
-    if (path === '/onboarding/setup/complete') {
+    if (path === '/onboarding/setup/finish') {
+      finishes.push(request.postDataJSON())
       if (++completions === 1)
         return route.fulfill({
           status: 503,
@@ -76,7 +78,19 @@ test('an uncertain company completion remains retryable after an offer change wi
           },
         })
       company = { ...company, revision: 9, complete: true }
-      return reply(company)
+      return reply({
+        setup: company,
+        journey: {
+          actorId: '507f1f77bcf86cd799439099',
+          application: { id: applicationId, status: 'approved', mode: 'shared' },
+          setup: company,
+          nextAction: 'prepare_workspace',
+          platform: { ready: true },
+          provisioning: null,
+          billing: { flowVersion: 2, status: 'not_started', quantity: 1 },
+          offer: null,
+        },
+      })
     }
     if (path === '/onboarding/setup/prepare') {
       prepared = true
@@ -109,7 +123,7 @@ test('an uncertain company completion remains retryable after an offer change wi
     })
     .click()
   await expect(page.getByRole('alert').first()).toContainText(
-    'Your company details changed or completion could not be confirmed.',
+    'We could not confirm that your details were saved.',
   )
   offerRevision = 4
   await page
@@ -131,5 +145,7 @@ test('an uncertain company completion remains retryable after an offer change wi
     }),
   ).toBeDisabled()
   expect(completions).toBe(2)
+  // The second try is the first one again, unchanged.
+  expect(finishes[1]).toEqual(finishes[0])
   expect(billingWrites).toEqual([])
 })

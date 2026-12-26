@@ -12,16 +12,23 @@ function readJourney(path, options) {
 const waiting = new Set([
   'await_review',
   'await_offer',
+  'wait_platform',
   'wait_billing',
   'wait_provisioning',
   'wait_registration',
+  'refresh_billing',
 ])
 
-// Preparing a workspace usually takes seconds, so check soon (5s, 10s, 20s…)
-// instead of making the user press "Check current status". Other waits keep
-// the slower one-minute start.
-function firstCheckDelay(nextAction) {
-  return nextAction === 'wait_provisioning' ? 5000 : 60000
+// The server's own short waits: a platform check, a workspace being prepared
+// or opened, a payment being confirmed. They usually end in seconds, so the
+// page looks again soon (about 3s, 6s, 12s… up to five minutes apart) and for
+// about eleven minutes, instead of making the user press a button. The other
+// waits (a review, an offer) take longer and keep the one-minute start.
+const quick = new Set(['wait_platform', 'wait_provisioning', 'wait_billing'])
+function pollPlan(nextAction) {
+  return quick.has(nextAction)
+    ? { base: 3000, jitter: 1000, budget: 8 }
+    : { base: 60000, jitter: 3000, budget: 6 }
 }
 
 export function useJourneyStatus() {
@@ -34,6 +41,8 @@ export function useJourneyStatus() {
   })
   const [polls, setPolls] = useState({ key: null, count: 0 })
   const [manualRun, setManualRun] = useState(0)
+  // Another tab of the same account is doing the checks; this one is not.
+  const [checkedElsewhere, setCheckedElsewhere] = useState(false)
   const activeLock = useRef(Promise.resolve())
   const latest = useRef(null)
   useEffect(() => {
@@ -45,7 +54,7 @@ export function useJourneyStatus() {
   }, [resource.data, handedOver])
   const actorId = resource.data?.actorId
   const shouldPoll = waiting.has(resource.data?.nextAction)
-  const baseDelay = firstCheckDelay(resource.data?.nextAction)
+  const { base, jitter, budget } = pollPlan(resource.data?.nextAction)
   const pollingKey = [
     resource.data?.actorId,
     resource.data?.nextAction,
@@ -74,19 +83,22 @@ export function useJourneyStatus() {
           `bookmysku:journey:${actorId}`,
           { ifAvailable: true },
           async (lock) => {
-            if (!lock || canceled) return
+            if (canceled) return
+            setCheckedElsewhere(!lock)
+            if (!lock) return
             // Keep ownership across responses. Reacquiring on every render can
             // lose the same tab's lock and silently stop the remaining checks.
-            for (let count = 0; count < 6 && !canceled;) {
+            for (let count = 0; count < budget && !canceled;) {
               const due =
                 Date.now() +
-                Math.min(300000, baseDelay * 2 ** count) +
-                Math.random() * 3000
+                Math.min(300000, base * 2 ** count) +
+                Math.random() * jitter
               while (!canceled) {
-                // While a workspace is being prepared the server's time is the
-                // end of the worker's slot (up to two minutes), but the work
-                // usually ends in seconds. Checking is only a read, so keep
-                // the short 5s, 10s, 20s… steps there.
+                // The server's time is respected when it is later. One
+                // exception: while a workspace is being prepared an older
+                // server names the end of the worker's slot (up to two
+                // minutes), but the work usually ends in seconds. Checking is
+                // only a read, so the short steps are kept there.
                 const suggested =
                   latest.current?.nextAction === 'wait_provisioning'
                     ? NaN
@@ -116,10 +128,18 @@ export function useJourneyStatus() {
       clearTimeout(timer)
       release?.()
     }
-  }, [actorId, shouldPoll, baseDelay, refresh, pollingKey])
+  }, [actorId, shouldPoll, base, jitter, budget, refresh, pollingKey])
+  const pollingExhausted = shouldPoll && attempts >= budget
   return {
     ...resource,
     reload,
-    pollingExhausted: waiting.has(resource.data?.nextAction) && attempts >= 6,
+    pollingExhausted,
+    // True while this tab looks again by itself, so no button is needed.
+    checking:
+      shouldPoll &&
+      !pollingExhausted &&
+      !checkedElsewhere &&
+      !resource.error &&
+      Boolean(navigator.locks),
   }
 }

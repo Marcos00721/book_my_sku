@@ -97,17 +97,20 @@ async function setup(page, handle = async () => false) {
       }
       return reply(model.setup)
     }
-    if (path === '/onboarding/setup/complete') {
-      expect(request.postDataJSON()).toEqual({
-        expectedRevision: model.setup.revision,
-      })
+    if (path === '/onboarding/setup/finish') {
+      const { expectedRevision, ...fields } = request.postDataJSON()
+      expect(expectedRevision).toBe(model.setup.revision)
       model.setup = {
         ...model.setup,
+        ...fields,
         complete: true,
         revision: model.setup.revision + 1,
       }
       model.snapshot.nextAction = 'prepare_workspace'
-      return reply(model.setup)
+      return reply({
+        setup: model.setup,
+        journey: { ...model.snapshot, setup: model.setup },
+      })
     }
     if (path === '/onboarding/setup/prepare') {
       model.setup.locked = true
@@ -218,7 +221,7 @@ test('Finish opens Stripe automatically after completion and current offer conse
     false,
   )
   expect(
-    model.calls.findIndex((call) => call.path === '/onboarding/setup/complete'),
+    model.calls.findIndex((call) => call.path === '/onboarding/setup/finish'),
   ).toBeLessThan(
     model.calls.findIndex((call) => call.path === `${billing}/checkout`),
   )
@@ -227,30 +230,25 @@ test('Finish opens Stripe automatically after completion and current offer conse
 test('failed company completion preserves the form and never opens Checkout', async ({
   page,
 }) => {
-  const model = await setup(page, async ({ path, route }) => {
-    if (path !== '/onboarding/setup/complete') return false
-    await route.fulfill({
-      status: 409,
-      json: {
-        error: {
-          code: 'SETUP_INCOMPLETE',
-          message: 'Company details require review.',
-          fields: [
-            {
-              field: 'address.stateCode',
-              message: 'Choose the current state.',
-            },
-          ],
-        },
-      },
+  const model = await setup(page, async ({ path, reply, model }) => {
+    if (path !== '/onboarding/setup/finish') return false
+    // Saved as a draft; the server names what is still wrong.
+    model.setup = {
+      ...model.setup,
+      revision: model.setup.revision + 1,
+      blockers: [
+        { field: 'address.stateCode', message: 'Choose the current state.' },
+      ],
+    }
+    await reply({
+      setup: model.setup,
+      journey: { ...model.snapshot, setup: model.setup },
     })
     return true
   })
   await page.goto('/setup')
   await acceptAndFinish(page)
-  await expect(page.getByRole('alert').first()).toContainText(
-    'Company details require review.',
-  )
+  await expect(page.getByText('Choose the current state.')).toBeVisible()
   await expect(
     page.getByRole('textbox', { name: 'Industry', exact: true }),
   ).toHaveValue('Distributor')
@@ -315,7 +313,7 @@ test('uncertain automatic Checkout retries its original body and key without com
   expect(checkouts).toHaveLength(2)
   expect(checkouts[0]).toEqual(checkouts[1])
   expect(
-    model.calls.filter((call) => call.path === '/onboarding/setup/complete'),
+    model.calls.filter((call) => call.path === '/onboarding/setup/finish'),
   ).toHaveLength(1)
 })
 

@@ -99,15 +99,15 @@ for (const trial of [0, 1]) {
 test('company completion waits for automatic preparation, checks again by itself, then requests fresh payment consent', async ({ page }) => {
   await page.clock.install()
   const state = await setup(page, { complete: false, handle: async ({ path, reply, state }) => {
-    if (path !== '/onboarding/setup/complete') return false
+    if (path !== '/onboarding/setup/finish') return false
     state.current.setup = { ...state.current.setup, complete: true, locked: true, revision: 5 }
     state.current.billing.status = 'preparing'
     state.current.offer = { state: 'preparing', checkoutAllowed: false, checkoutMode: 'subscription' }
     state.current.nextAction = 'wait_provisioning'
-    // The server names the end of the worker's two-minute slot; the page must
-    // still look again within seconds.
+    // An older server names the end of the worker's two-minute slot; the page
+    // must still look again within seconds.
     state.current.retryAfter = new Date(Date.now() + 120000).toISOString()
-    await reply(state.current.setup)
+    await reply({ setup: state.current.setup, journey: state.current })
     return true
   } })
   const preparedOffer = structuredClone(state.current.offer)
@@ -117,7 +117,9 @@ test('company completion waits for automatic preparation, checks again by itself
   await expect(page.getByText(/Saved revision/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
   await expect(page.getByText('Your workspace is being prepared automatically.', { exact: false })).toBeVisible()
-  expect(state.calls.filter(call => call.method !== 'GET').map(call => call.path)).toEqual(['/onboarding/setup/complete'])
+  expect(state.calls.filter(call => call.method !== 'GET').map(call => call.path)).toEqual(['/onboarding/setup/finish'])
+  // One click did it all; while the page checks by itself there is no button.
+  await expect(page.getByRole('button', { name: /Check current status|Edit company details|Prepare workspace/ })).toHaveCount(0)
   await expect.poll(() => page.evaluate(async () =>
     (await navigator.locks.query()).held.some(lock => lock.name.startsWith('bookmysku:journey:')))).toBe(true)
   state.current.offer = preparedOffer
@@ -201,8 +203,9 @@ test('flow 4 recovery opens the original verified payment link without new Check
   state.current.billing.status = 'checkout_pending'
   state.current.offer = { state: 'billing_started', checkoutAllowed: false }
   await page.goto('/setup')
-  await page.getByRole('button', { name: 'Resume payment / recover', exact: true }).click()
-  await page.getByRole('link', { name: 'Continue secure payment' }).click()
+  // One click back to the same payment page, and nothing to refresh by hand.
+  await expect(page.getByRole('button', { name: 'Refresh billing status', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Continue payment', exact: true }).click()
   await expect(page).toHaveURL(stripeUrl)
   expect(state.calls.filter(call => call.method !== 'GET').map(call => call.path)).toEqual([`${billing}/recovery`])
 })
@@ -503,20 +506,147 @@ test('a failed connection check keeps the saved account and offers to check agai
   expect(state.calls.filter(call => call.path === `${sage}/test`).map(call => call.body)).toEqual([{ expectedRevision: 1 }, { expectedRevision: 1 }])
 })
 
+// The whole setup, start to finish, against a server that behaves like the real
+// one: one click saves the company, two more pay, and everything between and
+// after happens by itself.
+test('the whole setup takes three clicks: save the company, agree, pay - the rest happens by itself', async ({ page }) => {
+  await page.clock.install()
+  const noButtons = /Check current status|Refresh billing status|Resume|Recover|Continue to workspace|Continue payment|Edit company details|Prepare workspace|Activate workspace|Start subscription/
+  const state = await setup(page, { complete: false, handle: async ({ path, reply, request, state }) => {
+    if (path === '/onboarding/setup/finish') {
+      const { expectedRevision, ...fields } = request.postDataJSON()
+      state.current.setup = { ...state.current.setup, ...fields, revision: expectedRevision + 1, complete: true, blockers: [] }
+      // Right after Finish the server is still checking that it is ready.
+      state.current.platform = { ready: false, reason: 'SCHEMA_READINESS_UNKNOWN', retryable: true }
+      state.current.nextAction = 'wait_platform'
+      state.current.offer = { ...state.offer, checkoutAllowed: false }
+      await reply({ setup: state.current.setup, journey: state.current })
+      return true
+    }
+    if (path === `${billing}/checkout`) {
+      state.current.billing = { ...state.current.billing, status: 'checkout_pending', synchronization: 'current' }
+      state.current.offer = { state: 'billing_started', checkoutAllowed: false, checkoutMode: 'subscription' }
+      state.current.nextAction = 'recover_payment'
+      await reply({ status: 'checkout_pending', checkoutUrl: stripeUrl })
+      return true
+    }
+    if (path === `${billing}/refresh`) {
+      // Paid on Stripe: the payment is verified, the workspace is being opened.
+      state.current.billing = {
+        ...state.current.billing, status: 'active', synchronization: 'current', billingEligible: true,
+        activationEligible: true, activationRecovery: { state: 'retry_pending' },
+      }
+      state.current.nextAction = 'wait_billing'
+      await reply(state.current.billing)
+      return true
+    }
+    if (path === '/organizations') {
+      await reply({ items: [{ id: organizationId, status: 'active' }], next: null })
+      return true
+    }
+    if (path === sage) {
+      await reply({ status: 'not_configured', revision: 0 })
+      return true
+    }
+    return false
+  } })
+  state.offer = structuredClone(state.current.offer)
+  state.current.setup = { revision: 0, complete: false, locked: false, industry: '', address: {}, blockers: [] }
+  state.current.offer = { ...state.offer, checkoutAllowed: false }
+  const steps = page.getByRole('navigation', { name: 'Setup progress' })
+  const clicks = []
+  const click = async (name) => {
+    clicks.push(name)
+    await page.getByRole('button', { name, exact: true }).click()
+  }
+
+  // Step 1: company details. Typing and choosing a state are not counted; the
+  // one click saves, completes and moves on.
+  await page.goto('/setup')
+  await expect(steps.locator('[aria-current="step"]')).toHaveText(/Company details/)
+  await page.getByLabel('Industry').fill('Promotional products')
+  await page.getByLabel('Address line 1').fill('1 Main Street')
+  await page.getByLabel('City').fill('Austin')
+  await page.getByLabel('Postal code').fill('78701')
+  await page.getByRole('button', { name: 'State', exact: true }).click()
+  await page.getByRole('option', { name: 'Texas', exact: true }).click()
+  await click('Save and continue')
+
+  // The server checks itself, then prepares the workspace. Nothing to press.
+  await expect(page.getByRole('heading', { name: 'Checking that everything is ready', exact: true })).toBeVisible()
+  await expect(steps.locator('[aria-current="step"]')).toHaveText(/Payment/)
+  await expect(page.getByRole('button', { name: noButtons })).toHaveCount(0)
+  state.current.platform = { ready: true, reason: null }
+  state.current.billing = { ...state.current.billing, status: 'preparing' }
+  state.current.offer = { state: 'preparing', checkoutAllowed: false, checkoutMode: 'subscription' }
+  state.current.nextAction = 'wait_provisioning'
+  await page.clock.fastForward(4500)
+  await expect(page.getByRole('heading', { name: 'Getting your workspace ready', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: noButtons })).toHaveCount(0)
+  state.current.setup = { ...state.current.setup, locked: true }
+  state.current.billing = { ...state.current.billing, status: 'not_started' }
+  state.current.provisioning = { status: 'prepared' }
+  state.current.offer = structuredClone(state.offer)
+  state.current.nextAction = 'review_offer'
+  await page.clock.fastForward(4500)
+
+  // Step 2: the plan. The price is already there for one seat.
+  await expect(page.getByRole('heading', { name: 'Your workspace plan', exact: true })).toBeVisible()
+  await expect(page.getByLabel('First charge estimate')).toContainText('$24.50')
+  clicks.push('I agree to recurring billing')
+  await page.getByRole('checkbox', { name: /I agree to recurring billing/ }).check()
+  await click('Pay and subscribe')
+  await expect(page).toHaveURL(stripeUrl)
+
+  // Step 3: back from Stripe. The page confirms the payment, waits for the
+  // workspace and opens the last, optional step without a single click.
+  await page.goto('/billing/return?payment=success')
+  await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toBeVisible()
+  await expect(steps.locator('[aria-current="step"]')).toHaveText(/Workspace/)
+  await expect(page.getByRole('list', { name: 'What happens next' }).getByRole('listitem')).toHaveText([
+    'Payment received (done)',
+    'Setting up your workspace (in progress)',
+    'Opening your workspace (next)',
+  ])
+  await expect(page.getByRole('button', { name: noButtons })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Pay and subscribe|Start trial/ })).toHaveCount(0)
+  state.current = {
+    ...state.current, nextAction: 'open_workspace', setup: null, billing: null, offer: null,
+    workspaces: { items: [{ id: organizationId, status: 'active', owner: true }], next: null },
+  }
+  await page.clock.fastForward(20000)
+  await expect(page.getByRole('heading', { name: 'Sync your SAGE catalog', exact: true })).toBeVisible()
+  await expect(steps.locator('[aria-current="step"]')).toHaveText(/Catalog sync/)
+
+  expect(clicks).toEqual(['Save and continue', 'I agree to recurring billing', 'Pay and subscribe'])
+  // Three writes in all, one per step, and each sent once.
+  expect(state.calls.filter(call => call.method !== 'GET').map(call => call.path)).toEqual([
+    '/onboarding/setup/finish', `${billing}/checkout`, `${billing}/refresh`,
+  ])
+  expect(state.calls.find(call => call.path === '/onboarding/setup/finish').body).toEqual({
+    expectedRevision: 0,
+    industry: 'Promotional products',
+    address: { line1: '1 Main Street', line2: '', city: 'Austin', postalCode: '78701', country: 'US', stateCode: 'US-TX' },
+  })
+})
+
 test('company details ask for a state before anything is sent, and show server field problems on the field', async ({ page }) => {
   let rejected = false
   const state = await setup(page, { complete: false, handle: async ({ path, route, reply, request, state }) => {
-    if (path === '/onboarding/setup' && request.method() === 'PATCH') {
-      state.current.setup = { ...state.current.setup, ...request.postDataJSON(), revision: 5 }
-      await reply(state.current.setup)
-      return true
+    if (path !== '/onboarding/setup/finish') return false
+    const { expectedRevision, ...fields } = request.postDataJSON()
+    // The server saves what it got and names what is still missing.
+    state.current.setup = {
+      ...state.current.setup, ...fields, revision: expectedRevision + 1, complete: rejected,
+      blockers: rejected ? [] : [{ field: 'address.city', message: 'This field is required.' }],
     }
-    if (path !== '/onboarding/setup/complete' || rejected) return false
+    state.current.nextAction = rejected ? 'wait_provisioning' : 'complete_company'
+    if (rejected) {
+      state.current.billing.status = 'preparing'
+      state.current.offer = { state: 'preparing', checkoutAllowed: false, checkoutMode: 'subscription' }
+    }
     rejected = true
-    await route.fulfill({ status: 409, json: { error: {
-      code: 'SETUP_INCOMPLETE', message: 'Complete the required company setup fields',
-      fields: [{ field: 'address.city', message: 'This field is required.' }],
-    } } })
+    await reply({ setup: state.current.setup, journey: state.current })
     return true
   } })
   state.current.setup = { revision: 0, complete: false, locked: false, industry: '', address: {} }
@@ -536,9 +666,19 @@ test('company details ask for a state before anything is sent, and show server f
   await page.getByRole('option', { name: 'Texas', exact: true }).click()
   await expect(page.getByText('Choose a state.', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
-  // A problem only the server found lands on its own field.
+  // A problem only the server found lands on its own field. What was typed is
+  // saved as a draft and stays on screen.
   await expect(page.getByLabel('City')).toHaveAttribute('aria-invalid', 'true')
   await expect(page.locator('p[id$="-error"]').filter({ hasText: 'This field is required.' })).toBeVisible()
+  await expect(page.getByLabel('Industry')).toHaveValue('Promotional products')
+  // The next try starts from the revision the server just gave back.
+  await page.getByLabel('City').fill('Austin TX')
+  await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
+  await expect(page.getByText('Your workspace is being prepared automatically.', { exact: false })).toBeVisible()
+  const finishes = state.calls.filter(call => call.path === '/onboarding/setup/finish')
+  expect(finishes.map(call => call.body.expectedRevision)).toEqual([0, 1])
+  expect(finishes[1].body.address.city).toBe('Austin TX')
+  expect(state.calls.filter(call => call.method !== 'GET').map(call => call.path)).toEqual(['/onboarding/setup/finish', '/onboarding/setup/finish'])
 })
 
 test('setup hides the Workspace button until a workspace exists', async ({ page }) => {

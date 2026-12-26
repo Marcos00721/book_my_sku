@@ -127,13 +127,14 @@ test('finishing company details with an unavailable platform keeps payment incom
   const state = await mockFlow(page, journey({
     nextAction: 'complete_company',
     setup: { ...completeSetup, complete: false },
-    platform: { ready: false, reason: 'PLATFORM_NOT_READY' },
+    platform: { ready: false, reason: null },
     billing: { flowVersion: 4, status: 'not_started', billingEligible: false },
   }), async ({ path, reply, state }) => {
-    if (path !== '/onboarding/setup/complete') return false
+    if (path !== '/onboarding/setup/finish') return false
     state.current.setup = { ...state.current.setup, complete: true, revision: 5 }
+    state.current.platform = { ready: false, reason: 'MASTER_DATA_TEMPLATE_UNAVAILABLE' }
     state.current.nextAction = 'contact_support'
-    await reply(state.current.setup)
+    await reply({ setup: state.current.setup, journey: state.current })
     return true
   })
   await page.goto('/setup')
@@ -148,7 +149,9 @@ test('finishing company details with an unavailable platform keeps payment incom
   await expect(page.getByText(/Your confirmed payment remains in place/)).toHaveCount(0)
   await expect(page).toHaveURL('/setup')
   expect(state.calls.filter(call => call.method !== 'GET').map(call => call.path))
-    .toEqual(['/onboarding/setup/complete'])
+    .toEqual(['/onboarding/setup/finish'])
+  // Finish brought the next step with it: no second journey read.
+  expect(state.calls.filter(call => call.path === '/onboarding/journey')).toHaveLength(1)
 })
 
 for (const [nextAction, status] of [
@@ -173,7 +176,10 @@ for (const [nextAction, status] of [
   })
 }
 
-test('verified payment shows confetti once then automatically advances to workspace preparation', async ({ page }) => {
+// After a subscription payment the page only follows the server: no Refresh,
+// Recover or Continue button, and the workspace opens by itself.
+const afterPaymentButtons = /Check current status|Refresh billing status|Resume|Recover|Continue to workspace|Continue payment/
+test('after payment the page has no button: it confirms the payment, waits and opens the workspace by itself', async ({ page }) => {
   await page.clock.install()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const state = await mockFlow(page, journey({
@@ -181,16 +187,24 @@ test('verified payment shows confetti once then automatically advances to worksp
     setup: { ...completeSetup, locked: true },
     billing: { flowVersion: 4, status: 'checkout_pending', synchronization: 'pending', billingEligible: false },
     offer: { state: 'billing_started' },
-  }))
+  }), async ({ path, reply }) => {
+    if (path !== '/organizations') return false
+    await reply({ items: [], next: null })
+    return true
+  })
   await page.goto('/setup')
   const steps = page.getByRole('navigation', { name: 'Setup progress' })
   await expect(steps.locator('[aria-current="step"]')).toHaveText(/Payment/)
-  await expect(page.getByRole('heading', { name: 'Payment confirmed', exact: true })).toHaveCount(0)
-  await page.clock.pauseAt(new Date(Date.now() + 1000))
-  state.current.nextAction = 'wait_provisioning'
-  state.current.billing = { flowVersion: 4, status: 'active', billingEligible: true }
-  state.current.provisioning = { status: 'pending', provisioning: { state: 'in_progress' } }
-  await page.getByRole('button', { name: 'Check current status', exact: true }).click()
+  // Not confirmed yet: one quiet panel that says what is happening.
+  await expect(page.getByRole('heading', { name: 'Checking your payment', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /confirmed/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: afterPaymentButtons })).toHaveCount(0)
+  // The server confirms the payment and starts opening the workspace.
+  state.current.billing = {
+    flowVersion: 4, status: 'active', synchronization: 'current', billingEligible: true,
+    activationEligible: true, activationRecovery: { state: 'retry_pending' },
+  }
+  await page.clock.fastForward(4500)
   await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toBeVisible()
   await expect(page.locator('.setup-celebration-ring')).toHaveCount(2)
   // The checklist shows the real state: paid, workspace still being set up.
@@ -200,17 +214,67 @@ test('verified payment shows confetti once then automatically advances to worksp
     'Setting up your workspace (in progress)',
     'Opening your workspace (next)',
   ])
-  await expect(steps.locator('[aria-current="step"]')).toHaveText(/Payment/)
-  await page.clock.fastForward(2900)
-  await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toHaveCount(0)
   await expect(steps.locator('[aria-current="step"]')).toHaveText(/Workspace/)
   await expect(steps.locator('li').filter({ hasText: 'Payment' })).toHaveClass(/is-done/)
-  await expect(page.getByRole('heading', { name: 'Workspace', exact: true })).toBeVisible()
-  await expect(page.getByText(/Your workspace is being prepared/)).toBeVisible()
-  await page.getByRole('button', { name: 'Check current status', exact: true }).click()
-  await expect.poll(() => state.calls.length).toBe(3)
-  await expect(page.getByRole('heading', { name: 'Payment confirmed', exact: true })).toHaveCount(0)
+  // It stays there while the server works: no timer moves on, no button shows.
+  await page.clock.fastForward(2900)
+  await expect(page.getByRole('heading', { name: 'Subscription confirmed', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: afterPaymentButtons })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Pay and subscribe|Start trial/ })).toHaveCount(0)
+  await expect(page).toHaveURL('/setup')
+  // The workspace is open: the journey no longer carries billing or setup.
+  state.current = journey({ nextAction: 'open_workspace', setup: null, billing: null, offer: null })
+  await page.clock.fastForward(20000)
+  await expect(page).toHaveURL('/app')
+  // Only reads: no refresh, recovery, Checkout or activation was sent, and the
+  // payment this page already saw confirmed was not read again.
   expect(state.calls.every(call => call.method === 'GET')).toBe(true)
+  expect(state.calls.some(call => call.path === root)).toBe(false)
+})
+
+test('a platform check that is still running waits by itself and then shows the offer', async ({ page }) => {
+  await page.clock.install()
+  const state = await mockFlow(page, journey({
+    nextAction: 'wait_platform',
+    setup: { ...completeSetup, locked: false },
+    billing: { flowVersion: 4, status: 'not_started', synchronization: 'current', billingEligible: false, quantity: 1 },
+    offer: { ...offer, state: 'available', checkoutAllowed: false, checkoutMode: 'subscription', flowVersion: 4 },
+    platform: { ready: false, reason: 'SCHEMA_READINESS_UNKNOWN', retryable: true },
+    retryAfter: new Date(Date.now() + 4000).toISOString(),
+  }))
+  await page.goto('/setup')
+  await expect(page.getByRole('heading', { name: 'Checking that everything is ready', exact: true })).toBeVisible()
+  // Not a support case, no payment offered, and nothing to press.
+  await expect(page.getByText(/support/i)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Pay and subscribe|Check current status|Prepare workspace/ })).toHaveCount(0)
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  state.current = {
+    ...state.current,
+    nextAction: 'review_offer',
+    platform: { ready: true, reason: null },
+    retryAfter: null,
+    offer: { ...state.current.offer, checkoutAllowed: true },
+  }
+  await page.clock.fastForward(5500)
+  await expect(page.getByRole('heading', { name: 'Your workspace plan', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Checking that everything is ready', exact: true })).toHaveCount(0)
+  expect(state.calls.every(call => call.method === 'GET')).toBe(true)
+})
+
+test('a sign-in that lands on a platform check goes to setup, not to a dead-end screen', async ({ page }) => {
+  await mockFlow(page, journey({
+    nextAction: 'wait_platform',
+    billing: { flowVersion: 4, status: 'not_started', billingEligible: false },
+    offer: { state: 'available', checkoutAllowed: false, checkoutMode: 'subscription' },
+    platform: { ready: false, reason: 'PLATFORM_READINESS_UNKNOWN', retryable: true },
+  }), async ({ path, route }) => {
+    if (path !== '/admin/me') return false
+    await route.fulfill({ status: 403, json: { error: { code: 'PLATFORM_ACCESS_REQUIRED', message: 'Platform administrator access is required.' } } })
+    return true
+  })
+  await page.goto('/continue')
+  await expect(page).toHaveURL('/setup')
+  await expect(page.getByRole('heading', { name: 'Checking that everything is ready', exact: true })).toBeVisible()
 })
 
 test('an already active workspace verifies billing and celebrates before opening the app', async ({ page }) => {
@@ -417,10 +481,13 @@ test('waiting states poll reads with backoff and do not reconcile or activate an
   await expect(
     page.getByRole('button', { name: 'Start subscription', exact: true }),
   ).toHaveCount(0)
-  await page.clock.fastForward(64000)
+  // The first check comes after a few seconds, the next one twice as late.
+  await page.clock.fastForward(4500)
   await expect.poll(() => state.calls.length).toBe(2)
-  await page.clock.fastForward(60000)
+  await page.clock.fastForward(2500)
   expect(state.calls).toHaveLength(2)
+  await page.clock.fastForward(5000)
+  await expect.poll(() => state.calls.length).toBe(3)
   expect(
     state.calls.every(
       (call) => call.path === '/onboarding/journey' && call.method === 'GET',
@@ -438,21 +505,31 @@ test('Finish uses the loaded setup revision, adopts the coordinator journey and 
       setup: { ...completeSetup, complete: false },
     }),
     async ({ path, request, reply, state }) => {
-      if (path === '/onboarding/setup' && request.method() === 'PATCH') {
+      if (path === '/onboarding/setup/finish') {
         const { expectedRevision, ...fields } = request.postDataJSON()
         expect(expectedRevision).toBe(4)
-        state.current.setup = { ...state.current.setup, ...fields, revision: 5 }
-        await reply(state.current.setup)
-        return true
-      }
-      if (path === '/onboarding/setup/complete') {
-        expect(request.postDataJSON()).toEqual({ expectedRevision: 5 })
+        expect(fields).toEqual({
+          industry: 'Education',
+          address: {
+            line1: '1 Main Street',
+            line2: '',
+            city: 'Jaipur',
+            postalCode: '302001',
+            country: 'IN',
+            stateCode: 'IN-RJ',
+          },
+        })
         state.current = {
           ...state.current,
           nextAction: 'review_and_start',
-          setup: { ...state.current.setup, complete: true, revision: 6 },
+          setup: {
+            ...state.current.setup,
+            industry: fields.industry,
+            complete: true,
+            revision: 5,
+          },
         }
-        await reply(state.current.setup)
+        await reply({ setup: state.current.setup, journey: state.current })
         return true
       }
       return false
@@ -464,10 +541,15 @@ test('Finish uses the loaded setup revision, adopts the coordinator journey and 
   await expect(
     page.getByRole('button', { name: 'Start subscription', exact: true }),
   ).toBeDisabled()
-  // One read to open the page and one after completion; none before saving.
+  // One request saves and completes, and brings the next step back with it.
+  expect(
+    state.calls
+      .filter((call) => call.method !== 'GET')
+      .map((call) => call.path),
+  ).toEqual(['/onboarding/setup/finish'])
   expect(
     state.calls.filter((call) => call.path === '/onboarding/journey'),
-  ).toHaveLength(2)
+  ).toHaveLength(1)
   expect(
     state.calls.filter(
       (call) => call.path === '/onboarding/setup' && call.method === 'GET',
@@ -499,12 +581,7 @@ test('a newer journey does not silently rebase a local company draft; conflicts 
         await reply(state.current.setup)
         return true
       }
-      if (path === '/onboarding/setup/complete') {
-        state.current.setup = { ...state.current.setup, complete: true }
-        await reply(state.current.setup)
-        return true
-      }
-      if (path === '/onboarding/setup' && request.method() === 'PATCH') {
+      if (path === '/onboarding/setup/finish') {
         const { expectedRevision, ...fields } = request.postDataJSON()
         if (expectedRevision !== state.current.setup.revision)
           await route.fulfill({
@@ -521,8 +598,9 @@ test('a newer journey does not silently rebase a local company draft; conflicts 
             ...state.current.setup,
             ...fields,
             revision: expectedRevision + 1,
+            complete: true,
           }
-          await reply(state.current.setup)
+          await reply({ setup: state.current.setup, journey: state.current })
         }
         return true
       }
@@ -549,7 +627,7 @@ test('a newer journey does not silently rebase a local company draft; conflicts 
   })
   await expect(review).toContainText('Another tab value')
   expect(
-    state.calls.find((call) => call.method === 'PATCH').body.expectedRevision,
+    state.calls.find((call) => call.method === 'POST').body.expectedRevision,
   ).toBe(4)
   await review
     .getByRole('button', { name: 'Use current revision and keep my edits' })
@@ -561,9 +639,12 @@ test('a newer journey does not silently rebase a local company draft; conflicts 
     .poll(() => state.current.setup.industry)
     .toBe('My local company draft')
   expect(
-    state.calls.filter((call) => call.method === 'PATCH').at(-1).body
+    state.calls.filter((call) => call.method === 'POST').at(-1).body
       .expectedRevision,
   ).toBe(5)
+  expect(
+    state.calls.filter((call) => call.method !== 'GET').map((call) => call.path),
+  ).toEqual(['/onboarding/setup/finish', '/onboarding/setup/finish'])
 })
 
 test('an existing member goes to the workspace without owner onboarding or billing reads', async ({
@@ -696,49 +777,66 @@ test('a provisioning lock preserves the local draft and stops autosave and Finis
   expect(state.calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
 })
 
-test('an interrupted Finish can resume a committed completion without editing or completing again', async ({
+test('a Finish whose answer was lost is sent again unchanged, with the fields locked meanwhile', async ({
   page,
 }) => {
+  let attempts = 0
   const state = await mockFlow(
     page,
     journey({
       nextAction: 'complete_company',
       setup: { ...completeSetup, complete: false },
     }),
-    async ({ path, request, reply, state }) => {
-      if (path === '/onboarding/setup/complete') {
-        expect(request.postDataJSON()).toEqual({ expectedRevision: 4 })
+    async ({ path, route, reply, state }) => {
+      if (path !== '/onboarding/setup/finish') return false
+      if (++attempts === 1) {
+        // The save happened on the server, but its answer never arrived.
         state.current = journey({
           nextAction: 'review_and_start',
           setup: { ...completeSetup, complete: true, revision: 5 },
         })
-        state.fail = true
-        await reply(state.current.setup)
+        await route.fulfill({
+          status: 503,
+          json: {
+            error: { code: 'SERVICE_UNAVAILABLE', message: 'Try later.' },
+          },
+        })
         return true
       }
-      return false
+      await reply({ setup: state.current.setup, journey: state.current })
+      return true
     },
   )
   await page.goto('/setup')
+  const industry = page.getByLabel('Industry', { exact: true })
+  await industry.fill('Education')
   await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
+  await expect(page.getByRole('alert').first()).toContainText(
+    'We could not confirm that your details were saved.',
+  )
   const retry = page.getByRole('button', {
     name: 'Try again',
     exact: true,
   })
   await expect(retry).toBeEnabled()
-  state.fail = false
+  // The same request must go again, so the fields cannot change before it.
+  await expect(industry).toBeDisabled()
   await retry.click()
   await expect(
     page.getByRole('button', { name: 'Start subscription', exact: true }),
   ).toBeDisabled()
-  expect(
-    state.calls.filter((call) => call.path === '/onboarding/setup/complete'),
-  ).toHaveLength(1)
+  const finishes = state.calls.filter(
+    (call) => call.path === '/onboarding/setup/finish',
+  )
+  expect(finishes).toHaveLength(2)
+  expect(finishes[1].body).toEqual(finishes[0].body)
+  expect(finishes[0].body.expectedRevision).toBe(4)
+  expect(finishes[0].body.industry).toBe('Education')
   expect(
     state.calls
       .filter((call) => call.method !== 'GET')
       .map((call) => call.path),
-  ).toEqual(['/onboarding/setup/complete'])
+  ).toEqual(['/onboarding/setup/finish', '/onboarding/setup/finish'])
 })
 
 test('a prepared workspace with pending Checkout offers delayed recovery of the original session', async ({
@@ -1040,8 +1138,11 @@ test('automatic checks stop at their budget and a manual check restarts bounded 
       )
       .toBe(true)
   await waitForPollOwner()
+  // The box holds the number and a small caption under it.
+  const shows = (quantity) => new RegExp(`^${quantity}\\s*Seats`)
+  // About 3s, 6s, 12s… and never more than five minutes apart: eight checks.
   for (const [index, delay] of [
-    64000, 124000, 244000, 304000, 304000, 304000,
+    4500, 7500, 13500, 25500, 49500, 97500, 193500, 301500,
   ].entries()) {
     state.current = {
       ...state.current,
@@ -1050,26 +1151,26 @@ test('automatic checks stop at their budget and a manual check restarts bounded 
     await page.clock.fastForward(delay)
     await expect.poll(() => state.calls.length).toBe(index + 2)
     // Wait for the response to render before advancing the next timer.
-    await expect(seats).toHaveText(String(index + 2))
-    if (index < 5) await waitForPollOwner()
+    await expect(seats).toHaveText(shows(index + 2))
+    if (index < 7) await waitForPollOwner()
   }
   await expect(
     page.getByText(/Automatic checks have paused after several attempts/),
   ).toBeVisible()
   await page.clock.fastForward(600000)
-  expect(state.calls).toHaveLength(7)
+  expect(state.calls).toHaveLength(9)
   state.current = {
     ...state.current,
-    billing: { ...state.current.billing, quantity: 8 },
+    billing: { ...state.current.billing, quantity: 10 },
   }
   await page
     .getByRole('button', { name: 'Check current status', exact: true })
     .click()
-  await expect.poll(() => state.calls.length).toBe(8)
-  await expect(seats).toHaveText('8')
+  await expect.poll(() => state.calls.length).toBe(10)
+  await expect(seats).toHaveText(shows(10))
   await waitForPollOwner()
-  await page.clock.fastForward(64000)
-  await expect.poll(() => state.calls.length).toBe(9)
+  await page.clock.fastForward(4500)
+  await expect.poll(() => state.calls.length).toBe(11)
   expect(state.calls.every((call) => call.method === 'GET')).toBe(true)
 })
 
@@ -1161,7 +1262,7 @@ test('two tabs for the same account share one automatic journey poll owner', asy
   ).toBeVisible()
   await secondPage.clock.fastForward(64000)
   expect(second.calls).toHaveLength(1)
-  await page.clock.fastForward(64000)
+  await page.clock.fastForward(4500)
   await expect.poll(() => first.calls.length).toBe(2)
   expect(second.calls).toHaveLength(1)
   expect(
@@ -1269,42 +1370,36 @@ test('a company save refused for a stale sign-in is sent again after one refresh
       setup: { ...completeSetup, complete: false },
     }),
     async ({ path, request, route, reply, state }) => {
-      if (path === '/onboarding/setup' && request.method() === 'PATCH') {
-        saves.push({
-          body: request.postDataJSON(),
-          authorization: request.headers().authorization,
-        })
-        if (saves.length === 1) {
-          await route.fulfill({
-            status: 401,
-            json: {
-              error: {
-                code: 'UNAUTHENTICATED',
-                message: 'A valid access token is required',
-              },
+      if (path !== '/onboarding/setup/finish') return false
+      saves.push({
+        body: request.postDataJSON(),
+        authorization: request.headers().authorization,
+      })
+      if (saves.length === 1) {
+        await route.fulfill({
+          status: 401,
+          json: {
+            error: {
+              code: 'UNAUTHENTICATED',
+              message: 'A valid access token is required',
             },
-          })
-          return true
-        }
-        const { expectedRevision, ...fields } = request.postDataJSON()
-        state.current.setup = {
+          },
+        })
+        return true
+      }
+      const { expectedRevision, ...fields } = request.postDataJSON()
+      state.current = {
+        ...state.current,
+        nextAction: 'review_and_start',
+        setup: {
           ...state.current.setup,
           ...fields,
           revision: expectedRevision + 1,
-        }
-        await reply(state.current.setup)
-        return true
+          complete: true,
+        },
       }
-      if (path === '/onboarding/setup/complete') {
-        state.current = {
-          ...state.current,
-          nextAction: 'review_and_start',
-          setup: { ...state.current.setup, complete: true, revision: 6 },
-        }
-        await reply(state.current.setup)
-        return true
-      }
-      return false
+      await reply({ setup: state.current.setup, journey: state.current })
+      return true
     },
   )
   await page.route(

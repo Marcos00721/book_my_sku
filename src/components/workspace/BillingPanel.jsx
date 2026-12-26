@@ -26,16 +26,20 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
   const billing = snapshot ? { data: snapshot.billing } : billingResource
   const waiting =
     snapshot &&
-    ['wait_billing', 'wait_provisioning', 'contact_support'].includes(
+    ['wait_platform', 'wait_billing', 'wait_provisioning', 'contact_support'].includes(
       snapshot.nextAction,
     )
+  // A subscription account in setup: the page follows the server by itself,
+  // so it has no refresh button and an unfinished payment reopens in one click.
+  const subscriptionSetup = snapshot?.billing?.flowVersion === 4
+  const [leaving, setLeaving] = useState(false)
   const [busyAction, setBusyAction] = useState(null)
   const [error, setError] = useState(null)
   const [recovery, setRecovery] = useState(null)
   const [canceling, setCanceling] = useState(false)
   const reconcileLocked = useRef(false)
   const autoRefreshDone = useRef(false)
-  const busy = Boolean(busyAction)
+  const busy = Boolean(busyAction) || leaving
   const reloadOffer = offerResource.reload
   const reloadBilling = billingResource.reload
   const reload = useCallback(() => {
@@ -58,13 +62,18 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
         {},
         { idempotent: false },
       )
-      if (action === 'recovery')
-        setRecovery({
-          ...result,
-          paymentUrl: result.paymentUrl
-            ? paymentDestination(result.paymentUrl)
-            : null,
-        })
+      if (action === 'recovery') {
+        const paymentUrl = result.paymentUrl
+          ? paymentDestination(result.paymentUrl)
+          : null
+        if (subscriptionSetup && paymentUrl) {
+          // The original payment page, checked above, opens straight away.
+          setLeaving(true)
+          window.location.assign(paymentUrl)
+          return
+        }
+        setRecovery({ ...result, paymentUrl })
+      }
       reload()
     } catch (failure) {
       setError(failure)
@@ -73,7 +82,7 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
       reconcileLocked.current = false
       setBusyAction(null)
     }
-  }, [path, reload])
+  }, [path, reload, subscriptionSetup])
   // Workspace billing page: sync once on open so writes unlock without a
   // manual click. Setup waiting states keep refresh disabled/manual.
   useEffect(() => {
@@ -131,7 +140,15 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
   // Before the first payment there is nothing to refresh during setup.
   const readyToPay =
     Boolean(snapshot) && offer.data.state === 'available' && status.status === 'not_started'
-  const showToolbar = !readyToPay || busy || waiting || Boolean(recovery)
+  const canRecover =
+    offer.data.state === 'billing_started' &&
+    !['card_ready', 'active', 'trialing', 'canceled'].includes(status.status) &&
+    !status.cancellation?.state &&
+    !waiting &&
+    recovery?.state !== 'support_required'
+  const showToolbar = subscriptionSetup
+    ? canRecover || busy
+    : !readyToPay || busy || waiting || Boolean(recovery)
   const showRecovery =
     recovery &&
     !status.cancellation?.state &&
@@ -189,7 +206,10 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
           reload={reload}
         />
       ) : (
-        <BillingOverview status={status} pendingRecovery={pendingRecovery} />
+        <BillingOverview
+          status={status}
+          pendingRecovery={pendingRecovery || subscriptionSetup}
+        />
       )}
       {showRecovery &&
         !(pendingRecovery && recovery.state === 'processing') && (
@@ -218,12 +238,18 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
         )}
       {showToolbar && <div className="billing-toolbar">
         <div className="billing-toolbar-copy">
-          <h3>Billing status</h3>
-          <p className="muted">Refresh to check the latest payment confirmation.</p>
+          <h3>{subscriptionSetup ? 'Your payment is not finished' : 'Billing status'}</h3>
+          <p className="muted">
+            {subscriptionSetup
+              ? 'Continue on the same secure Stripe page. No new payment is started.'
+              : 'Refresh to check the latest payment confirmation.'}
+          </p>
           {(busy || waiting) && (
             <p className="billing-check-status" aria-live="polite">
               <RefreshCw size={14} className="spin" aria-hidden="true" />
-              {busyAction === 'recovery'
+              {leaving
+                ? 'Opening your payment page…'
+                : busyAction === 'recovery'
                 ? 'Recovering existing billing setup…'
                 : busyAction === 'refresh'
                   ? 'Checking billing status…'
@@ -235,33 +261,34 @@ export function BillingPanel({ applicationId, changed, snapshot }) {
           className="actions billing-actions"
           aria-busy={busy || undefined}
         >
-          <Action
-            variant="secondary"
-            disabled={busy || waiting}
-            onClick={() => reconcile('refresh')}
-          >
-            <RefreshCw
-              size={15}
-              className={busyAction === 'refresh' || waiting ? 'spin' : undefined}
-              aria-hidden="true"
-            />
-            {busyAction === 'refresh' ? 'Checking…' : 'Refresh billing status'}
-          </Action>
-          {offer.data.state === 'billing_started' &&
-            !['card_ready', 'active', 'trialing', 'canceled'].includes(status.status) &&
-            !status.cancellation?.state &&
-            !waiting &&
-            recovery?.state !== 'support_required' && (
-              <Action
-                variant="secondary"
-                disabled={busy}
-                onClick={() => reconcile('recovery')}
-              >
-                {busyAction === 'recovery'
+          {!subscriptionSetup && (
+            <Action
+              variant="secondary"
+              disabled={busy || waiting}
+              onClick={() => reconcile('refresh')}
+            >
+              <RefreshCw
+                size={15}
+                className={busyAction === 'refresh' || waiting ? 'spin' : undefined}
+                aria-hidden="true"
+              />
+              {busyAction === 'refresh' ? 'Checking…' : 'Refresh billing status'}
+            </Action>
+          )}
+          {canRecover && (
+            <Action
+              variant={subscriptionSetup ? 'primary' : 'secondary'}
+              disabled={busy}
+              onClick={() => reconcile('recovery')}
+            >
+              {subscriptionSetup
+                ? busy ? 'Opening your payment page…' : 'Continue payment'
+                : busyAction === 'recovery'
                   ? 'Recovering…'
                   : 'Resume payment / recover'}
-              </Action>
-            )}
+              {subscriptionSetup && <ExternalLink size={15} />}
+            </Action>
+          )}
         </div>
       </div>}
       {pendingRecovery && (

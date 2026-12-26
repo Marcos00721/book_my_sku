@@ -25,6 +25,8 @@ export function SetupCelebration({
   continueLabel = 'Continue',
   autoAdvanceMs = 2200,
   steps = null,
+  // false: the screen moves on by itself and offers no button.
+  showContinue = true,
 }) {
   const reduceMotion = useReducedMotion()
 
@@ -132,7 +134,7 @@ export function SetupCelebration({
           })}
         </ol>
       ) : null}
-      {onContinue ? (
+      {onContinue && showContinue ? (
         <button type="button" className="button" onClick={onContinue}>
           {continueLabel}
         </button>

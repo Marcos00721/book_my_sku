@@ -773,40 +773,25 @@ test('dark workspace action and theme icons stay visible before hover', async ({
   expect(await contrastRatio(action.locator('svg'), 'stroke')).toBeGreaterThanOrEqual(3)
 })
 
-test('company setup saves and completes with the returned revision and no storage selector', async ({
+test('company setup saves and completes in one request and has no storage selector', async ({
   page,
 }) => {
   const snapshot = await mockSetup(page)
-  let patch, completion
-  await page.route('**/onboarding/setup', (route) => {
-    if (route.request().method() !== 'PATCH') return route.fallback()
-    patch = route.request().postDataJSON()
+  const writes = []
+  let finish
+  await page.route('**/onboarding/setup/**', (route) => {
+    writes.push(new URL(route.request().url()).pathname.replace('/api/v1', ''))
+    finish = route.request().postDataJSON()
     snapshot.setup = {
       ...snapshot.setup,
-      industry: patch.industry,
-      asiNumber: patch.asiNumber,
-      address: patch.address,
+      industry: finish.industry,
+      address: finish.address,
       revision: 1,
+      complete: true,
     }
-    return route.fulfill({
-      json: {
-        data: {
-          revision: 1,
-          address: patch.address,
-          industry: patch.industry,
-          asiNumber: patch.asiNumber,
-          complete: false,
-          locked: false,
-        },
-      },
-    })
-  })
-  await page.route('**/onboarding/setup/complete', (route) => {
-    completion = route.request().postDataJSON()
-    snapshot.setup = { ...snapshot.setup, revision: 2, complete: true }
     snapshot.nextAction = 'await_offer'
     return route.fulfill({
-      json: { data: { revision: 2, complete: true, locked: false } },
+      json: { data: { setup: snapshot.setup, journey: snapshot } },
     })
   })
   await page.goto('/setup')
@@ -818,19 +803,17 @@ test('company setup saves and completes with the returned revision and no storag
     .fill('1 Example Road')
   await page.getByLabel('City', { exact: true }).fill('Jaipur')
   await page.getByLabel('Postal code', { exact: true }).fill('302001')
-  await page
-    .getByRole('combobox', { name: 'Country', exact: true })
-    .selectOption('IN')
-  await page
-    .getByRole('combobox', { name: 'State', exact: true })
-    .selectOption('IN-RJ')
+  await page.getByRole('button', { name: 'Country', exact: true }).click()
+  await page.getByRole('option', { name: 'India', exact: true }).click()
+  await page.getByRole('button', { name: 'State', exact: true }).click()
+  await page.getByRole('option', { name: 'Rajasthan', exact: true }).click()
   await page.getByRole('button', { name: 'Save and continue', exact: true }).click()
-  await expect.poll(() => completion?.expectedRevision).toBe(1)
-  expect(patch.expectedRevision).toBe(0)
-  expect(patch.address.country).toBe('IN')
-  expect(patch.address.stateCode).toBe('IN-RJ')
-  expect(patch.address).not.toHaveProperty('region')
-  expect(patch).not.toHaveProperty('mode')
+  await expect.poll(() => finish?.expectedRevision).toBe(0)
+  expect(writes).toEqual(['/onboarding/setup/finish'])
+  expect(finish.address.country).toBe('IN')
+  expect(finish.address.stateCode).toBe('IN-RJ')
+  expect(finish.address).not.toHaveProperty('region')
+  expect(finish).not.toHaveProperty('mode')
   await expect(page.getByLabel(/database|storage/i)).toHaveCount(0)
 })
 

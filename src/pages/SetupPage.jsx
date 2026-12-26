@@ -10,7 +10,7 @@ import { getAuthClient } from "../services/auth";
 import { createOnboardingCoordinator } from "../services/onboardingCoordinator";
 import { ConflictReview } from "../components/workspace/RecordTools";
 import { Navigate } from "react-router-dom";
-import { ArrowRight, CheckCircle2, Pencil } from "lucide-react";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { BrandMark } from "../components/auth/BrandMark";
 import { PageLoader } from "../components/common/Loader";
 import { ButtonLink } from "../components/common/ButtonLink";
@@ -19,6 +19,7 @@ import { GeographyFields } from "../components/workspace/GeographyFields";
 import { CheckoutTerms } from "../components/workspace/CheckoutTerms";
 import { PaymentHandoff } from "../components/workspace/PaymentHandoff";
 import { SetupCelebration } from "../components/workspace/SetupCelebration";
+import { SetupWaiting } from "../components/workspace/SetupWaiting";
 import { SetupStepper } from "../components/workspace/SetupStepper";
 import { CatalogSyncStep } from "../components/workspace/CatalogSyncStep";
 import { setupStepFromJourney } from "../utils/setupProgress";
@@ -65,6 +66,43 @@ function paymentCelebrationSteps(action, billing) {
   ];
 }
 
+// Steps the server finishes by itself; the page only looks again.
+const AUTOMATIC_WAITS = [
+  "wait_platform",
+  "wait_provisioning",
+  "wait_billing",
+  "refresh_billing",
+];
+
+// What a subscription account sees while the server works. No button: the
+// page checks again by itself and moves on.
+function waitingCopy(action, billing, paid) {
+  if (action === "wait_platform")
+    return {
+      title: "Checking that everything is ready",
+      text: "This usually takes a few seconds. This page moves on by itself.",
+    };
+  if (billing?.cancellation?.state === "pending")
+    return {
+      title: "Cancelling your subscription",
+      text: "This page updates by itself when it is done.",
+    };
+  if (paid || billing?.activationRecovery?.state === "retry_pending")
+    return {
+      title: "Payment received",
+      text: "We are opening your workspace. This page moves on by itself, and you do not need to pay again.",
+    };
+  if (action === "wait_provisioning")
+    return {
+      title: "Setting up your workspace",
+      text: "This usually takes a few seconds. This page moves on by itself.",
+    };
+  return {
+    title: "Checking your payment",
+    text: "We are checking with Stripe. This usually takes a few seconds, and this page moves on by itself.",
+  };
+}
+
 // The one active workspace this person owns, where catalog sync can be saved.
 function ownedActiveWorkspace(workspaces) {
   const owned = (workspaces?.items || []).filter(
@@ -107,14 +145,25 @@ function SetupJourney({ journey }) {
     ? current.billing.flowVersion === 4
     : current.offer?.checkoutMode === 'subscription';
   const opensWorkspace = ["open_workspace", "choose_workspace"].includes(action);
-  // Once a workspace is active, journey omits billing. Read its authoritative
-  // status before celebrating a Checkout return or a live setup transition.
+  // The last billing answer this page received. Once a workspace is active the
+  // journey leaves billing out; a payment this page already saw confirmed
+  // needs no second read (and no loading screen) when the workspace opens.
+  const [knownBilling, setKnownBilling] = useState(current.billing);
+  if (current.billing && current.billing !== knownBilling)
+    setKnownBilling(current.billing);
+  const paidBefore =
+    !current.billing && opensWorkspace && knownBilling?.billingEligible === true
+      ? knownBilling
+      : null;
+  // Otherwise read its authoritative status before celebrating a Checkout
+  // return or a live setup transition.
   const returnedBilling = useResource(
     celebrationAllowed &&
     !celebrationDismissed &&
     !assistedGrant &&
     opensWorkspace &&
     !current.billing &&
+    !paidBefore &&
     current.application?.status === "approved"
       ? `/applications/${current.application.id}/billing`
       : null,
@@ -126,11 +175,24 @@ function SetupJourney({ journey }) {
     enabled: !assistedGrant && (subscriptionCheckout || returnedBilling.data?.flowVersion === 4),
     accept: journey.accept,
   });
-  const confirmedBilling = checkoutRefresh.billing || current.billing || returnedBilling.data;
+  const confirmedBilling =
+    checkoutRefresh.billing || current.billing || returnedBilling.data || paidBefore;
   const paymentConfirmed = confirmedBilling?.billingEligible === true;
+  const subscriptionFlow =
+    subscriptionCheckout ||
+    (returnedBilling.data || paidBefore)?.flowVersion === 4;
+  const needsSupport = ["contact_support", "support_required"].includes(action);
+  const automaticWait = AUTOMATIC_WAITS.includes(action);
   const celebratingPayment =
     celebrationAllowed && !celebrationDismissed && !assistedGrant &&
     paymentConfirmed && !journey.error && !checkoutRefresh.pending && !checkoutRefresh.error;
+  // After a subscription payment the server opens the workspace by itself, so
+  // the confirmation stays on screen, without a button, until it is open.
+  const holdCelebration = subscriptionFlow && automaticWait;
+  // Someone who already watched the confirmation while waiting moves on sooner.
+  const [waitedOnCelebration, setWaitedOnCelebration] = useState(false);
+  if (celebratingPayment && holdCelebration && !waitedOnCelebration)
+    setWaitedOnCelebration(true);
   const finishPaymentCelebration = useCallback(() => {
     setCelebrationDismissed(true);
     setHandoff(null);
@@ -190,11 +252,20 @@ function SetupJourney({ journey }) {
     ["checkout_creating", "checkout_pending"].includes(
       current.billing?.status,
     );
+  // A subscription account waiting on the server, outside the first workspace
+  // preparation (which has its own "what comes next" panel).
+  const waitingPanel =
+    subscriptionCheckout &&
+    current.setup?.complete &&
+    automaticWait &&
+    current.offer?.state !== "preparing"
+      ? waitingCopy(action, current.billing, paymentConfirmed)
+      : null;
   const activeStep =
     showCatalogSync
       ? "catalog"
       : celebratingPayment
-      ? "payment"
+      ? subscriptionFlow ? "workspace" : "payment"
       : (paymentConfirmed || assistedGrant) && current.setup?.complete
         ? "workspace"
         : wizardPhase === "payment" || (resumeCheckout && current.setup?.complete)
@@ -229,9 +300,12 @@ function SetupJourney({ journey }) {
               Workspace
             </ButtonLink>
           )}
-          <Action variant="secondary" onClick={journey.reload}>
-            Check current status
-          </Action>
+          {/* While the page checks by itself, a button would only add a click. */}
+          {!(subscriptionFlow && journey.checking) && (
+            <Action variant="secondary" onClick={journey.reload}>
+              Check current status
+            </Action>
+          )}
         </div>
       </header>
       <PageHeader
@@ -248,9 +322,9 @@ function SetupJourney({ journey }) {
           status manually, or contact support if billing remains pending.
         </p>
       )}
-      {["contact_support", "support_required"].includes(action) && (
+      {needsSupport && (
         <p className="notice">
-          {current.platform?.reason === "PLATFORM_NOT_READY"
+          {current.platform?.ready === false && current.platform.reason
             ? "Workspace setup is temporarily unavailable. Your saved company details are preserved. Contact support or check the current status again."
             : "Your workspace needs support review. Your saved company details are preserved."}
           {paymentConfirmed ? " Your confirmed payment remains in place." : ""}
@@ -268,12 +342,17 @@ function SetupJourney({ journey }) {
       {celebratingPayment ? (
         <section className="panel setup-step-panel">
           <SetupCelebration
-            title={subscriptionCheckout || returnedBilling.data?.flowVersion === 4 ? 'Subscription confirmed' : 'Payment confirmed'}
-            description="Thank you! Here’s what happens next."
+            title={subscriptionFlow ? 'Subscription confirmed' : 'Payment confirmed'}
+            description={
+              holdCelebration
+                ? "Thank you! Your workspace opens by itself in a moment."
+                : "Thank you! Here’s what happens next."
+            }
             steps={paymentCelebrationSteps(action, confirmedBilling)}
             continueLabel="Continue to workspace"
-            autoAdvanceMs={PAYMENT_CELEBRATION_MS}
-            onContinue={finishPaymentCelebration}
+            showContinue={!subscriptionFlow}
+            autoAdvanceMs={waitedOnCelebration ? 1200 : PAYMENT_CELEBRATION_MS}
+            onContinue={holdCelebration ? undefined : finishPaymentCelebration}
           />
         </section>
       ) : null}
@@ -285,7 +364,6 @@ function SetupJourney({ journey }) {
                 key={current.actorId}
                 actorId={current.actorId}
                 setup={current.setup}
-                snapshot={current}
                 organization={current.provisioning}
                 nextAction={action}
                 subscriptionCheckout={subscriptionCheckout}
@@ -325,6 +403,10 @@ function SetupJourney({ journey }) {
             Review assisted billing
           </ButtonLink>
         </section>
+      ) : waitingPanel ? (
+        <div className="setup-step-panel">
+          <SetupWaiting title={waitingPanel.title}>{waitingPanel.text}</SetupWaiting>
+        </div>
       ) : current.application?.status === "approved" &&
         (!subscriptionCheckout || current.setup?.complete) &&
         current.billing &&
@@ -348,7 +430,6 @@ function SetupJourney({ journey }) {
 function CompanySetup({
   actorId,
   setup,
-  snapshot,
   organization,
   nextAction,
   subscriptionCheckout,
@@ -389,20 +470,17 @@ function CompanySetup({
       setup.complete &&
       !["prepared", "active"].includes(organization?.status) &&
       organization?.provisioning?.state !== "in_progress");
-  const sectionTitle =
-    wizardPhase === "payment"
+  const completed = (setup.locked || setup.complete) && !editing;
+  const compactSummary = completed && subscriptionCheckout && !organization?.failureCode;
+  // The short summary card only ever shows the saved company, so it keeps
+  // that name whichever step is active.
+  const sectionTitle = compactSummary
+    ? "Company details"
+    : wizardPhase === "payment"
       ? "Payment"
       : wizardPhase === "workspace" && !editing
         ? "Workspace"
         : "Company details";
-  const completed = (setup.locked || setup.complete) && !editing;
-  const compactSummary = completed && subscriptionCheckout && !organization?.failureCode;
-  const canEdit = !setup.locked && nextAction !== "contact_support";
-  const editDisabled = mutation.pending || mutation.uncertain || preparation.pending || preparation.uncertain;
-  function editCompany() {
-    onWizardPhaseChange?.("company");
-    setEditing(true);
-  }
   return (
     <section className={`panel${compactSummary ? ' setup-company-summary' : ''}`}>
       <div className="section-heading">
@@ -419,12 +497,6 @@ function CompanySetup({
           <Status value={sectionTitle === "Workspace"
             ? organization?.status || "pending"
             : setup.complete ? "complete" : "in progress"} />
-          {compactSummary && canEdit && (
-            <Action variant="text-button" disabled={editDisabled} onClick={editCompany}>
-              <Pencil size={15} aria-hidden="true" />
-              Edit company details
-            </Action>
-          )}
         </div>
       </div>
       {compactSummary ? (
@@ -454,8 +526,8 @@ function CompanySetup({
           <div className="actions">
             {nextAction === "wait_provisioning" ? (
               <p className="notice">
-                Your workspace is being prepared. Status checks run with bounded
-                backoff; you can also check the current status above.
+                Your workspace is being prepared. This page checks again by
+                itself.
               </p>
             ) : organization?.status === "active" ? (
               <p className="notice">
@@ -479,22 +551,12 @@ function CompanySetup({
                 <ArrowRight size={16} />
               </Action>
             ) : null}
-            {canEdit && (
-              <Action
-                variant="secondary"
-                disabled={editDisabled}
-                onClick={editCompany}
-              >
-                Edit company details
-              </Action>
-            )}
           </div>
         </>
       ) : (
         <CompanyForm
           actorId={actorId}
           setup={setup}
-          snapshot={snapshot}
           readOnly={setup.locked}
           applicationId={applicationId}
           paymentPreview={paymentPreview}
@@ -502,7 +564,9 @@ function CompanySetup({
           wizardPhase={wizardPhase}
           onWizardPhaseChange={onWizardPhaseChange}
           saved={(nextJourney, paymentRequest) => {
-            setEditing(false);
+            // Details the server still finds incomplete stay open for editing.
+            if (!nextJourney?.setup || nextJourney.setup.complete)
+              setEditing(false);
             changed(nextJourney, paymentRequest);
           }}
         />
@@ -514,7 +578,6 @@ function CompanySetup({
 function CompanyForm({
   actorId,
   setup,
-  snapshot,
   readOnly,
   saved,
   applicationId,
@@ -536,7 +599,6 @@ function CompanyForm({
 
   const [coordinator, setCoordinator] = useState(null)
   const factory = useRef(null)
-  const initialSetup = useRef(setup)
   const subjectId = useRef(null)
   const [acceptedPayment, setAcceptedPayment] = useState('')
   const [redirectingToPayment, setRedirectingToPayment] = useState(false)
@@ -607,9 +669,7 @@ function CompanyForm({
         subjectId.current = subject
         factory.current = (reviewed) => {
           let seed = reviewed
-          const baseline = reviewed || initialSetup.current
           return createOnboardingCoordinator({
-            allowCompletedEdits: baseline.complete && !baseline.locked,
             actorId,
             currentActorId: () => (active ? actorId : null),
             withLock: async (name, task) => {
@@ -701,13 +761,28 @@ function CompanyForm({
     setState({ pending: true, error: null, uncertain: false })
     try {
       const values = form.getValues()
+      // After an unclear result the same request is sent again, unchanged.
       if (!state.uncertain) coordinator.edit(companySetupPayload(values))
-      // The screen already shows the current journey, so Finish need not read
-      // it again first. After an unclear result it reads a fresh one.
-      const journey = await coordinator.finish(
-        state.uncertain ? undefined : snapshot,
-      )
+      // One request saves the fields, completes the setup and brings back
+      // the next step.
+      const journey = await coordinator.finish()
       form.reset(values)
+      const missing = journey.setup && !journey.setup.complete
+      if (missing) {
+        // Saved, but the server still needs something: say so on the fields.
+        const blockers = { fields: journey.setup.blockers }
+        if (steppedPayment) onWizardPhaseChange?.('company')
+        setState({
+          pending: false,
+          error: companySetupFieldErrors(blockers).length
+            ? null
+            : new Error('Some company details are still missing. Check the form and try again.'),
+          uncertain: false,
+        })
+        saved(journey, null)
+        showFieldErrors(blockers)
+        return
+      }
       const paymentRequest =
         applicationId &&
         subjectId.current &&
@@ -724,7 +799,10 @@ function CompanyForm({
       saved(journey, paymentRequest)
     } catch (error) {
       setRedirectingToPayment(false)
-      const uncertain = !error.status || error.status >= 500
+      const uncertain =
+        error.code === 'FINISH_STATUS_REQUIRED' ||
+        !error.status ||
+        error.status >= 500
       // Company field problems belong on the company step; keep uncertain
       // payment retries on the payment step.
       if (steppedPayment && !uncertain) onWizardPhaseChange?.('company')

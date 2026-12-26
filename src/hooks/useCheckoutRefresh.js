@@ -9,8 +9,11 @@ export function useCheckoutRefresh({ snapshot, returned, enabled, accept }) {
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState({ key: null, pending: false, error: null })
   const applicationId = snapshot.application?.id
+  // The server asks for a refresh when its payment check has gone stale. One
+  // request answers each such check: the time of the check is part of the
+  // key, so a later stale check is refreshed again but the same one never twice.
   const reason = returned ? 'return' : snapshot.nextAction === 'refresh_billing'
-    ? `refresh:${snapshot.billing?.revision ?? snapshot.billing?.status}` : null
+    ? `refresh:${snapshot.billing?.revision ?? snapshot.billing?.status}:${snapshot.billing?.checkedAt ?? ''}` : null
   const key = enabled && applicationId && reason
     ? `${snapshot.actorId}:${applicationId}:${reason}:${attempt}`
     : null
