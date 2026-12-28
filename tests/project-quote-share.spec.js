@@ -195,12 +195,17 @@ test('sending by email makes the quote final and queues one email from your own 
   await page.getByRole('button', { name: 'Send by email' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Send the quote by email' })
-  await expect(dialog.getByRole('textbox', { name: 'From' })).toHaveValue(/Alex Smith <alex@promo\.test>/)
+  // The same compose window as the Email tab: it sits in the corner and the page stays usable.
+  await expect(dialog.getByRole('combobox', { name: 'From' })).toContainText('Alex Smith <alex@promo.test>')
+  await expect(dialog.getByText('Quote PDF', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Minimize', exact: true })).toBeVisible()
   // The contacts list has no email for this contact, so the user types it.
-  await dialog.getByRole('button', { name: 'Send quote' }).click()
-  await expect(dialog.getByText('Enter the client’s email address.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(dialog.getByText('Add your client’s email address in To.')).toBeVisible()
   await dialog.getByRole('textbox', { name: 'To' }).fill('morgan@acme.test')
-  await dialog.getByRole('button', { name: 'Send quote' }).click()
+  await dialog.getByRole('button', { name: 'Cc', exact: true }).click()
+  await dialog.getByRole('textbox', { name: 'Cc' }).fill('Sam Buyer <sam@acme.test>')
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click()
 
   await expect(notice(page, 'Quote QTE-ABCD1234 is on its way to your client.')).toBeVisible()
   const send = lastRequest(requests, 'POST', `${quoteUrl}/send`)
@@ -210,6 +215,8 @@ test('sending by email makes the quote final and queues one email from your own 
     message: { to: [{ address: 'morgan@acme.test', displayName: 'morgan@acme.test' }], subject: 'Your quote for Conference merchandise' },
     authorizeDispatch: true,
   })
+  expect(send.body.message.cc).toEqual([{ address: 'sam@acme.test', displayName: 'Sam Buyer' }])
+  expect(send.body.message).not.toHaveProperty('bcc')
   expect(send.body.message.text).toContain('Please find our quote attached.')
   expect(send.key).toMatch(/^[0-9a-f-]{36}$/)
   await expect(page.getByRole('region', { name: 'Shared quote' }).getByRole('heading', { name: 'QTE-ABCD1234' })).toBeVisible()
@@ -222,7 +229,7 @@ test('an email that was not queued can be tried again with the same request', as
   await page.getByRole('button', { name: 'Send by email' }).click()
   const dialog = page.getByRole('dialog', { name: 'Send the quote by email' })
   await dialog.getByRole('textbox', { name: 'To' }).fill('morgan@acme.test')
-  await dialog.getByRole('button', { name: 'Send quote' }).click()
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(dialog.getByText(/Quote QTE-ABCD1234 is ready, but the email wasn’t sent\. The PDF is still being prepared\./)).toBeVisible()
 
   await dialog.getByRole('button', { name: 'Try again' }).click()

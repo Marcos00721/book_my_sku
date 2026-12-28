@@ -343,3 +343,113 @@
 @media (prefers-reduced-motion: reduce) {
   .quote-charge-pill { transition: none; }
 }
+
+/* ---------- The quote as the client reads it (QuoteDocument) ----------
+   One sheet, shown in the staff preview, on the shared quote and on the client's link page.
+   It follows its own width, not the screen's, because it also sits inside dialogs and cards. */
+.quote-doc { container: quote-doc / inline-size; display: grid; gap: var(--space-lg); padding: clamp(var(--space-md), 3.5cqi + .5rem, var(--space-xl));
+  border: 1px solid rgb(var(--color-border-subtle)); border-top: 4px solid rgb(var(--color-primary)); border-radius: var(--radius-lg);
+  background: rgb(var(--color-surface)); color: rgb(var(--color-text-base)); font-size: .9375rem; text-align: left; }
+.quote-doc h3, .quote-doc h4, .quote-doc p { margin: 0; }
+
+.quote-doc-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-md) var(--space-lg);
+  padding-bottom: var(--space-lg); border-bottom: 1px solid rgb(var(--color-border-subtle)); }
+.quote-doc-issuer { display: flex; align-items: flex-start; gap: var(--space-md); min-width: 0; }
+.quote-doc-issuer > div, .quote-doc-id { display: grid; gap: .125rem; align-content: start; min-width: 0; }
+.quote-doc-issuer strong { font-size: 1.25rem; line-height: 1.25; overflow-wrap: anywhere; }
+.quote-doc-issuer > div > span, .quote-doc-id > span { color: rgb(var(--color-text-muted)); font-size: .8125rem; overflow-wrap: anywhere; }
+.quote-doc-monogram { display: grid; place-items: center; flex: 0 0 3rem; width: 3rem; height: 3rem; border-radius: var(--radius-md);
+  background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); font-size: 1.375rem; font-weight: 700; text-transform: uppercase; }
+.quote-doc-id { justify-items: end; text-align: right; }
+.quote-doc-id > .quote-doc-kicker { color: rgb(var(--color-primary-ink)); font-size: .75rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
+.quote-doc-id strong { font-size: 1.375rem; line-height: 1.2; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.quote-doc-id > .quote-doc-valid { display: inline-flex; align-items: center; gap: .375rem; margin-top: var(--space-xs); padding: .25rem .625rem;
+  border-radius: var(--radius-pill); background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); font-weight: 600; }
+
+.quote-doc-parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--space-md) var(--space-lg);
+  padding: var(--space-md) var(--space-lg); border-radius: var(--radius-md); background: rgb(var(--color-surface-muted) / .5); }
+.quote-doc-parties > div { display: grid; gap: .125rem; align-content: start; min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.quote-doc-parties h3, .quote-doc-notes h3 { margin-bottom: .25rem; color: rgb(var(--color-text-muted)); font-size: .6875rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.quote-doc-parties strong { font-size: 1rem; }
+
+.quote-doc-section { display: grid; gap: var(--space-sm); min-width: 0; }
+.quote-doc-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
+.quote-doc-section-head h3 { font-size: 1.0625rem; font-weight: 600; }
+.quote-doc-section-head span { color: rgb(var(--color-text-muted)); font-size: .8125rem; }
+
+.quote-doc-products { display: grid; gap: var(--space-md); margin: 0; padding: 0; list-style: none; }
+.quote-doc-product { overflow: hidden; border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); background: rgb(var(--color-surface)); }
+.quote-doc-product-head { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md); }
+.quote-doc-photo { display: grid; place-items: center; flex: 0 0 3.5rem; width: 3.5rem; height: 3.5rem; border-radius: var(--radius-md);
+  background: linear-gradient(135deg, rgb(var(--color-primary-soft)), rgb(var(--color-surface-muted))); color: rgb(var(--color-primary-ink)); }
+.quote-doc-product-title { flex: 1; min-width: 0; }
+.quote-doc-product-title h4 { font-size: 1.0625rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.quote-doc-product-title p { margin-top: .125rem; color: rgb(var(--color-text-muted)); font-size: .8125rem; }
+.quote-doc-product-amount { font-size: 1.125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Fixed columns, so the numbers line up from one product to the next. */
+.quote-doc-options { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .875rem; }
+.quote-doc-options th.is-number { width: 7.5rem; }
+.quote-doc-options th.is-number:nth-child(2) { width: 5rem; }
+.quote-doc-options th { padding: .5rem var(--space-md); background: rgb(var(--color-surface-muted) / .5); color: rgb(var(--color-text-muted));
+  font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-align: left; text-transform: uppercase; }
+.quote-doc-options td { padding: .625rem var(--space-md); border-top: 1px solid rgb(var(--color-border-subtle)); vertical-align: middle; }
+.quote-doc-options .is-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.quote-doc-options td:last-child { font-weight: 600; }
+.quote-doc-chips { display: flex; flex-wrap: wrap; gap: .375rem; }
+.quote-doc-chip { display: inline-flex; align-items: baseline; gap: .3125rem; padding: .125rem .5rem; border: 1px solid rgb(var(--color-border-subtle));
+  border-radius: var(--radius-pill); background: rgb(var(--color-surface-muted) / .45); font-size: .8125rem; font-weight: 500; overflow-wrap: anywhere; }
+.quote-doc-chip small { color: rgb(var(--color-text-muted)); font-size: .6875rem; font-weight: 400; }
+.quote-doc-code { display: block; margin-top: .25rem; color: rgb(var(--color-text-muted)); font-size: .75rem; }
+
+.quote-doc-extras { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid rgb(var(--color-border-subtle)); background: rgb(var(--color-primary-soft) / .28); }
+.quote-doc-extras.is-shared { overflow: hidden; border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
+.quote-doc-extras li { display: flex; align-items: center; gap: var(--space-sm); padding: .625rem var(--space-md); }
+.quote-doc-extras li + li { border-top: 1px dashed rgb(var(--color-border-subtle)); }
+.quote-doc-extra-icon { display: grid; place-items: center; flex: 0 0 1.75rem; width: 1.75rem; height: 1.75rem; border: 1px solid rgb(var(--color-primary) / .25);
+  border-radius: 50%; background: rgb(var(--color-surface)); color: rgb(var(--color-primary-ink)); }
+.quote-doc-extra-text { display: grid; flex: 1; min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.quote-doc-extra-text small { color: rgb(var(--color-text-muted)); font-size: .75rem; }
+.quote-doc-extra-amount { font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.quote-doc-extra-amount.is-included { padding: .125rem .5rem; border-radius: var(--radius-pill); background: rgb(var(--color-success-muted)); color: rgb(var(--color-success)); font-size: .75rem; }
+
+.quote-doc-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: var(--space-lg); align-items: start; }
+.quote-doc-notes { display: grid; gap: var(--space-xs); align-content: start; min-width: 0; }
+.quote-doc-terms { white-space: pre-wrap; font-size: .875rem; line-height: 1.6; overflow-wrap: anywhere; }
+.quote-doc-fine { color: rgb(var(--color-text-muted)); font-size: .75rem; }
+.quote-doc-totals { display: grid; margin: 0; overflow: hidden; border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); }
+.quote-doc-totals > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); padding: .625rem var(--space-md); font-size: .875rem; }
+.quote-doc-totals > div + div { border-top: 1px solid rgb(var(--color-border-subtle)); }
+.quote-doc-totals dt { color: rgb(var(--color-text-muted)); }
+.quote-doc-totals dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.quote-doc-totals > .quote-doc-total { align-items: center; padding: var(--space-md); border-top: 0; background: rgb(var(--color-primary)); color: rgb(var(--color-on-primary)); }
+.quote-doc-totals > .quote-doc-total dt { color: inherit; font-weight: 600; }
+.quote-doc-total dt small { display: block; font-size: .75rem; font-weight: 400; opacity: .85; }
+.quote-doc-totals > .quote-doc-total dd { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
+
+/* A narrow sheet (a phone, or a small card): one column, and each option becomes a small block. */
+@container quote-doc (max-width: 34rem) {
+  .quote-doc-id { justify-items: start; text-align: left; }
+  .quote-doc-bottom { grid-template-columns: minmax(0, 1fr); }
+  .quote-doc-totals { order: -1; }
+  .quote-doc-product-head { flex-wrap: wrap; gap: var(--space-sm) var(--space-md); }
+  .quote-doc-photo { flex-basis: 2.75rem; width: 2.75rem; height: 2.75rem; }
+  .quote-doc-product-amount { flex: 1 0 100%; }
+  .quote-doc-options, .quote-doc-options tbody, .quote-doc-options td { display: block; }
+  .quote-doc-options thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .quote-doc-options tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs) var(--space-sm);
+    padding: .625rem var(--space-md); border-top: 1px solid rgb(var(--color-border-subtle)); }
+  .quote-doc-options td { padding: 0; border: 0; }
+  .quote-doc-options td:first-child { grid-column: 1 / -1; }
+  .quote-doc-options td.is-number { text-align: left; }
+  .quote-doc-options td.is-number:last-child { text-align: right; }
+  .quote-doc-options td.is-number::before { content: attr(data-label); display: block; color: rgb(var(--color-text-muted)); font-size: .6875rem; font-weight: 400; }
+}
+
+/* The client's page: room for the whole sheet, and a clear place to answer. */
+.auth-shell.auth-quote .auth-main { width: min(100%, 62rem); }
+.auth-shell.auth-quote .auth-form { max-width: none; padding: clamp(var(--space-md), 4vw, 2.5rem); }
+.quote-link-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg); border: 1px solid rgb(var(--color-primary) / .3); border-radius: var(--radius-lg); background: rgb(var(--color-primary-soft) / .5); }
+.quote-link-cta h2 { margin: 0; font-size: var(--font-size-lg); font-weight: 600; }
+.quote-link-cta p { margin: var(--space-micro) 0 0; font-size: var(--font-size-sm); }

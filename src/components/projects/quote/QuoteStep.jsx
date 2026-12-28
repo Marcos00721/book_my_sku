@@ -145,7 +145,7 @@ function SharedQuote({ reference, quote, issued, canEdit, canSend, waiting, chan
     </p>}
     {status === 'withdrawn' && <p className="muted">This quote was withdrawn. Change it and share it again if your client still needs one.</p>}
     {status === 'expired' && <p className="muted">This quote has expired. Reopen it with a new date, or change it and share it again.</p>}
-    {showDocument && <QuoteDocument document={document} />}
+    {showDocument && <QuoteDocument document={document} validity={issued.effectiveValidity} />}
 
     {dialog === 'withdraw' && <ReasonDialog title="Withdraw quote?" actionLabel="Withdraw quote"
       description={`${quote.quoteNumber} will no longer be valid for the client.`}

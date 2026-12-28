@@ -63,12 +63,12 @@ export function QuoteLinkPage() {
 
   const { document, validity, status, actions = {} } = state.data
   const from = document?.issuer?.name
-  return <AuthLayout variant="register" wide footer={footer}>
+  return <AuthLayout variant="register" tone="quote" wide footer={footer}>
     <AuthPageContent id="quote-link-title" eyebrow="Your quote"
       title={from ? `Quote from ${from}` : 'Your quote'}
       description={`Valid until ${validityLabel(validity || document?.validity)}`}>
       <StatusNote status={status} />
-      <div className="quote-link-document"><QuoteDocument document={document} /></div>
+      <div className="quote-link-document"><QuoteDocument document={document} validity={validity} /></div>
       <Answers token={token} actions={actions} emailAvailable={state.data.emailAvailable} answered={reload} />
     </AuthPageContent>
   </AuthLayout>
@@ -150,9 +150,16 @@ function Answers({ token, actions, emailAvailable, answered }) {
   }
 
   return <section className="quote-link-answers" aria-label="Your answer">
-    {!mode && <div className="quote-link-buttons">
-      {actions.approve && <Action onClick={() => setMode('approve')}><CircleCheck size={16} aria-hidden="true" />Approve quote</Action>}
-      {actions.requestChange && <Action variant="secondary" onClick={() => setMode('change')}><MessageSquare size={16} aria-hidden="true" />Ask for changes</Action>}
+    {!mode && <div className="quote-link-cta">
+      <div>
+        <h2>{actions.approve ? 'Happy with this quote?' : 'Want something changed?'}</h2>
+        <p className="muted">{actions.approve && actions.requestChange ? 'Approve it online, or tell the team what to change.'
+          : actions.approve ? 'You can approve it online. It takes a minute.' : 'Tell the team what to change and they’ll send an updated quote.'}</p>
+      </div>
+      <div className="quote-link-buttons">
+        {actions.approve && <Action onClick={() => setMode('approve')}><CircleCheck size={16} aria-hidden="true" />Approve quote</Action>}
+        {actions.requestChange && <Action variant="secondary" onClick={() => setMode('change')}><MessageSquare size={16} aria-hidden="true" />Ask for changes</Action>}
+      </div>
     </div>}
     {!mode && !actions.approve && emailAvailable === false && <p className="muted">Approving online isn’t available right now. You can still ask for changes.</p>}
 

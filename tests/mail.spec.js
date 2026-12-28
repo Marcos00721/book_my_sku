@@ -98,9 +98,14 @@ async function mockMail(page, { grants = [...mailGrants, ...projectGrants], owne
       token, providerEffect: 'none', canSubmit: state.canSubmit, untrustedContent: true,
     }, 201)
     if (path === `${mail}/reviews/${reviewId}/confirm`) return reply({ id: outboundId, revision: 0, epoch: 1 }, 201)
+    if (path === `${mail}/outbound/${outboundId}/cancel`) {
+      state.submissionState = 'cancelled'
+      return reply({ id: outboundId, revision: 1, epoch: 1 })
+    }
     if (path === `${mail}/outbound/${outboundId}`) return reply({
       id: outboundId, draftId, state: 'queued', revision: 0, createdAt: created, updatedAt: created,
-      submissionState: state.submissionState, providerEffect: state.submissionState === 'accepted' ? 'accepted' : 'none', canCancel: false, canSubmit: false,
+      submissionState: state.submissionState, providerEffect: state.submissionState === 'accepted' ? 'accepted' : 'none',
+      canCancel: state.submissionState === 'awaiting_submission' && state.canSubmit, canSubmit: false,
     })
     return reply({ code: 'NOT_FOUND', message: 'Route not found' }, 404)
   })
@@ -299,7 +304,7 @@ test('project Email tab saves a draft, shows the exact review and sends it', asy
   await expect(compose.getByRole('textbox', { name: 'Subject' })).toHaveValue('Conference merchandise')
   await compose.getByRole('textbox', { name: 'Message' }).fill('Hi Morgan,\n\nHere are the details.\n\nAlex')
   await compose.getByRole('button', { name: 'Save draft', exact: true }).click()
-  await expect(page.getByText('Draft saved. Review it to send.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Draft saved.', { exact: true })).toBeVisible()
 
   const save = requests.find(item => item.path === `${mail}/drafts` && item.method === 'POST')
   expect(save.key).toMatch(uuid)
@@ -365,7 +370,7 @@ test('compose checks recipients before saving and the Email tab needs Mail acces
   expect(requests.some(item => item.path === `${mail}/drafts` && item.method === 'POST')).toBe(false)
 })
 
-test('compose works like a mail app: chips, Cc, minimise, and Send opens the exact review', async ({ page }) => {
+test('compose works like a mail app: chips, Cc, minimise, and Send sends at once', async ({ page }) => {
   const { requests } = await mockMail(page, { seedSender: true })
   await page.goto(`/app/projects/${project.reference}`)
   await page.getByRole('tab', { name: 'Email', exact: true }).click()
@@ -399,17 +404,66 @@ test('compose works like a mail app: chips, Cc, minimise, and Send opens the exa
   await expect(message).toBeFocused()
   expect(requests.some(item => item.path === `${mail}/drafts` && item.method === 'POST')).toBe(false)
 
+  // One click sends: no second screen to confirm.
   await compose.getByRole('button', { name: 'Send', exact: true }).click()
-  const review = page.getByRole('dialog', { name: 'Review and send', exact: true })
-  await expect(review.getByRole('button', { name: 'Send email', exact: true })).toBeVisible()
+  await expect(page.getByText('Email sent.', { exact: true })).toBeVisible()
   await expect(compose).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Review and send', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Sent', { exact: true })).toBeVisible()
   const save = requests.find(item => item.path === `${mail}/drafts` && item.method === 'POST')
   expect(save.body.payload.cc).toEqual([
     { address: 'sam@client.test', displayName: 'sam@client.test' },
     { address: 'pat@client.test', displayName: 'Pat Doe' },
   ])
-  expect(requests.some(item => item.path === `${mail}/drafts/${draftId}/reviews`)).toBe(true)
+  const sent = requests.filter(item => item.method === 'POST' && item.path.startsWith(mail)).map(item => item.path)
+  expect(sent).toEqual([`${mail}/drafts`, `${mail}/drafts/${draftId}/reviews`, `${mail}/reviews/${reviewId}/confirm`])
+  expect(requests.find(item => item.path.endsWith('/reviews')).body).toEqual({ expectedRevision: 0 })
+  const confirm = requests.find(item => item.path.endsWith('/confirm'))
+  expect(confirm.body).toEqual({ token, authorizeDispatch: true })
+  expect(confirm.key).toMatch(uuid)
+  // The email already sent can't be sent a second time from the list.
+  await expect(page.getByRole('button', { name: 'Review & send', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0)
+})
+
+test('Undo takes a sent email back while it still waits, and opens it again as a draft', async ({ page }) => {
+  const { requests, state } = await mockMail(page, { seedSender: true })
+  state.submissionState = 'awaiting_submission'
+  await page.goto(`/app/projects/${project.reference}`)
+  await page.getByRole('tab', { name: 'Email', exact: true }).click()
+  await page.getByRole('button', { name: 'New email', exact: true }).click()
+  await page.getByRole('dialog', { name: 'New email', exact: true }).getByRole('textbox', { name: 'Message' }).fill('Hi Morgan,\n\nSent too early.')
+  await page.getByRole('dialog', { name: 'New email', exact: true }).getByRole('button', { name: 'Send', exact: true }).click()
+
+  await expect(page.getByText('Email sent.', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByText('Sending undone.', { exact: true })).toBeVisible()
+  const cancel = requests.find(item => item.path === `${mail}/outbound/${outboundId}/cancel`)
+  expect(cancel.body).toEqual({ expectedRevision: 0 })
+  expect(cancel.key).toMatch(uuid)
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible()
+  const again = page.getByRole('dialog', { name: 'Edit email', exact: true })
+  await expect(again.getByRole('textbox', { name: 'Message' })).toHaveValue('Hi Morgan,\n\nSent too early.')
+})
+
+test('when sending is not switched on, Send keeps the email as a draft and says so', async ({ page }) => {
+  const { requests, state } = await mockMail(page, { seedSender: true })
+  state.canSubmit = false
+  await page.goto(`/app/projects/${project.reference}`)
+  await page.getByRole('tab', { name: 'Email', exact: true }).click()
+  await page.getByRole('button', { name: 'New email', exact: true }).click()
+  const compose = page.getByRole('dialog', { name: 'New email', exact: true })
+  await compose.getByRole('textbox', { name: 'Message' }).fill('Hello')
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
+
+  await expect(compose.getByText(/Your draft is saved, but it wasn’t sent\./)).toBeVisible()
+  await expect(page.getByText('Email sent.', { exact: true })).toHaveCount(0)
   expect(requests.some(item => item.path.endsWith('/confirm'))).toBe(false)
+  // The draft is in the list behind the window, and closing needs no "discard?" question.
+  await expect(page.getByRole('region', { name: 'Project email' }).getByRole('heading', { name: 'Conference merchandise', level: 3 })).toBeVisible()
+  await compose.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(compose).toHaveCount(0)
+  expect(requests.filter(item => item.path === `${mail}/drafts` && item.method === 'POST')).toHaveLength(1)
 })
 
 test('the Email tab and email integration are hidden without Mail access', async ({ page }) => {

@@ -1,11 +1,13 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Mail, Paperclip, Pencil, Plus, RefreshCw, Send } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Mail, Paperclip, Pencil, Plus, RefreshCw, Send, X } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
+import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
 import { useSendingIdentities } from '../../hooks/useSendingIdentities'
 import { customerQuotePath } from '../../api/projects'
-import { draftPath, draftSends, draftsPath, formatRecipients, mailError } from '../../services/mail'
+import { cancelRequest, draftPath, draftSends, draftsPath, formatRecipients, mailError, outboundPath } from '../../services/mail'
+import { readData } from '../../services/workspace'
 import { dateLabel } from '../../utils/format'
 import { SuccessNotice } from '../projects/SuccessNotice'
 import { Action, CursorPager, Empty, ErrorNotice, ListSkeleton } from '../workspace/Elements'
@@ -21,7 +23,7 @@ const blockerText = {
   sender_unavailable: 'The “From” account is no longer available. Edit the draft and choose another.',
 }
 
-/** Project → Email tab: private drafts linked to this project, review and send. */
+/** Project → Email tab: write and send emails linked to this project; drafts are private. */
 export function ProjectEmail({ project }) {
   const workspace = useWorkspace()
   const [pages, setPages] = useState([])
@@ -35,6 +37,8 @@ export function ProjectEmail({ project }) {
   const [reviewing, setReviewing] = useState(null) // draft detail
   const [flash, setFlash] = useState('')
   const clearFlash = useCallback(() => setFlash(''), [])
+  const [justSent, setJustSent] = useState(null) // { draftId, outboundId }
+  const clearSent = useCallback(() => setJustSent(null), [])
 
   const quoteActive = quote.data?.quote?.status === 'active' && quote.data.issued ? quote.data.quote : null
   const canCreate = workspace.canWrite('mail.add')
@@ -49,8 +53,22 @@ export function ProjectEmail({ project }) {
     setVersion((value) => value + 1)
   }
 
+  // Undo worked: the email is a draft again, so open it for more changes as mail apps do.
+  async function undone({ draftId }) {
+    setJustSent(null)
+    setFlash('Sending undone.')
+    refresh()
+    try {
+      const draft = await readData(draftPath(workspace.base, draftId))
+      setCompose((current) => current || { draft })
+    } catch {
+      /* The draft is still in the list below. */
+    }
+  }
+
   return <section className="panel mail-project" aria-label="Project email">
     <SuccessNotice message={flash} onClose={clearFlash} />
+    {justSent && <SentNotice key={justSent.outboundId} sent={justSent} undone={undone} close={clearSent} />}
     <div className="mail-section-heading">
       <div>
         <h2>Email</h2>
@@ -86,14 +104,15 @@ export function ProjectEmail({ project }) {
       quoteActive={quoteActive} contact={contact.data} canSend={canSend} close={() => setCompose(null)}
       saved={() => {
         setCompose(null)
-        setFlash('Draft saved. Review it to send.')
+        setFlash('Draft saved.')
         refresh()
       }}
-      send={(saved) => {
-        // Send saves first, then opens the exact review; nothing goes out until it is confirmed.
+      drafted={refresh}
+      sent={(email) => {
         setCompose(null)
+        setFlash('')
+        setJustSent(email)
         refresh()
-        setReviewing(saved)
       }} />}
     {reviewing && <EmailReviewDialog draft={reviewing} close={() => setReviewing(null)}
       confirmed={(sent) => {
@@ -102,6 +121,40 @@ export function ProjectEmail({ project }) {
         refresh()
       }} />}
   </section>
+}
+
+const UNDO_FOR_MS = 10000
+
+/**
+ * "Email sent" with Undo. Undo cancels the email while the sending service hasn't
+ * picked it up yet; the server says whether that is still possible (`canCancel`).
+ */
+function SentNotice({ sent, undone, close }) {
+  const workspace = useWorkspace()
+  const status = useResource(outboundPath(workspace.base, sent.outboundId))
+  const cancel = useMutation()
+  const waiting = cancel.pending || Boolean(cancel.error)
+
+  useEffect(() => {
+    if (waiting) return
+    const timer = setTimeout(close, UNDO_FOR_MS)
+    return () => clearTimeout(timer)
+  }, [waiting, close])
+
+  async function undo() {
+    const result = await cancel.run(...cancelRequest(workspace.base, status.data))
+    if (result) undone(sent)
+  }
+
+  const canUndo = Boolean(status.data?.canCancel) && (!cancel.error || cancel.uncertain)
+  return <div className="project-success mail-sent-notice" role="status">
+    <CheckCircle2 size={18} aria-hidden="true" />
+    <span>{cancel.error ? mailError(cancel.error).message : 'Email sent.'}</span>
+    {canUndo && <button type="button" className="mail-undo" disabled={cancel.pending} onClick={undo}>
+      {cancel.pending ? 'Undoing…' : cancel.uncertain ? 'Retry' : 'Undo'}
+    </button>}
+    <button type="button" onClick={close} aria-label="Dismiss message"><X size={16} aria-hidden="true" /></button>
+  </div>
 }
 
 function DraftCard({ draftId, canEdit, composing, canSend, edit, review }) {
