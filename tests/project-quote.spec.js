@@ -171,6 +171,18 @@ test('without a finished company setup the quote can be saved but not previewed'
   expect(preparation).not.toHaveProperty('expectedCompanySetupRevision')
 })
 
+test('leaving the products with an unsaved quantity asks first', async ({ page }) => {
+  await openReadyProject(page)
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  await steps(page).getByRole('button', { name: /Step 1: Products/ }).click()
+  await page.getByLabel('Quantity for Red / S').fill('33')
+  await steps(page).getByRole('button', { name: /Step 2: Quote/ }).click()
+  const confirm = page.getByRole('dialog', { name: 'Leave without saving?' })
+  await confirm.getByRole('button', { name: 'Stay here' }).click()
+  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('33')
+})
+
 test('products are locked by a final quote until the user chooses to change it', async ({ page }) => {
   await openReadyProject(page)
   await finalizeQuote(page)
@@ -200,15 +212,18 @@ test('missing read access explains which permissions are needed', async ({ page 
   await expect(page.getByRole('heading', { name: 'You need more access for this step' })).toBeVisible()
 })
 
-test('later steps explain what to finish first, and old links still work', async ({ page }) => {
+test('later steps can’t be clicked until the one before is done, and old links still work', async ({ page }) => {
   const product = tee()
   await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })] })
   await page.goto(`/app/projects/${reference}?step=charging`)
   await expect(page.getByRole('heading', { name: 'What does your client need?' })).toBeVisible()
-  await steps(page).getByRole('button', { name: /Step 3: Approval/ }).click()
-  await expect(page.getByRole('heading', { name: 'First, finish “Products”' })).toBeVisible()
-  await page.getByRole('button', { name: 'Go to products' }).click()
+  for (const name of [/Step 2: Quote/, /Step 3: Approval/, /Step 4: Invoice/]) {
+    await expect(steps(page).getByRole('button', { name })).toBeDisabled()
+  }
+  // A link to a step that has to wait opens the step to finish first.
+  await page.goto(`/app/projects/${reference}?step=invoice`)
   await expect(page.getByRole('heading', { name: 'What does your client need?' })).toBeVisible()
+  await expect(page).toHaveURL(/step=products/)
 })
 
 for (const width of [375, 1440]) {

@@ -594,7 +594,7 @@ test('a missing price is added from the product card', async ({ page }) => {
   expect(state.products[0].breaks).toEqual([[1, '3']])
 })
 
-test('typed quantities survive a look at another tab, and leaving asks first', async ({ page }) => {
+test('typed quantities survive a look at another tab, and the quote step waits for the products', async ({ page }) => {
   const product = tee()
   await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })] })
   await openProject(page)
@@ -602,10 +602,8 @@ test('typed quantities survive a look at another tab, and leaving asks first', a
   await page.getByRole('tab', { name: 'Details' }).click()
   await page.getByRole('tab', { name: 'Steps' }).click()
   await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('33')
-  await page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Quote/ }).click()
-  const confirm = page.getByRole('dialog', { name: 'Leave without saving?' })
-  await confirm.getByRole('button', { name: 'Stay here' }).click()
-  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('33')
+  // The quote can't be opened from the step bar until the products are finished.
+  await expect(page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Quote/ })).toBeDisabled()
 })
 
 test('people who can only look see the saved quantities and no buttons', async ({ page }) => {

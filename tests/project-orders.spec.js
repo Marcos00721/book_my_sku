@@ -183,12 +183,13 @@ test('a revised quote after an order asks to update that order', async ({ page }
   await expect(page.getByRole('dialog', { name: 'Confirm client approval' }).getByRole('button', { name: 'Confirm and update order' })).toBeVisible()
 })
 
-test('without a final quote the approval step points back to the quote', async ({ page }) => {
+test('without a final quote the approval step can’t be opened, and its link opens the quote', async ({ page }) => {
   await mockOrdersApi(page, { quoteIssued: false })
-  await openOrders(page)
-  await expect(page.getByRole('heading', { name: 'First, finish “Quote”' })).toBeVisible()
-  await page.getByRole('button', { name: 'Go to quote' }).click()
+  await page.goto(`/app/projects/${reference}?step=approval`)
   await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  await expect(page).toHaveURL(/step=quote/)
+  const steps = page.getByRole('navigation', { name: 'Project progress' })
+  await expect(steps.getByRole('button', { name: /^Step 3: Approval \(not yet available: finish “quote” first\)/ })).toBeDisabled()
 })
 
 test('the issued quote card links to recording approval', async ({ page }) => {

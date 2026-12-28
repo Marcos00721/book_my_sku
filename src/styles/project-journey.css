@@ -21,8 +21,10 @@
 .journey-step button { display: flex; flex-direction: column; align-items: center; gap: var(--space-xs); width: 100%; padding: var(--space-xs) var(--space-tiny);
   border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: center; cursor: pointer; }
 .journey-step button:focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }
-.journey-step button:hover .journey-dot { border-color: rgb(var(--color-primary)); transform: translateY(-1px); }
-.journey-step button:hover .journey-step-label { color: rgb(var(--color-text-base)); }
+.journey-step button:not(:disabled):hover .journey-dot { border-color: rgb(var(--color-primary)); transform: translateY(-1px); }
+.journey-step button:not(:disabled):hover .journey-step-label { color: rgb(var(--color-text-base)); }
+/* A step that waits for an earlier one: shown, but not clickable. */
+.journey-step button:disabled { cursor: not-allowed; opacity: .6; }
 
 .journey-dot { position: relative; z-index: 1; display: grid; place-items: center; width: 2.125rem; height: 2.125rem; flex-shrink: 0;
   border: 2px solid rgb(var(--color-border-control)); border-radius: var(--radius-pill); background: rgb(var(--color-surface));
@@ -55,13 +57,6 @@
 /* ---------- Step content ---------- */
 .journey-body { display: grid; gap: var(--space-md); min-width: 0; animation: project-fade-in var(--duration-normal) var(--ease-decelerate); }
 .journey > .project-quote { animation: project-fade-in var(--duration-normal) var(--ease-decelerate); }
-
-.journey-locked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
-.journey-locked > div { flex: 1 1 16rem; min-width: 0; }
-.journey-locked h3 { margin: 0 0 var(--space-tiny); font-size: 1rem; }
-.journey-locked p { margin: 0; }
-.journey-locked-icon { display: grid; flex-shrink: 0; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--radius-pill);
-  background: rgb(var(--color-surface-muted)); color: rgb(var(--color-text-muted)); }
 
 /* ---------- Back / Continue ---------- */
 .journey-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding-top: var(--space-xs); }

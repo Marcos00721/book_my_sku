@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Lock, PartyPopper, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, ArrowRight, PartyPopper, ShieldAlert } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
 import { readData } from '../../../services/workspace'
@@ -25,13 +25,6 @@ import '../../../styles/project-journey.css'
 
 // Read access prices and quotes need, with friendly names for the "access needed" message.
 const quoteGrants = { 'products.view': 'Products', 'master_data.view': 'Master data', 'clients.view': 'Clients' }
-
-// Why a step has to wait, in one short sentence.
-const lockedReasons = {
-  quote: 'The quote is made from your products, quantities and logos.',
-  approval: 'Your client can only approve a finalized quote.',
-  invoice: 'You invoice an approved order. It is created when you record your client’s approval.',
-}
 
 /**
  * The guided project: one step bar from "Products" to "Invoice", one line saying what to
@@ -81,7 +74,11 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
   }, access)
 
   const requested = stepFromAddress(params.get('step'))
-  const current = requested || status.recommended
+  // A link can ask for a step that still waits for an earlier one. Open the step
+  // to finish first, instead of a screen that only says "go back".
+  const asked = requested && status.steps.find(step => step.key === requested)
+  const waitsFor = asked?.state === 'locked' && !status.loading ? asked.blockedBy : null
+  const current = waitsFor || requested || status.recommended
   const currentStep = status.steps.find(step => step.key === current)
   const index = STEP_KEYS.indexOf(current)
 
@@ -92,6 +89,12 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
       return next
     }, { replace })
   }, [setParams])
+
+  // Keep the address on the step that is really shown, so the user stays on it
+  // while they work and Back does not return to the waiting step.
+  useEffect(() => {
+    if (waitsFor) setStepParam(waitsFor, true)
+  }, [waitsFor, setStepParam])
 
   async function go(key) {
     if (key === current) return
@@ -198,15 +201,14 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
   const lockedByOrder = Boolean(order) && !revising
 
   let content
-  if (!contentReady) content = <section className="panel"><ListSkeleton variant="list" label="Loading this step…" /></section>
+  // A waiting step is only here for a moment, until the step before it has loaded.
+  if (!contentReady || currentStep.state === 'locked') content = <section className="panel"><ListSkeleton variant="list" label="Loading this step…" /></section>
   else if (currentStep.state === 'no-access') {
     content = <Empty title="You need more access for this step" icon={<ShieldAlert size={27} aria-hidden="true" />}>
       {current === 'invoice' && access.quote
         ? 'Ask your workspace owner for view access to Invoices.'
         : `Ask your workspace owner for view access to: ${missingGrants.join(', ')}.`}
     </Empty>
-  } else if (currentStep.state === 'locked') {
-    content = <LockedStep step={currentStep} blocker={stepByKey(currentStep.blockedBy)} go={go} />
   } else {
     content = {
       products: () => <ProductsStep reference={reference} project={project} lines={lines} goods={goods} decoration={decoration} draft={draft}
@@ -307,15 +309,4 @@ function productsLock({ quote, orders, order, changing, unlock, unlockOrder }) {
     // Wait until we know there is no order yet.
     unlock: orders ? unlock : null,
   }
-}
-
-function LockedStep({ step, blocker, go }) {
-  return <section className="panel journey-locked">
-    <span className="journey-locked-icon" aria-hidden="true"><Lock size={20} /></span>
-    <div>
-      <h3>First, finish “{blocker.label}”</h3>
-      <p className="muted">{lockedReasons[step.key]}</p>
-    </div>
-    <Action onClick={() => go(blocker.key)}>Go to {blocker.label.toLowerCase()}</Action>
-  </section>
 }
