@@ -1,4 +1,4 @@
-import { api, ApiError, downloadBytes } from './api'
+import { api, ApiError, apiSharesPageOrigin, downloadBytes } from './api'
 import { queryPath, readData } from './workspace'
 
 // Personal email accounts (Microsoft 365 Outlook or SMTP), drafts, review and send.
@@ -20,6 +20,13 @@ export const graphPersonalProfileId = String(import.meta.env.VITE_MAIL_GRAPH_CON
 // and MAIL_GRAPH_CONSUMER_READ_REDIRECT_PROFILES_JSON (personal).
 const graphReadProfileId = String(import.meta.env.VITE_MAIL_REPLY_REDIRECT_PROFILE || '').trim()
 const graphPersonalReadProfileId = String(import.meta.env.VITE_MAIL_GRAPH_CONSUMER_READ_REDIRECT_PROFILE || '').trim()
+
+// Microsoft sends the person back to the API, which checks its secure cookie and
+// the address it was called on. That only works where the app and the API share
+// one address, so Outlook sign-in is offered there and nowhere else.
+export const outlookSignInHere = apiSharesPageOrigin
+// Personal Outlook is offered when it is set up and sign-in can work here.
+export const personalOutlookOffered = outlookSignInHere && Boolean(graphPersonalProfileId)
 
 // Approved SMTP profile IDs (backend MAIL_SMTP_ENDPOINT_PROFILES_JSON). The API has
 // no endpoint that lists them, so the frontend is told about them here.
@@ -86,8 +93,10 @@ export function readSender(base, connectionId, senderId, options) {
 export const isPersonalOutlook = (connection) => connection?.accountKind === 'consumer'
 export const outlookLabel = (connection) => (isPersonalOutlook(connection) ? 'Personal Outlook' : 'Outlook (Microsoft 365)')
 
-// The profile that matches the account type; '' when this app isn't set up for it.
+// The profile that matches the account type; '' when this app isn't set up for it
+// or Outlook sign-in can't work at this address.
 export function outlookProfileFor(connection, { personal = isPersonalOutlook(connection), replies = false } = {}) {
+  if (!outlookSignInHere) return ''
   if (replies) return personal ? graphPersonalReadProfileId : graphReadProfileId
   return personal ? graphPersonalProfileId : graphRedirectProfileId
 }

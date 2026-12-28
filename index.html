@@ -11,32 +11,11 @@
     <link rel="apple-touch-icon" href="/logos/bookmysku-app-icon.png" />
     <title>BookMySku | Your business, in sync</title>
 
-    <!-- Inter for body and display -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- The Inter font is bundled with the app (src/assets/fonts/inter). -->
 
-    <!-- Light is the default theme. A saved dark choice is applied before paint,
-         in the workspace and admin console only: sign-in, onboarding and public
-         pages are always light. Keep this path list the same as
-         src/services/theme.js. -->
-    <script>
-      ;(function () {
-        var t
-        try {
-          t = localStorage.getItem('theme')
-        } catch {
-          /* Storage may be unavailable. */
-        }
-        var darkAllowed = /^\/(app|admin|organizations)(\/|$)/.test(location.pathname)
-        if (t === 'dark' && darkAllowed) {
-          document.documentElement.classList.add('dark')
-        }
-      })()
-    </script>
+    <!-- Puts a saved dark theme on the page before the first paint. A file, not
+         inline code, so it runs where inline scripts are blocked. -->
+    <script src="/static/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

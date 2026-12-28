@@ -1,7 +1,17 @@
 import axios from 'axios'
+import { DEFAULT_SAME_ORIGIN_APPS, resolveApiBase, sharesPageOrigin } from './apiOrigin'
+
+// Short /api/v1 on the address that serves app and API together; the build's own
+// API address everywhere else (see apiOrigin.js).
+export const apiBase = resolveApiBase({
+  pageOrigin: window.location.origin,
+  configuredBase: import.meta.env.VITE_API_BASE_URL,
+  sameOriginApps: import.meta.env.VITE_SAME_ORIGIN_API_ORIGINS ?? DEFAULT_SAME_ORIGIN_APPS,
+})
+export const apiSharesPageOrigin = sharesPageOrigin(apiBase, window.location.origin)
 
 const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
+  baseURL: apiBase,
   allowAbsoluteUrls: false,
   timeout: 30000,
   withCredentials: false,

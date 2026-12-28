@@ -54,6 +54,11 @@ const AuthCallbackPage = lazy(() =>
     default: page.AuthCallbackPage,
   })),
 );
+const BillingTermsPage = lazy(() =>
+  import("./pages/BillingTermsPage").then((page) => ({
+    default: page.BillingTermsPage,
+  })),
+);
 const SetupPage = lazy(() =>
   import("./pages/SetupPage").then((page) => ({ default: page.SetupPage })),
 );
@@ -206,6 +211,8 @@ export default function App() {
           path="/billing/return"
           element={<SignedIn><SetupPage /></SignedIn>}
         />
+        {/* Where the "Read recurring terms" link points. */}
+        <Route path="/billing-terms" element={<BillingTermsPage />} />
         <Route path="/team/accept" element={<InvitationPage />} />
         <Route
           path="/admin"

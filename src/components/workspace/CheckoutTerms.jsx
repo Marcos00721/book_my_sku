@@ -14,6 +14,8 @@ export function CheckoutTerms({
   subscriptionCheckout = preview.checkoutMode === 'subscription',
   seats = null,
   updating = false,
+  // Show the prices only, with no box to tick (the billing terms page).
+  readOnly = false,
   children,
 }) {
   const hasFreePhase =
@@ -80,7 +82,7 @@ export function CheckoutTerms({
           </p>
         </div>
       </div>
-      <div className={children ? 'billing-consent' : undefined}>
+      {!readOnly && <div className={children ? 'billing-consent' : undefined}>
         {children && <h3>Review &amp; pay</h3>}
         {children && <p className="muted">Tick the box to agree, then finish on Stripe’s secure page.</p>}
         <label className="check-label">
@@ -104,7 +106,7 @@ export function CheckoutTerms({
           </span>
         </label>
         {children}
-      </div>
+      </div>}
     </div>
   )
 }

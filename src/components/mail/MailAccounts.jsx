@@ -7,11 +7,12 @@ import { useMutation } from '../../hooks/useMutation'
 import {
   connectionsPath,
   disconnectRequest,
-  graphPersonalProfileId,
   knownSenderIds,
   mailError,
   outlookLabel,
   outlookProfileFor,
+  outlookSignInHere,
+  personalOutlookOffered,
   senderPath,
   startOutlookConnection,
   stopReplyCheckingRequest,
@@ -115,19 +116,20 @@ export function MailAccounts() {
     <ErrorNotice error={mailError(stopReplies.error)} />
 
     <section className="mail-provider-grid" aria-label="Add an email account">
-      <article className="panel mail-provider-card">
+      {/* Outlook sign-in only works where the app and the API share one address. */}
+      {outlookSignInHere && <article className="panel mail-provider-card">
         <span className="mail-provider-icon is-outlook"><Mail size={22} aria-hidden="true" /></span>
         <div>
           <h2>Outlook (Microsoft 365)</h2>
-          <p className="muted">{graphPersonalProfileId
+          <p className="muted">{personalOutlookOffered
             ? 'Sign in with your Microsoft work or school account.'
             : 'Sign in with your Microsoft work or school account. Personal Outlook.com accounts aren’t supported yet.'}</p>
         </div>
         {canAdd && <Action disabled={Boolean(starting)} onClick={() => connectOutlook(null)}>
           <Plus size={16} aria-hidden="true" />{starting === 'new' ? 'Opening Microsoft…' : 'Connect Outlook'}
         </Action>}
-      </article>
-      {graphPersonalProfileId && <article className="panel mail-provider-card">
+      </article>}
+      {personalOutlookOffered && <article className="panel mail-provider-card">
         <span className="mail-provider-icon is-outlook"><Mail size={22} aria-hidden="true" /></span>
         <div>
           <h2>Personal Outlook</h2>
@@ -168,7 +170,9 @@ export function MailAccounts() {
               addSender={() => setDialog({ kind: 'sender', connection })}
               replace={() => setDialog({ kind: 'replace', connection })}
               remove={() => confirmDisconnect(connection)} />)}</ul>
-          : <Empty title="No email accounts yet" icon={<Mail size={22} aria-hidden="true" />}>Connect Outlook to start emailing clients from your projects.</Empty>)}
+          : <Empty title="No email accounts yet" icon={<Mail size={22} aria-hidden="true" />}>{outlookSignInHere
+              ? 'Connect Outlook to start emailing clients from your projects.'
+              : 'Email accounts you add will show here.'}</Empty>)}
     </section>
 
     {(dialog?.kind === 'smtp' || dialog?.kind === 'replace') && <SmtpAccountDialog connection={dialog.connection} close={() => setDialog(null)}
@@ -214,7 +218,9 @@ function ConnectionCard({ connection, busy, starting, startingReplies, canEdit, 
       {senderIds.length
         ? <ul>{senderIds.map((id) => <SenderRow key={id} connection={connection} senderId={id} />)}</ul>
         : <p className="muted">{graph
-          ? 'This device doesn’t know this account’s sender address. Reconnect to use it here.'
+          ? (canSignIn
+            ? 'This device doesn’t know this account’s sender address. Reconnect to use it here.'
+            : 'This device doesn’t know this account’s sender address.')
           : 'No sender address added on this device yet.'}</p>}
       {!graph && <p className="muted mail-hint">SMTP senders stay “not verified” because the server can’t verify them yet, so they can’t be used to send.</p>}
     </div>}
