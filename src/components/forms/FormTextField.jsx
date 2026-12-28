@@ -35,14 +35,19 @@ export function FormTextField({
     typed.current = true
     const input = event.currentTarget
     const originalValue = input.value
-    const nextValue = formatValue ? formatValue(originalValue) : originalValue
-    const selectionStart = input.selectionStart
+    const previousValue = String(field.value ?? '')
+    const nextValue = formatValue ? formatValue(originalValue, previousValue) : originalValue
+    // The formatter refused the typed character, so the caret goes back to where it was.
+    const refused = formatValue && nextValue === previousValue && originalValue.length > previousValue.length
+    const selectionStart = refused
+      ? Math.max(0, input.selectionStart - (originalValue.length - previousValue.length))
+      : input.selectionStart
 
     field.onChange(nextValue)
     onChange?.(event)
 
     if (formatValue && selectionStart !== null) {
-      const digitsBeforeCaret = originalValue
+      const digitsBeforeCaret = (refused ? previousValue : originalValue)
         .slice(0, selectionStart)
         .replace(/\D/g, '').length
       let nextCaret = 0

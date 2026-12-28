@@ -1,5 +1,5 @@
 import { Phone } from 'lucide-react';
-import { formatNumber } from '../../utils/phone';
+import { formatNumberInput } from '../../utils/phone';
 import { FormTextField } from './FormTextField';
 
 export function FormPhoneField({
@@ -21,7 +21,7 @@ export function FormPhoneField({
       icon={icon}
       prefix={showCountryCode ? '+1' : undefined}
       // hint={hint}
-      formatValue={formatNumber}
+      formatValue={formatNumberInput}
     />
   );
 }

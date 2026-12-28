@@ -5,7 +5,7 @@ import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
 import { queryPath } from '../../services/workspace'
 import { dateLabel, money } from '../../utils/format'
-import { formatNumber, toE164USPhoneNumber } from '../../utils/phone'
+import { formatNumberInput, toE164USPhoneNumber } from '../../utils/phone'
 import { Action, Dialog, Empty, ErrorNotice, Field, ListSkeleton, Loading, SaveFooter, Status } from '../../components/workspace/Elements'
 import { validateAssistedForm } from '../../schemas/adminFormSchemas'
 
@@ -95,7 +95,7 @@ function AssistedCreate({ close, saved }) {
                   <Field key={key} label={label} type={key === 'email' ? 'email' : key === 'contactNumber' ? 'tel' : 'text'}
                     inputMode={key === 'contactNumber' ? 'tel' : undefined} maxLength={{ contactNumber: 40, firstName: 80, lastName: 80, email: 254, companyName: 160, companyWebsite: 500 }[key]}
                     placeholder={key === 'contactNumber' ? '123-456-7890' : undefined} required={!['companyWebsite', 'lastName'].includes(key)}
-                    value={form[key]} onChange={event => set(key, key === 'contactNumber' ? formatNumber(event.target.value) : event.target.value)} />
+                    value={form[key]} onChange={event => set(key, key === 'contactNumber' ? formatNumberInput(event.target.value, form[key]) : event.target.value)} />
                 ))}
               </div>
             ) : (

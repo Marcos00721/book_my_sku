@@ -45,6 +45,29 @@ export function formatNumber(value) {
   return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
 }
 
+/** True when `next` is `before` with exactly one digit put in somewhere. */
+function isOneDigitAdded(next, before) {
+  if (next.length !== before.length + 1) return false;
+  let same = 0;
+  while (same < before.length && next[same] === before[same]) same += 1;
+  return next.slice(same + 1) === before.slice(same);
+}
+
+/**
+ * Format a phone field while the user types. A number is full at ten digits,
+ * so one more typed digit is ignored: 123-456-7890 stays 123-456-7890.
+ * Numbers that start with + (other countries) keep their own length, and a
+ * pasted number still goes through formatNumber so validation can explain it.
+ */
+export function formatNumberInput(value, previous = '') {
+  const raw = String(value ?? '');
+  const before = String(previous ?? '');
+  if (raw.trimStart().startsWith('+') || before.trimStart().startsWith('+')) return formatNumber(raw);
+  const beforeDigits = stripPhoneFormatting(before);
+  if (beforeDigits.length >= 10 && isOneDigitAdded(stripPhoneFormatting(raw), beforeDigits)) return before;
+  return formatNumber(raw);
+}
+
 /** @deprecated Prefer formatNumber — kept for older call sites. */
 export const formatUSPhoneNumber = formatNumber;
 
