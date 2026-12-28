@@ -15,6 +15,22 @@ export function projectPath(base, reference) {
   return `${base}/projects/${reference}`
 }
 
+// One request opens a project with its summary: client name, people, totals, payment.
+// A server from before that summary refuses the extra word; it is then asked the old way.
+const withoutOverview = new Set()
+export async function readProjectWithOverview(path, options) {
+  const base = path.split('/projects/')[0]
+  if (!withoutOverview.has(base)) {
+    try {
+      return await readData(`${path}?view=overview`, options)
+    } catch (error) {
+      if (![400, 422].includes(error.status)) throw error
+      withoutOverview.add(base)
+    }
+  }
+  return readData(path, options)
+}
+
 export function projectActivityPath(base, reference, beforeRevision) {
   return queryPath(`${projectPath(base, reference)}/activity`, { limit: 25, beforeRevision })
 }
@@ -85,6 +101,23 @@ export function addLineRequest(base, reference, payload) {
 
 export function editLineRequest(base, reference, lineId, payload) {
   return ['patch', `${linesPath(base, reference)}/${lineId}`, payload]
+}
+
+// Adds, edits and removes several products in one save: all of them or none.
+// Each row is { action: 'add' | 'edit' | 'remove', … } with the fields of its single
+// request, without expectedSetRevision. A server without this route answers 404.
+export function saveLinesRequest(base, reference, setRevision, rows) {
+  return ['patch', linesPath(base, reference), { expectedSetRevision: setRevision, lines: rows }]
+}
+
+// Servers that answered "no such route" once are not asked again.
+const withoutBulkLines = new Set()
+export const savesLinesTogether = base => !withoutBulkLines.has(base)
+export function linesRouteMissing(base, error) {
+  // The project itself was just read, so a plain 404 here means the route doesn't exist yet.
+  const missing = (error?.status === 404 && (!error.code || ['NOT_FOUND', 'REQUEST_FAILED'].includes(error.code))) || error?.status === 405
+  if (missing) withoutBulkLines.add(base)
+  return missing
 }
 
 export function removeLine(base, reference, line, setRevision) {
@@ -162,6 +195,40 @@ export function issuedQuotesPath(base, reference) {
 // Saves the whole preparation form. The API replaces it, it does not merge.
 export function saveQuotePreparationRequest(base, reference, expectedQuoteRevision, preparation) {
   return ['put', `${quotePath(base, reference)}/preparation`, { expectedQuoteRevision, preparation }]
+}
+
+// ---------- Quote: save, preview, share (backend docs customer-quotes-api.md) ----------
+// A server with this contract adds `readiness` to GET /quote. A quote is issued when it
+// is shared: by copying the client link or by sending it by email. Nothing else issues it.
+
+export const sharesQuoteDirectly = quoteData => Boolean(quoteData?.readiness)
+
+// The first save of a quote: the server proposes the billing address, contact, terms, tax
+// choice and a 30-day validity for whatever is left out. `timezone` is only used for that
+// validity while the workspace has no timezone of its own.
+export function startQuoteRequest(base, reference, preparation) {
+  return ['put', `${quotePath(base, reference)}/preparation`, {
+    expectedQuoteRevision: 0,
+    preparation,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  }]
+}
+
+// The exact document the client would get. Read-only: no number, link or email.
+export async function previewQuote(base, reference, expectedQuoteRevision) {
+  const response = await api.post(`${quotePath(base, reference)}/preview`, { expectedQuoteRevision })
+  return response.data
+}
+
+// `target` names what to share: { expectedQuoteRevision } for the quote as saved (it is
+// issued if needed), or { issuedRevisionId } for exactly one version already issued.
+export function shareQuoteLinkRequest(base, reference, target) {
+  return ['post', `${quotePath(base, reference)}/customer-preview`, { action: 'create', ...target }]
+}
+
+// Issues the quote if needed, puts the approval link in the PDF and queues one email.
+export function sendQuoteRequest(base, reference, body) {
+  return ['post', `${quotePath(base, reference)}/send`, { ...body, authorizeDispatch: true }]
 }
 
 // Read-only check that returns the customer document preview and a review digest.
@@ -535,6 +602,21 @@ export function readInvoice(base, reference, draftId) {
 
 export function createInvoiceRequest(base, reference, body) {
   return ['post', invoicesPath(base, reference), body]
+}
+
+// One request makes the invoice for everything still to bill on the approved order:
+// products, charges, contact and dates are proposed by the server.
+export function proposeInvoiceRequest(base, reference) {
+  return ['post', invoicesPath(base, reference), { proposeDefaults: true }]
+}
+
+// A server from before that request refuses it; the invoice is then filled in by hand.
+const withoutInvoiceProposal = new Set()
+export const proposesInvoices = base => !withoutInvoiceProposal.has(base)
+export function invoiceProposalMissing(base, error) {
+  const missing = [400, 404, 405, 422].includes(error?.status) && !String(error?.code || '').startsWith('INVOICE_')
+  if (missing) withoutInvoiceProposal.add(base)
+  return missing
 }
 
 export function updateInvoiceRequest(base, reference, draftId, expectedRevision, body) {

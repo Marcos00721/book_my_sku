@@ -24,6 +24,9 @@ export function invoiceBlockerText(blocker) {
 }
 
 const errorText = {
+  INVOICE_NOTHING_REMAINING: 'Everything on this order is already on an invoice.',
+  INVOICE_APPROVAL_REQUIRED: 'Record your client’s approval first. That creates the order to invoice.',
+  INVOICE_AGREEMENT_CANCELLED: 'This order was cancelled, so it can’t be invoiced.',
   INVOICE_SCHEMA_REQUIRED: 'Invoices aren’t switched on for this workspace yet. Ask your workspace owner.',
   INVOICE_CUSTOMER_CHANGED: 'The project’s client changed after the order was confirmed, so this order can’t be invoiced.',
   INVOICE_CONTACT_CHANGED: 'The client contact changed since the order was confirmed. Choose the contact again.',

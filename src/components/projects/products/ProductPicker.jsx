@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, PackagePlus, Search } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue'
-import { addLineRequest, pickableProductsPath, productPath, projectLinesPath } from '../../../api/projects'
+import { addLineRequest, linesRouteMissing, pickableProductsPath, productPath, projectLinesPath, saveLinesRequest, savesLinesTogether } from '../../../api/projects'
 import { sageCapabilities } from '../../../services/sage'
 import { mutate, readData } from '../../../services/workspace'
 import { Action, Dialog, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
@@ -83,10 +83,42 @@ export function ProductPicker({ reference, setRevision, inProject, close, added 
     revision.current = receipt.setRevision
   }
 
-  // The API adds one product at a time. When one fails, the ones before it stay added
+  // All picked products in one request: every one is added, or none is.
+  // Says false when this server can only add them one at a time.
+  async function addTogether() {
+    if (picked.length < 2 || !savesLinesTogether(workspace.base)) return false
+    setProgress({ done: 0, total: picked.length, together: true })
+    try {
+      const products = await Promise.all(picked.map(item => readData(productPath(workspace.base, item.id))))
+      const rows = products.map((product, index) => ({
+        action: 'add', productId: picked[index].id, expectedProductRevision: product.revision,
+        expectedSupplierRevision: product.supplier?.revision ?? 0, selections: [],
+      }))
+      const send = () => mutate(...saveLinesRequest(workspace.base, reference, revision.current, rows))
+      let receipt
+      try {
+        receipt = await send()
+      } catch (failure) {
+        if (failure.code !== 'LINE_SET_CHANGED') throw failure
+        // Someone else changed the list of products. Adding more is still fine.
+        revision.current = (await readData(projectLinesPath(workspace.base, reference))).setRevision
+        receipt = await send()
+      }
+      revision.current = receipt.setRevision
+      added(addedNow.length + picked.length)
+    } catch (failure) {
+      if (linesRouteMissing(workspace.base, failure)) return false
+      setProgress(null)
+      setError(new Error(notAddedMessage(failure, picked)))
+    }
+    return true
+  }
+
+  // An older server adds one product at a time. When one fails, the ones before it stay added
   // and the rest stay picked, so pressing the button again continues where it stopped.
   async function add() {
     setError(null)
+    if (await addTogether()) return
     const total = picked.length
     for (const [index, item] of picked.entries()) {
       setProgress({ done: index, total })
@@ -159,7 +191,7 @@ export function ProductPicker({ reference, setRevision, inProject, close, added 
     {error && <p className="field-error product-picker-error" role="alert">{error.message}</p>}
     <div className="dialog-footer">
       <span className="product-picker-count" role="status">
-        {progress ? `Adding ${progress.done + 1} of ${progress.total}…`
+        {progress ? (progress.together ? `Adding ${progress.total} products…` : `Adding ${progress.done + 1} of ${progress.total}…`)
           : [addedNow.length && `Added: ${addedNow.map(item => item.name).join(', ')}`, picked.length && `${picked.length} selected`].filter(Boolean).join(' · ')}
       </span>
       <Action variant="secondary" onClick={finish} disabled={busy}>{addedNow.length ? 'Done' : 'Cancel'}</Action>
@@ -171,4 +203,14 @@ export function ProductPicker({ reference, setRevision, inProject, close, added 
     {finding === 'new' && <NewProductDialog name={list.items.length ? '' : search.trim()} projectReference={reference} close={() => setFinding('')} saved={addNew} />}
     {finding === 'sage' && <SageFinder keywords={search.trim()} projectReference={reference} close={() => setFinding('')} saved={addNew} />}
   </Dialog>
+}
+
+// Nothing was added: name the products that stopped it, so the user can untick them.
+function notAddedMessage(failure, picked) {
+  if (failure.code !== 'PROJECT_LINES_NOT_SAVED' || !failure.fields?.length) return `Nothing was added. ${friendlyError(failure).message}`
+  const reasons = failure.fields.map(field => {
+    const name = picked.find(item => item.id === field.productId)?.name || picked[Number(/^lines\.(\d+)/.exec(field.field || '')?.[1])]?.name
+    return name ? `${name}: ${field.message}` : field.message
+  })
+  return `Nothing was added. ${[...new Set(reasons)].join(' ')} Untick it and add the others.`
 }

@@ -5,9 +5,9 @@
 
 import { mutate, readData } from '../../../services/workspace'
 import {
-  decorationLocationsPath, decorationPricingPaths, editLineRequest, goodsPricingPaths, loadAllLines, loadDecorationOptions,
+  decorationLocationsPath, decorationPricingPaths, editLineRequest, goodsPricingPaths, linesRouteMissing, loadAllLines, loadDecorationOptions,
   projectLinesPath, quoteDraftPaths, reviewDecorationPricing, reviewGoodsPricing, reviewQuoteDraft, saveDecorationPricingRequest,
-  saveGoodsPricingRequest, saveQuoteDraftRequest, updateLineFromCatalog,
+  saveGoodsPricingRequest, saveLinesRequest, saveQuoteDraftRequest, savesLinesTogether, updateLineFromCatalog,
 } from '../../../api/projects'
 import { blockerMessage } from '../quote/money'
 import { draftUsesCurrentPrices, noLogosChoice } from '../quote/quoteHelpers'
@@ -48,6 +48,7 @@ export const logoPricesOutdated = error => ['DECORATION_SOURCE_CHANGED', 'DECORA
  */
 export async function saveQuantities({ base, reference, lines, edits, productFor, reloadProduct, updated }) {
   const path = projectLinesPath(base, reference)
+  if (await saveTogether({ base, reference, lines, edits, productFor })) return loadAllLines(path)
   let setRevision = lines.setRevision
   let changed = false
   for (const line of lines.items) {
@@ -73,6 +74,30 @@ export async function saveQuantities({ base, reference, lines, edits, productFor
     changed = true
   }
   return changed ? loadAllLines(path) : lines
+}
+
+// Several changed products go in one request. Says whether that saved them; anything it
+// can't settle by itself (an older server, a product that changed in the catalog) is left
+// to the one-by-one saves, which bring products up to date and name the one with a problem.
+async function saveTogether({ base, reference, lines, edits, productFor }) {
+  if (!savesLinesTogether(base)) return false
+  const rows = []
+  for (const line of lines.items) {
+    const request = buildLineEdit({ line, setRevision: lines.setRevision, edit: edits[line._id], product: productFor(line.productId) })
+    if (typeof request === 'string') return false
+    if (!request) continue
+    const { expectedSetRevision, ...fields } = request
+    void expectedSetRevision
+    rows.push({ action: 'edit', lineId: line._id, ...fields })
+  }
+  if (rows.length < 2) return false
+  try {
+    await mutate(...saveLinesRequest(base, reference, lines.setRevision, rows))
+    return true
+  } catch (error) {
+    if (linesRouteMissing(base, error) || error.code === 'PROJECT_LINES_NOT_SAVED') return false
+    throw error
+  }
 }
 
 async function bringUpToDate({ base, reference, line, setRevision, product }) {

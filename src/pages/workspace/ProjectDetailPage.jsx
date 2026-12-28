@@ -6,8 +6,9 @@ import { useResource } from '../../hooks/useResource'
 import { readLeadActivity } from '../../services/leads'
 import { dateLabel } from '../../utils/format'
 import { projectAssignments } from '../../services/projects'
-import { assignmentOptionsPath, projectActivityPath, projectPath } from '../../api/projects'
+import { assignmentOptionsPath, projectActivityPath, projectPath, readProjectWithOverview } from '../../api/projects'
 import { ProjectClient } from '../../components/projects/ProjectReferences'
+import { ProjectFacts } from '../../components/projects/ProjectFacts'
 import { ProjectForm } from '../../components/projects/ProjectForm'
 import { ProjectJourney } from '../../components/projects/journey/ProjectJourney'
 import { ProjectSummary } from '../../components/projects/journey/ProjectSummary'
@@ -41,7 +42,7 @@ function ProjectDetail({ reference }) {
   }, [location.pathname, location.search, location.state, navigate])
 
   const valid = PROJECT_REFERENCE.test(reference)
-  const resource = useResource(valid ? projectPath(workspace.base, reference) : null)
+  const resource = useResource(valid ? projectPath(workspace.base, reference) : null, { load: readProjectWithOverview })
   const owners = useResource(workspace.can('projects.edit') && valid ? assignmentOptionsPath(workspace.base) : null)
   const project = resource.data
   const canEdit = workspace.canWrite('projects.edit')
@@ -67,9 +68,14 @@ function ProjectDetail({ reference }) {
   }
 
   const inHands = project.requestedInHandsDate ? dateLabel(`${project.requestedInHandsDate}T12:00:00`) : null
+  // The client's name comes with the project when the server sends its summary.
+  const client = project.overview?.client
+  const clientName = client?.availability === 'available' ? `${client.name}${client.status === 'archived' ? ' (archived)' : ''}` : ''
   const description = <span className="project-meta">
     <span>{project.reference}</span>
-    <span><Building2 size={14} aria-hidden="true" /><ProjectClient clientId={project.clientId} /></span>
+    <span><Building2 size={14} aria-hidden="true" />{clientName
+      ? (workspace.can('clients.view') ? <TextLink to={`/app/clients/${project.clientId}`} className="project-client-name">{clientName}</TextLink> : clientName)
+      : <ProjectClient clientId={project.clientId} />}</span>
     {inHands && <span><CalendarDays size={14} aria-hidden="true" />Delivery {inHands}</span>}
     <span>Created {dateLabel(project.createdAt)}</span>
   </span>
@@ -77,6 +83,7 @@ function ProjectDetail({ reference }) {
   return <StickyPageChrome sticky={false} className="project-detail-page" before={back} title={project.name} description={description} actions={actions} tabs={tabs}>
     <SuccessNotice message={flash} onClose={clearFlash} />
     <ProjectStatus project={project} changed={message => { setFlash(message); resource.reload() }} />
+    <ProjectFacts overview={project.overview} />
 
     {/* Kept open behind the other tabs, so typed quantities are still there on return. */}
     <div hidden={tab !== 'steps'}><ProjectJourney project={project} reloadProject={resource.reload} goToEmail={() => setTab('email')} /></div>

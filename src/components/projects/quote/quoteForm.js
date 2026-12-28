@@ -71,21 +71,8 @@ export const companyDetailsChanged = error => error?.code === 'QUOTE_ISSUER_CHAN
  * project, setRevision, draft (current combined draft), client, issuer (see issuerVersions), addresses, contacts.
  */
 export function buildPreparation(form, context) {
-  const { project, setRevision, draft, client, issuer, addresses, contacts } = context
-  const preparation = {
-    expectedProjectRevision: project.revision,
-    expectedSetRevision: setRevision,
-    clientId: project.clientId,
-  }
-  if (draft?.latestRevisionId) {
-    preparation.combinedDraftRevisionId = draft.latestRevisionId
-    preparation.expectedDraftRevision = draft.draftRevision
-  }
-  if (client) preparation.expectedClientVersion = client.__v
-  if (issuer) {
-    preparation.expectedIssuerApplicationRevision = issuer.expectedIssuerApplicationRevision
-    preparation.expectedCompanySetupRevision = issuer.expectedCompanySetupRevision
-  }
+  const { addresses, contacts } = context
+  const preparation = preparationPins(context)
 
   const billing = addresses.find(address => address.id === form.billingAddressId)
   if (billing) preparation.billingAddress = { id: billing.id, revision: billing.revision }
@@ -126,6 +113,26 @@ function buildCharge(kind, amount, note) {
   if (kind === 'exempt') return { kind, explanation: note.trim() || EXEMPT_NOTE }
   if (kind === 'explicitly_excluded') return { kind, explanation: note.trim() }
   return { kind: 'unknown' }
+}
+
+// The server versions a quote is saved with: the project, its products, the saved total,
+// the client and your company details. The user never types these.
+export function preparationPins({ project, setRevision, draft, client, issuer }) {
+  const pins = {
+    expectedProjectRevision: project.revision,
+    expectedSetRevision: setRevision,
+    clientId: project.clientId,
+  }
+  if (draft?.latestRevisionId) {
+    pins.combinedDraftRevisionId = draft.latestRevisionId
+    pins.expectedDraftRevision = draft.draftRevision
+  }
+  if (client) pins.expectedClientVersion = client.__v
+  if (issuer) {
+    pins.expectedIssuerApplicationRevision = issuer.expectedIssuerApplicationRevision
+    pins.expectedCompanySetupRevision = issuer.expectedCompanySetupRevision
+  }
+  return pins
 }
 
 // "44" -> "44.00", "44.5" -> "44.50". The API needs exactly two decimals.
@@ -208,6 +215,12 @@ const fieldNames = {
   tax: 'a tax choice',
   freight: 'a freight (delivery) choice',
   productionChargesComplete: 'confirmation that all production charges are included',
+  contact: 'a contact person with an email address',
+  issuer: 'your company setup',
+  goods: 'a price for every product (go to Products)',
+  decoration: 'the logo choices (go to Products)',
+  treatments: 'how logos are charged (go to Products)',
+  draft: 'the latest total (go to Products and click “See the quote”)',
 }
 
 export function quoteBlockerMessages(blockers = []) {

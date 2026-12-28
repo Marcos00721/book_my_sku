@@ -317,3 +317,29 @@
 .po-saved-details h4 { margin: 0; font-size: var(--font-size-sm); }
 .po-saved-details p { margin: 0; font-size: var(--font-size-sm); }
 .po-saved-terms { white-space: pre-line; }
+
+/* Quote step where sharing makes the quote final */
+.quote-section > legend { font-size: 1rem; }
+.quote-form-grid-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.quote-charges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); align-items: start; }
+.quote-charge { display: grid; gap: var(--space-sm); min-width: 0; }
+.quote-charge-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); }
+.quote-charge-head small { font-size: .8125rem; }
+.quote-charge-pills { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.quote-charge-pill { min-height: 2.25rem; padding: 0 var(--space-md); border: 1px solid rgb(var(--color-border-control)); border-radius: var(--radius-pill);
+  background: rgb(var(--color-surface)); color: rgb(var(--color-text-base)); font: inherit; font-size: .875rem; cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.quote-charge-pill:hover:not(:disabled) { border-color: rgb(var(--color-primary)); }
+.quote-charge-pill.is-checked { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); font-weight: 600; }
+.quote-charge-pill:disabled { opacity: .6; cursor: not-allowed; }
+.quote-charge-pill:focus-visible { outline: 2px solid rgb(var(--color-primary)); outline-offset: 2px; }
+.quote-charge-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-sm); }
+.quote-save-state { display: inline-flex; align-items: center; gap: var(--space-tiny); margin-right: auto; font-size: .8125rem; }
+.quote-shared .quote-client-link { margin-top: 0; }
+.quote-send { display: grid; gap: var(--space-md); }
+@media (max-width: 900px) {
+  .quote-form-grid-three, .quote-charges { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quote-charge-pill { transition: none; }
+}

@@ -239,3 +239,32 @@
 .project-stage-field { width: 12rem; max-width: 100%; margin: 0; }
 .project-status-bar .notice, .project-status-bar [role="alert"] { flex-basis: 100%; }
 .project-list-status { display: grid; gap: var(--space-micro); justify-items: start; }
+
+/* ---------- What comes with each project: next step, amount, facts ---------- */
+.project-next { display: inline-flex; align-items: center; gap: var(--space-tiny); padding: .3rem .7rem; border-radius: 999px; background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); font-size: .8125rem; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap; transition: transform .15s ease, box-shadow .15s ease; }
+.project-next > svg { flex-shrink: 0; transition: transform .15s ease; }
+.project-next:hover { box-shadow: 0 0 0 1px rgb(var(--color-primary-ink) / .35); }
+.project-next:hover > svg { transform: translateX(2px); }
+.project-next.is-warning { background: rgb(var(--color-warning) / .14); color: rgb(var(--color-text-base)); }
+.project-next.is-warning:hover { box-shadow: 0 0 0 1px rgb(var(--color-warning) / .6); }
+.project-next.is-info { background: rgb(var(--color-info) / .12); color: rgb(var(--color-text-base)); }
+.project-next.is-info:hover { box-shadow: 0 0 0 1px rgb(var(--color-info) / .5); }
+.project-amount { display: grid; justify-items: start; gap: .1rem; white-space: nowrap; }
+.project-amount strong { font-variant-numeric: tabular-nums; }
+.project-amount small { color: rgb(var(--color-text-muted)); font-size: .75rem; }
+
+.project-facts-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 17rem)); gap: var(--space-sm); margin: 0 0 var(--space-md); padding: 0; list-style: none; }
+.project-fact { display: grid; gap: .15rem; padding: var(--space-sm) var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-left: 3px solid rgb(var(--color-primary-ink) / .55); border-radius: var(--radius-md); background: rgb(var(--color-surface)); }
+.project-fact > span { color: rgb(var(--color-text-muted)); font-size: .75rem; }
+.project-fact > strong { font-size: 1.0625rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.project-fact > small { color: rgb(var(--color-text-muted)); font-size: .75rem; }
+.project-fact.is-success { border-left-color: rgb(var(--color-success)); }
+.project-fact.is-warning { border-left-color: rgb(var(--color-warning)); }
+.project-fact.is-muted { border-left-color: rgb(var(--color-border-subtle)); }
+.project-fact.is-muted > strong { color: rgb(var(--color-text-muted)); font-weight: 500; }
+.project-next-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); min-height: 2.25rem; font-size: var(--font-size-sm); }
+@media (prefers-reduced-motion: reduce) { .project-next, .project-next > svg { transition: none; } }
+/* With more columns, names break between words before they break inside one. */
+.projects-directory td .project-client-name, .projects-directory td .project-member { display: inline-block; min-width: 5.5rem; overflow-wrap: break-word; }
+.projects-directory .project-name-link { min-width: 9rem; }
+.projects-directory .project-next:hover { text-decoration: none; }

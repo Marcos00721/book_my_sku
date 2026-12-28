@@ -79,22 +79,31 @@ export function journeyStatus(data, access) {
     const issued = quote?.issued
     const status = customerQuote?.status
     const hasOrder = Boolean(orders?.items?.length)
+    // A server where sharing a quote is what makes it final: there is no finalize step.
+    const direct = Boolean(quote?.readiness)
 
     // Quote
     if (quote === undefined || quote === null) set('quote', { state: 'loading' })
     else if (issued && hasOrder) set('quote', { state: 'done', short: customerQuote.quoteNumber, detail: `Quote ${customerQuote.quoteNumber} is approved.` })
     else if (issued && status === 'active' && result.products.state === 'done' && quoteIsOutdated(quote, draft)) {
       set('quote', { state: 'attention', short: 'New version needed', detail: `You changed the products after quote ${customerQuote.quoteNumber}. Finalize a new version and send it to your client.` })
+    } else if (issued && status === 'active' && customerQuote.changedSinceIssue) {
+      set('quote', { state: 'attention', short: 'Share again', detail: `You changed quote ${customerQuote.quoteNumber} after sharing it. Share it again so your client gets the new version.` })
     } else if (issued && status === 'active') {
-      set('quote', { state: 'done', short: customerQuote.quoteNumber, detail: `Quote ${customerQuote.quoteNumber} is final.` })
+      set('quote', { state: 'done', short: customerQuote.quoteNumber, detail: `Quote ${customerQuote.quoteNumber} is ${direct ? 'with your client' : 'final'}.` })
     } else if (issued && status === 'expired') {
       set('quote', { state: 'attention', short: 'Expired', detail: `Quote ${customerQuote.quoteNumber} has expired. Reopen it or make a new version.` })
     } else if (result.products.state === 'loading') set('quote', { state: 'loading' })
     else if (result.products.state !== 'done') set('quote', { state: 'locked', short: 'Waiting', blockedBy: 'products' })
     else if (customerQuote?.preparation) {
-      set('quote', { state: 'todo', short: 'Draft saved', detail: 'Your quote draft is saved. Preview it, then finalize.' })
+      set('quote', { state: 'todo', short: 'Draft saved', detail: direct ? 'Your quote is saved. Share it with your client when it looks right.' : 'Your quote draft is saved. Preview it, then finalize.' })
     } else {
-      set('quote', { state: 'todo', short: 'Not started', detail: 'Add the billing details, then preview and finalize.' })
+      set('quote', { state: 'todo', short: 'Not started', detail: direct ? 'Check the details, then share it with your client.' : 'Add the billing details, then preview and finalize.' })
+    }
+    if (direct) {
+      result.quote.title = 'Share the quote'
+      result.quote.hint = 'Check the details. Then copy the client link or send it by email: your client can approve it online.'
+      if (result.quote.state === 'attention' && status === 'expired') result.quote.detail = `Quote ${customerQuote.quoteNumber} has expired. Reopen it, or change it and share it again.`
     }
 
     // Approval (sales order)

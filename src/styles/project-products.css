@@ -119,6 +119,10 @@
 .quote-so-far-next { display: flex; gap: var(--space-tiny); margin: 0; font-size: .8125rem; line-height: 1.45; }
 .quote-so-far-next > svg { flex-shrink: 0; margin-top: .15rem; color: rgb(var(--color-info)); }
 .quote-so-far-next.is-ready > svg { color: rgb(var(--color-success)); }
+.quote-so-far-saving { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tiny); margin: 0; color: rgb(var(--color-text-muted)); font-size: .75rem; line-height: 1.45; }
+.quote-so-far-saving > svg { flex-shrink: 0; color: rgb(var(--color-success)); }
+.quote-so-far-saving.is-failed { color: rgb(var(--color-text-base)); }
+.quote-so-far-saving.is-failed > svg { color: rgb(var(--color-warning)); }
 
 /* ---------- Pick products ---------- */
 .app-dialog.product-picker .app-dialog-body { display: flex; flex-direction: column; gap: var(--space-md); overflow: hidden; }

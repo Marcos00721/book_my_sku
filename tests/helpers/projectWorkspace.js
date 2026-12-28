@@ -116,7 +116,7 @@ const toCents = text => BigInt(text.replace('.', ''))
 const sum = list => list.reduce((total, value) => total + value, 0n)
 
 export async function mockProject(page, {
-  products = [tee(), mug(), cap()], lines = [], grants = allGrants, owner = true, options = [screenPrint], orders = [], project = {}, mail = false, photos = false, matrices = [], client = {}, extra,
+  products = [tee(), mug(), cap()], lines = [], grants = allGrants, owner = true, options = [screenPrint], orders = [], project = {}, mail = false, photos = false, matrices = [], client = {}, extra, bulkLines = false,
 } = {}) {
   const requests = []
   const state = {
@@ -319,6 +319,41 @@ export async function mockProject(page, {
       state.lines = [...state.lines, line]
       state.setRevision += 1
       return reply({ projectId: state.project._id, setRevision: state.setRevision, lineId: line._id, lineRevision: 1, createdSelectionIds: [] }, 201)
+    }
+    // Several products in one request, all or none (newer servers).
+    if (path === `${projectUrl}/lines` && method === 'PATCH' && bulkLines) {
+      if (body.expectedSetRevision !== state.setRevision) return refuse('LINE_SET_CHANGED')
+      const fields = []
+      let next = state.lines
+      body.lines.forEach((row, index) => {
+        if (row.action === 'add') {
+          if (state.fail.add === row.productId) fields.push({ field: `lines.${index}`, code: 'SUPPLIER_NOT_SELECTABLE', message: 'The supplier is not active.', productId: row.productId })
+          else next = [...next, lineFor(productOf(row.productId), {})]
+          return
+        }
+        const line = next.find(item => item._id === row.lineId)
+        const product = productOf(line.productId)
+        if (row.expectedLineRevision !== line.revision) return fields.push({ field: `lines.${index}`, code: 'LINE_CHANGED', message: 'LINE_CHANGED', lineId: line._id })
+        const { add = [], update = [], remove = [] } = row.changes || {}
+        if ((add.length || row.expectedProductRevision !== undefined) && (row.expectedProductRevision !== product.revision || line.catalog.productRevision !== product.revision)) {
+          return fields.push({ field: `lines.${index}`, code: 'LINE_SOURCE_CHANGED', message: 'LINE_SOURCE_CHANGED', lineId: line._id })
+        }
+        const edited = {
+          ...line, revision: line.revision + 1, ...(row.note !== undefined ? { note: row.note } : {}),
+          selections: line.selections.filter(item => !remove.includes(item.id))
+            .map(item => ({ ...item, demandEach: update.find(change => change.selectionId === item.id)?.demandEach ?? item.demandEach }))
+            .concat(add.map(item => ({
+              id: newId(), variantId: item.variantId, demandEach: item.demandEach,
+              display: { partCode: null, tuple: product.variants.find(variant => variant.id === item.variantId).selections, units: { baseUnit: 'item' } },
+            }))),
+        }
+        next = next.map(item => item === line ? edited : item)
+        return undefined
+      })
+      if (fields.length) return route.fulfill({ status: 409, json: { error: { code: 'PROJECT_LINES_NOT_SAVED', message: 'Nothing was saved.', fields } } })
+      state.lines = next
+      state.setRevision += body.lines.length
+      return reply({ projectId: state.project._id, setRevision: state.setRevision, changed: body.lines.length })
     }
     if (path === `${projectUrl}/lines/order`) {
       state.lines = body.lineIds.map(id => state.lines.find(line => line._id === id))

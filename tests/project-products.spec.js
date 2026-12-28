@@ -25,7 +25,7 @@ async function addLogo(page, product, { position = 'Front', colors } = {}) {
 test('a whole quote starts on one screen: products, quantities, a logo, the total', async ({ page }) => {
   const errors = trackConsoleErrors(page)
   const products = [tee(), mug(), cap()]
-  const { requests, state } = await mockProject(page, { products })
+  const { requests, state } = await mockProject(page, { products, bulkLines: true })
   await openProject(page)
   await expect(page.getByRole('heading', { name: 'What does your client need?' })).toBeVisible()
 
@@ -37,11 +37,15 @@ test('a whole quote starts on one screen: products, quantities, a logo, the tota
   await expect(picker.getByText('2 selected')).toBeVisible()
   await picker.getByRole('button', { name: 'Add 2 products' }).click()
   await expect(notice(page, '2 products added. Now enter how many of each.')).toBeVisible()
-  const added = requests.filter(item => item.method === 'POST' && item.path === `${projectUrl}/lines`)
-  expect(added.map(item => item.body)).toEqual([
-    { expectedSetRevision: 0, productId: products[0].id, expectedProductRevision: 7, expectedSupplierRevision: 2, selections: [] },
-    { expectedSetRevision: 1, productId: products[1].id, expectedProductRevision: 7, expectedSupplierRevision: 2, selections: [] },
-  ])
+  // Both go in one request: all of them are added, or none.
+  const added = requests.filter(item => item.method === 'PATCH' && item.path === `${projectUrl}/lines`)
+  expect(added.map(item => item.body)).toEqual([{
+    expectedSetRevision: 0,
+    lines: [
+      { action: 'add', productId: products[0].id, expectedProductRevision: 7, expectedSupplierRevision: 2, selections: [] },
+      { action: 'add', productId: products[1].id, expectedProductRevision: 7, expectedSupplierRevision: 2, selections: [] },
+    ],
+  }])
   expect(added[0].key).toMatch(/^[0-9a-f-]{36}$/)
 
   // Type quantities: every size and color has its own price break, and the total follows.
@@ -53,7 +57,6 @@ test('a whole quote starts on one screen: products, quantities, a logo, the tota
   await expect(card(page, 'Coffee mug').getByText('$385.20')).toBeVisible() // 144 × 2.675
   // Logos are optional: blank products can be quoted too.
   await expect(summary(page).getByText(/Enter how many/)).toHaveCount(0)
-  expect(requests.some(item => item.method === 'PATCH')).toBe(false)
 
   // One position to choose; the method, the setup fee and the sizes are filled in.
   await addLogo(page, 'Crew tee', { colors: '2' })
@@ -114,25 +117,31 @@ test('a click on "See the quote" too early shows what is missing on the right pr
   expect(requests.some(item => item.method === 'POST' && item.path === `${projectUrl}/decoration-pricing-revisions`)).toBe(false)
 })
 
-test('save and finish later sends only what changed', async ({ page }) => {
+test('quantities save by themselves and send only what changed', async ({ page }) => {
   const product = tee()
   const line = lineFor(product, { 'Red / S': 100, 'Red / M': 50 }, { revision: 2 })
   const { requests, state } = await mockProject(page, { products: [product], lines: [line] })
   await openProject(page)
+  const saving = summary(page).locator('.quote-so-far-saving')
+  await expect(page.getByRole('button', { name: 'Save and finish later' })).toHaveCount(0)
   await page.getByLabel('Quantity for Red / S').fill('60')
   await page.getByLabel('Quantity for Red / M').fill('')
-  await page.getByRole('button', { name: 'Save and finish later' }).click()
-  await expect(notice(page, 'Saved.')).toBeVisible()
+  // Nothing is saved while the cursor waits in an empty box.
+  await page.waitForTimeout(1600)
+  expect(requests.some(item => item.method === 'PATCH')).toBe(false)
+  await page.getByLabel('Quantity for Red / M').blur()
+  await expect(saving).toHaveText('Saved')
   // Less, or nothing, needs no check against the product list.
   expect(lastRequest(requests, 'PATCH', `${projectUrl}/lines/${line._id}`).body).toEqual({
     expectedSetRevision: 4, expectedLineRevision: 2,
     changes: { update: [{ selectionId: selectionOf(line, product, 'Red / S').id, demandEach: 60 }], remove: [selectionOf(line, product, 'Red / M').id] },
   })
-  await expect(page.getByRole('button', { name: 'Save and finish later' })).toHaveCount(0)
+  // The boxes were never locked, and what was typed is still there.
+  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('60')
+  await expect(page.getByLabel('Quantity for Red / S')).toBeEnabled()
 
   await page.getByLabel('Quantity for Red / S').fill('150')
   await page.getByLabel('Quantity for Navy / L').fill('25')
-  await page.getByRole('button', { name: 'Save and finish later' }).click()
   await expect.poll(() => state.lines[0].selections.length).toBe(2)
   expect(lastRequest(requests, 'PATCH', `${projectUrl}/lines/${line._id}`).body).toEqual({
     expectedSetRevision: 5, expectedLineRevision: 3, expectedProductRevision: 7, expectedSupplierRevision: 2,
@@ -141,6 +150,89 @@ test('save and finish later sends only what changed', async ({ page }) => {
       update: [{ selectionId: selectionOf(line, product, 'Red / S').id, demandEach: 150 }],
     },
   })
+})
+
+test('a save that fails says so, keeps what was typed and offers to try again', async ({ page }) => {
+  const product = tee()
+  const line = lineFor(product, { 'Red / S': 10 })
+  let down = true
+  const { requests } = await mockProject(page, {
+    products: [product], lines: [line],
+    extra: ({ path, method, refuse }) => down && method === 'PATCH' && path === `${projectUrl}/lines/${line._id}` && refuse('UNAVAILABLE', 'The server is busy.', 503).then(() => true),
+  })
+  await openProject(page)
+  await page.getByLabel('Quantity for Red / S').fill('40')
+  await expect(summary(page).getByText('Your last change isn’t saved.')).toBeVisible()
+  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('40')
+  // It doesn't keep trying by itself.
+  const tries = requests.filter(item => item.method === 'PATCH').length
+  await page.waitForTimeout(1600)
+  expect(requests.filter(item => item.method === 'PATCH').length).toBe(tries)
+  down = false
+  await summary(page).getByRole('button', { name: 'Save now' }).click()
+  await expect(summary(page).locator('.quote-so-far-saving')).toHaveText('Saved')
+  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('40')
+})
+
+test('"See the quote" pressed during a save waits for it and then opens the quote', async ({ page }) => {
+  const product = tee()
+  const line = lineFor(product, { 'Red / S': 10 })
+  const { requests } = await mockProject(page, {
+    products: [product], lines: [line],
+    extra: async ({ path, method }) => {
+      if (method === 'PATCH' && path === `${projectUrl}/lines/${line._id}`) await new Promise(resolve => setTimeout(resolve, 900))
+      return false
+    },
+  })
+  await openProject(page)
+  await page.getByLabel('Quantity for Red / S').fill('40')
+  await expect(summary(page).locator('.quote-so-far-saving')).toHaveText('Saving…')
+  await page.getByRole('button', { name: 'See the quote' }).click()
+  await page.getByRole('dialog', { name: 'Quote without logos?' }).getByRole('button', { name: 'Quote without logos', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
+  // The quantity was saved once, and the prices were worked out for it.
+  expect(requests.filter(item => item.method === 'PATCH' && item.path === `${projectUrl}/lines/${line._id}`)).toHaveLength(1)
+  expect(lastRequest(requests, 'POST', `${projectUrl}/goods-pricing-revisions`)).toBeTruthy()
+})
+
+test('several products are added, and their quantities saved, in one request each', async ({ page }) => {
+  const { requests, state } = await mockProject(page, { bulkLines: true })
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add products' }).click()
+  const picker = page.getByRole('dialog', { name: 'Add products' })
+  await picker.getByRole('button', { name: /Crew tee/ }).click()
+  await picker.getByRole('button', { name: /Coffee mug/ }).click()
+  await picker.getByRole('button', { name: 'Add 2 products' }).click()
+  await expect(notice(page, '2 products added. Now enter how many of each.')).toBeVisible()
+  const added = requests.filter(item => item.method === 'PATCH' && item.path === `${projectUrl}/lines`)
+  expect(added).toHaveLength(1)
+  expect(added[0].body.lines.map(row => row.action)).toEqual(['add', 'add'])
+  expect(requests.some(item => item.method === 'POST' && item.path === `${projectUrl}/lines`)).toBe(false)
+
+  await page.getByLabel('Quantity for Red / S').fill('24')
+  await page.getByLabel('Quantity for Coffee mug').fill('12')
+  await expect(summary(page).locator('.quote-so-far-saving')).toHaveText('Saved')
+  const saved = requests.filter(item => item.method === 'PATCH' && item.path === `${projectUrl}/lines`)
+  expect(saved).toHaveLength(2)
+  expect(saved[1].body.expectedSetRevision).toBe(added[0].body.expectedSetRevision + 2)
+  expect(saved[1].body.lines.map(row => [row.action, row.lineId])).toEqual(state.lines.map(line => ['edit', line._id]))
+  expect(requests.some(item => item.method === 'PATCH' && item.path !== `${projectUrl}/lines`)).toBe(false)
+})
+
+test('when the server refuses one of several products, nothing is added and it says which', async ({ page }) => {
+  const { state } = await mockProject(page, { bulkLines: true })
+  state.fail.add = state.products.find(product => product.name === 'Coffee mug').id
+  await openProject(page)
+  await page.getByRole('button', { name: 'Add products' }).click()
+  const picker = page.getByRole('dialog', { name: 'Add products' })
+  await picker.getByRole('button', { name: /Crew tee/ }).click()
+  await picker.getByRole('button', { name: /Coffee mug/ }).click()
+  await picker.getByRole('button', { name: 'Add 2 products' }).click()
+  await expect(picker.getByRole('alert')).toHaveText('Nothing was added. Coffee mug: The supplier is not active. Untick it and add the others.')
+  expect(state.lines).toHaveLength(0)
+  await picker.getByRole('button', { name: /Coffee mug/ }).click()
+  await picker.getByRole('button', { name: 'Add product', exact: true }).click()
+  await expect(notice(page, 'Product added. Now enter how many.')).toBeVisible()
 })
 
 test('the same quantity can be put in every box', async ({ page }) => {
@@ -172,7 +264,7 @@ test('a logo on every size also covers a size added later', async ({ page }) => 
   await openProject(page)
   await addLogo(page, 'Crew tee')
   await page.getByLabel('Quantity for Navy / L').fill('20')
-  await expect(summary(page).getByText('Updates when you save')).toBeVisible()
+  await expect(summary(page).getByText('Updates in a moment')).toBeVisible()
   await page.getByRole('button', { name: 'See the quote' }).click()
   await expect(page.getByRole('heading', { name: 'Make the quote' })).toBeVisible()
   expect(lastRequest(requests, 'POST', `${projectUrl}/decoration-pricing-revisions`).body.placements[0].selectionIds).toEqual(state.lines[0].selections.map(row => row.id))

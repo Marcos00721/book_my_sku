@@ -79,7 +79,8 @@ function reviewDraft(draft, document = orderDocument) {
   }
 }
 
-async function mockInvoiceApi(page, { document = orderDocument } = {}) {
+// `propose`: the server fills in a new invoice by itself (newer servers); give the tax it proposes, or null.
+async function mockInvoiceApi(page, { document = orderDocument, propose } = {}) {
   const requests = []
   const review = draft => reviewDraft(draft, document)
   const state = { draft: null, issued: null, pdfReads: 0 }
@@ -120,6 +121,18 @@ async function mockInvoiceApi(page, { document = orderDocument } = {}) {
       if (state.issued) items.push({ draftId, revision: 2, status: 'issued', invoiceId, invoiceNumber: state.issued.invoiceNumber, invoiceTotal: state.issued.invoiceTotal, source: state.draft.source, currency: 'USD', selectedGoodsAmount: '200.00', updatedAt: '2026-12-09T10:00:00.000Z' })
       else if (state.draft) items.push({ draftId, revision: state.draft.revision, status: 'draft', source: state.draft.source, currency: 'USD', selectedGoodsAmount: review(state.draft).selectedGoodsAmount, updatedAt: '2026-12-09T10:00:00.000Z' })
       return reply({ items, next: null })
+    }
+    if (path === invoices && method === 'POST' && body.proposeDefaults) {
+      if (propose === undefined) return route.fulfill({ status: 400, json: { error: { code: 'VALIDATION_FAILED', message: 'source is required' } } })
+      state.draft = {
+        revision: 1, source: { orderId, orderRevisionId, expectedDocumentHash: '8'.repeat(64) },
+        selections: orderDocument.goods.flatMap(item => item.selections.map(entry => ({ line: item.line, selection: entry.selection, quantityEach: entry.quantityEach }))),
+        commercial: {
+          components: ['decoration:1', 'freight', 'tax'], contact: { id: contactId, revision: 4 }, invoiceDate: '2026-12-10', dueDate: '2027-01-09',
+          ...(propose ? { tax: propose } : {}),
+        },
+      }
+      return reply({ draftId, revision: 1, status: 'draft', review: review(state.draft) }, 201)
     }
     if (path === invoices && method === 'POST') {
       state.draft = { ...body, revision: 1 }
@@ -169,9 +182,16 @@ async function mockInvoiceApi(page, { document = orderDocument } = {}) {
   return { requests, state }
 }
 
+// An invoice filled in by hand. The first click asks the server to prepare it; an older server refuses that once.
+const filledIn = item => item.path.endsWith('/invoice-drafts') && item.method === 'POST' && !item.body.proposeDefaults
+
 function trackConsoleErrors(page) {
   const errors = []
-  page.on('console', message => { if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED') && !message.text().includes('404')) errors.push(message.text()) })
+  // An older server refuses the "prepare it for me" request once; the browser logs that refusal.
+  const refusedProposal = message => message.text().includes('400') && message.location().url.endsWith('/invoice-drafts')
+  page.on('console', message => {
+    if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED') && !message.text().includes('404') && !refusedProposal(message)) errors.push(message.text())
+  })
   page.on('pageerror', error => errors.push(error.message))
   return errors
 }
@@ -206,7 +226,7 @@ test('billing a confirmed order: choose items, check the invoice, issue it and d
   // Tax was left open on the quote, so it must be entered before going on.
   await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
   await expect(dialog.getByText(/Choose the invoice date and the due date|Enter the tax amount/)).toBeVisible()
-  expect(requests.some(item => item.path.endsWith('/invoice-drafts') && item.method === 'POST')).toBe(false)
+  expect(requests.some(filledIn)).toBe(false)
 
   await dialog.getByRole('button', { name: 'Net 30' }).click()
   await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
@@ -217,7 +237,7 @@ test('billing a confirmed order: choose items, check the invoice, issue it and d
   await dialog.getByRole('spinbutton', { name: /Quantity to bill/ }).first().fill('50')
   await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
 
-  const create = requests.find(item => item.path.endsWith('/invoice-drafts') && item.method === 'POST')
+  const create = requests.find(filledIn)
   expect(create.key).toMatch(/^[0-9a-f-]{36}$/)
   expect(create.body).toMatchObject({
     source: { orderId, orderRevisionId, expectedDocumentHash: '8'.repeat(64) },
@@ -322,7 +342,7 @@ test('a tax-exempt order bills no tax, and the due date follows the client’s p
   await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
   const review = page.getByRole('dialog', { name: 'Check the invoice' })
   await expect(review).toBeVisible()
-  const create = requests.find(item => item.path.endsWith('/invoice-drafts') && item.method === 'POST')
+  const create = requests.find(filledIn)
   expect(create.body.commercial).toMatchObject({ components: ['decoration:1', 'freight', 'tax'], invoiceDate: '2027-01-11', dueDate: '2027-02-25' })
   // Sending a tax amount for an exempt order would stop the invoice from being issued.
   expect(create.body.commercial).not.toHaveProperty('tax')
@@ -330,4 +350,33 @@ test('a tax-exempt order bills no tax, and the due date follows the client’s p
   await expect(review.getByText('$255.00')).toBeVisible()
   await expect(review.getByRole('button', { name: 'Issue invoice' })).toBeEnabled()
   expect(errors).toEqual([])
+})
+
+test('one click prepares the whole invoice, ready to check and issue', async ({ page }) => {
+  const { requests } = await mockInvoiceApi(page, { propose: { amount: '19.40', explanation: 'Texas sales tax 8.25%' } })
+  await openProjectStep(page, reference, 'Invoice')
+  await page.getByRole('button', { name: 'Create invoice' }).first().click()
+  // No form to fill in: it opens on the finished invoice. 100 shirts × $2 + $35 setup + $19.40 tax + $20 freight
+  const review = page.getByRole('dialog', { name: 'Check the invoice' })
+  await expect(review.getByText('$274.40')).toBeVisible()
+  const create = requests.filter(item => item.path.endsWith('/invoice-drafts') && item.method === 'POST')
+  expect(create.map(item => item.body)).toEqual([{ proposeDefaults: true }])
+  expect(create[0].key).toMatch(/^[0-9a-f-]{36}$/)
+  await review.getByRole('button', { name: 'Issue invoice' }).click()
+  await expect(page.getByRole('status').filter({ hasText: `Invoice INV-${reference}-A issued for $274.40` })).toBeVisible()
+  expect(requests.filter(item => item.path.endsWith('/invoice-drafts') && item.method === 'POST')).toHaveLength(1)
+  // The PDF is only made when someone asks for it.
+  expect(requests.some(item => item.path.endsWith('/invoice-pdf-artifacts'))).toBe(false)
+})
+
+test('a prepared invoice that still needs the tax opens on what is missing', async ({ page }) => {
+  await mockInvoiceApi(page, { propose: null })
+  await openProjectStep(page, reference, 'Invoice')
+  await page.getByRole('button', { name: 'Create invoice' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Draft invoice' })
+  await expect(dialog.getByRole('checkbox', { name: 'Bill all products' })).toBeChecked()
+  await dialog.getByRole('textbox', { name: 'Amount (USD)' }).fill('19.4')
+  await dialog.getByRole('textbox', { name: 'Note' }).fill('Texas sales tax 8.25%')
+  await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
+  await expect(page.getByRole('dialog', { name: 'Check the invoice' }).getByText('$274.40')).toBeVisible()
 })

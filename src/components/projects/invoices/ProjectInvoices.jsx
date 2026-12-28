@@ -2,7 +2,11 @@ import { useCallback, useState } from 'react'
 import { ChevronDown, Download, FileText, Info, Pencil, Plus, ReceiptText, RefreshCw, Trash2 } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
-import { deleteInvoiceDraft, downloadInvoicePdf, invoiceListPath, invoicePath, loadAllBefore, prepareInvoicePdf, readInvoice, salesOrdersRootPath } from '../../../api/projects'
+import { mutate } from '../../../services/workspace'
+import {
+  deleteInvoiceDraft, downloadInvoicePdf, invoiceListPath, invoicePath, invoiceProposalMissing, loadAllBefore, prepareInvoicePdf, proposeInvoiceRequest,
+  proposesInvoices, readInvoice, salesOrdersRootPath,
+} from '../../../api/projects'
 import { dateLabel } from '../../../utils/format'
 import { askConfirm } from '../../common/confirm'
 import { Badge } from '../../common/Badge'
@@ -43,6 +47,8 @@ function InvoicesWorkspace({ project, goToOrders, onChanged }) {
   const [flash, setFlash] = useState('')
   const clearFlash = useCallback(() => setFlash(''), [])
   const canAdd = workspace.canWrite('invoices.add')
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState(null)
 
   const items = invoices.data?.items || []
   const orderItems = (orders.data?.items || []).filter(order => order.status !== 'cancelled')
@@ -56,6 +62,28 @@ function InvoicesWorkspace({ project, goToOrders, onChanged }) {
     orders.reload()
   }
 
+  // One click makes the invoice for everything left on the order. When nothing is missing it
+  // opens ready to check and issue; otherwise it opens on what still has to be filled in.
+  // With a draft already waiting, or on an older server, the invoice is filled in by hand.
+  async function start() {
+    if (draftItems.length || !proposesInvoices(workspace.base)) return setDialog({})
+    setStarting(true)
+    setStartError(null)
+    try {
+      const receipt = await mutate(...proposeInvoiceRequest(workspace.base, reference))
+      invoices.reload()
+      onChanged?.()
+      setDialog({ draftId: receipt.draftId, review: Boolean(receipt.review?.issueAllowed) })
+    } catch (error) {
+      if (invoiceProposalMissing(workspace.base, error)) setDialog({})
+      else setStartError(friendlyInvoiceError(error))
+    } finally {
+      setStarting(false)
+    }
+    return undefined
+  }
+  const createLabel = starting ? 'Preparing the invoice…' : <><Plus size={16} aria-hidden="true" />Create invoice</>
+
   return <div className="project-quote">
     <SuccessNotice message={flash} onClose={clearFlash} />
 
@@ -67,12 +95,13 @@ function InvoicesWorkspace({ project, goToOrders, onChanged }) {
         </div>
         <div className="quote-step-actions">
           <Action variant="text-button" onClick={refresh} aria-label="Refresh invoices"><RefreshCw size={15} aria-hidden="true" />Refresh</Action>
-          {canAdd && orderItems.length > 0 && items.length > 0 && <Action onClick={() => setDialog({})} disabled={loading}><Plus size={16} aria-hidden="true" />Create invoice</Action>}
+          {canAdd && orderItems.length > 0 && items.length > 0 && <Action onClick={start} disabled={loading || starting}>{createLabel}</Action>}
         </div>
       </div>
 
       <ErrorNotice error={friendlyInvoiceError(invoices.error)} retry={invoices.reload} />
       <ErrorNotice error={orders.error} retry={orders.reload} />
+      <ErrorNotice error={startError} />
 
       {loading ? <ListSkeleton variant="list" label="Loading invoices…" /> : <>
         {orderItems.length === 0 && !orders.error && <div className="quote-callout"><Info size={16} aria-hidden="true" />
@@ -94,8 +123,8 @@ function InvoicesWorkspace({ project, goToOrders, onChanged }) {
               </li>)}
             </ul>
           : orderItems.length > 0 && !invoices.error && <Empty title="No invoices yet" icon={<ReceiptText size={27} aria-hidden="true" />}
-              action={canAdd && <Action onClick={() => setDialog({})}><Plus size={16} aria-hidden="true" />Create invoice</Action>}>
-              Bill your client for the confirmed order. You choose what to include, then check the invoice before it’s issued.
+              action={canAdd && <Action onClick={start} disabled={starting}>{createLabel}</Action>}>
+              Bill your client for the confirmed order. Everything still to bill is filled in for you; check the invoice before it’s issued.
             </Empty>}
       </>}
     </section>

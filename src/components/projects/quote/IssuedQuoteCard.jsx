@@ -133,7 +133,7 @@ function ClientLink({ reference, issued }) {
 }
 
 // Generating a PDF can take a few seconds, so we ask the server a few times.
-function PdfButton({ reference, issued }) {
+export function PdfButton({ reference, issued, variant }) {
   const workspace = useWorkspace()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -158,7 +158,7 @@ function PdfButton({ reference, issued }) {
   }
 
   return <>
-    <Action onClick={download} disabled={busy}><Download size={16} aria-hidden="true" />{busy ? 'Preparing PDF…' : 'Download PDF'}</Action>
+    <Action variant={variant} onClick={download} disabled={busy}><Download size={16} aria-hidden="true" />{busy ? 'Preparing PDF…' : 'Download PDF'}</Action>
     <ErrorNotice error={error} />
   </>
 }

@@ -309,3 +309,82 @@ for (const theme of ['light', 'dark']) {
     })
   }
 }
+
+// What newer servers send with every project: the client, the people, the totals, the next step.
+const summary = (fields = {}) => ({
+  business: { commercialStatus: 'approved', displayStatus: 'Approved', lifecycleStatus: 'open', allowedActions: {} },
+  responsibilities: [{ field: 'ownerId', role: 'Project owner', actor: { id: actorId, label: 'Alex Smith' } }],
+  overview: {
+    client: { availability: 'available', name: 'Acme Studio', status: 'active' },
+    products: { availability: 'available', setRevision: 2, selectedLineCount: 2 },
+    quote: { availability: 'available', issued: { quoteNumber: 'Q-0007', total: '1100.00', currency: 'USD' } },
+    order: { availability: 'available', accepted: { orderId: '507f1f77bcf86cd799439071', orderNumber: 'SO-0003', total: '1250.00', currency: 'USD', active: true } },
+    invoices: { availability: 'available', issuedCount: 1, openDraftCount: 0, payment: { scope: 'issued_invoices', status: 'partially_paid', invoicedTotal: '1250.00', outstanding: '750.00' } },
+    assessment: 'summary_only', blockers: [],
+    nextActions: [{ kind: 'navigate', section: 'invoices', label: 'Review the customer balance', code: 'CUSTOMER_DUE', grantsAuthority: false }],
+    ...fields,
+  },
+})
+
+test('the list shows client, next step, amount and owner from one request', async ({ page }) => {
+  const second = {
+    ...project, _id: '507f1f77bcf86cd799439022', reference: 'PRJ-8K9M2X4B', name: 'Spring gifts',
+    ...summary({
+      order: { availability: 'available', accepted: null }, quote: { availability: 'unavailable' }, invoices: { availability: 'restricted' },
+      nextActions: [{ kind: 'navigate', section: 'quotes', label: 'Review requested changes', code: 'QUOTE_CHANGES_REQUESTED', grantsAuthority: false }],
+    }),
+  }
+  const { requests } = await mockWorkspace(page, { respond: async ({ url, reply }) => {
+    if (url.pathname !== endpoint) return false
+    await reply({ items: [{ ...project, ...summary() }, second], next: null })
+    return true
+  } })
+  await page.goto('/app/projects')
+  await expect(page.getByRole('columnheader')).toHaveText(['Project', 'Client', 'Status', 'Next step', 'Amount', 'Owner', 'Delivery date', 'Actions'])
+  const first = page.getByRole('row', { name: /Conference merchandise/ })
+  await expect(first.getByRole('link', { name: 'Acme Studio' })).toBeVisible()
+  await expect(first.getByText('$1,250.00')).toBeVisible()
+  await expect(first.getByText('Order SO-0003')).toBeVisible()
+  await expect(first.getByText('Alex Smith')).toBeVisible()
+  // What could not be read says so; it never shows as nothing or zero.
+  await expect(page.getByRole('row', { name: /Spring gifts/ }).getByText('Couldn’t load')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Client asked for changes: Spring gifts' })).toHaveAttribute('href', /PRJ-8K9M2X4B\?step=quote$/)
+  // No request per row.
+  expect(requests.some(item => item.url.pathname.endsWith(`/clients/${clientId}`))).toBe(false)
+
+  // The next step opens the project on the step that needs someone.
+  await first.getByRole('link', { name: 'Collect the payment: Conference merchandise' }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${project.reference}\\?step=invoice$`))
+})
+
+test('a project opens with its summary: the client and the money at a glance', async ({ page }) => {
+  const { requests } = await mockWorkspace(page, { respond: async ({ url, reply }) => {
+    if (url.pathname !== `${endpoint}/${project.reference}`) return false
+    await reply(url.searchParams.get('view') === 'overview' ? { ...project, ...summary() } : project)
+    return true
+  } })
+  await page.goto(`/app/projects/${project.reference}`)
+  await expect(page.getByRole('heading', { name: project.name, exact: true })).toBeVisible()
+  const facts = page.getByRole('list', { name: 'Project at a glance' })
+  await expect(facts.getByRole('listitem')).toHaveText(['Order$1,250.00SO-0003', 'PaymentPartly paid$750.00 still to pay'])
+  await expect(page.locator('.project-meta').getByRole('link', { name: 'Acme Studio' })).toBeVisible()
+  expect(requests.filter(item => item.url.pathname === `${endpoint}/${project.reference}`).map(item => item.url.search)).toEqual(['?view=overview'])
+  expect(requests.some(item => item.url.pathname.endsWith(`/clients/${clientId}`))).toBe(false)
+})
+
+test('a server from before the summary still opens the project', async ({ page }) => {
+  const { requests } = await mockWorkspace(page, { respond: async ({ route, url, reply }) => {
+    if (url.pathname !== `${endpoint}/${project.reference}`) return false
+    if (url.searchParams.has('view')) await route.fulfill({ status: 400, json: { error: { code: 'VALIDATION_FAILED', message: 'Unknown query' } } })
+    else await reply(project)
+    return true
+  } })
+  await page.goto(`/app/projects/${project.reference}`)
+  await expect(page.getByRole('heading', { name: project.name, exact: true })).toBeVisible()
+  await expect(page.locator('.project-meta').getByText('Acme Studio')).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Project at a glance' })).toHaveCount(0)
+  // It is asked the new way once, then the old way from then on.
+  await page.getByRole('button', { name: 'Refresh project' }).click()
+  await expect(page.getByRole('heading', { name: project.name, exact: true })).toBeVisible()
+  await expect.poll(() => requests.filter(item => item.url.pathname === `${endpoint}/${project.reference}`).map(item => item.url.search)).toEqual(['?view=overview', '', ''])
+})

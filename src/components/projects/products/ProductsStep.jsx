@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Lock, PackagePlus, Plus, ShieldAlert } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useDraftGuard } from '../../../hooks/useDraftGuard'
@@ -24,8 +24,8 @@ import '../../../styles/project-products.css'
 
 /**
  * The first screen of a project: pick products, type quantities, add logos, see the total.
- * Only typed quantities and notes wait to be saved; "See the quote" saves them, then the
- * prices, and opens the quote. Adding, removing and logos are saved straight away.
+ * Everything saves by itself: quantities and notes a moment after typing stops, the rest
+ * straight away. "See the quote" works out the prices and opens the quote.
  *   lines, goods, decoration, draft   resources shared with the other steps
  *   refresh()                         reloads all of them quietly
  *   lock                              null, or { title, text, unlock, unlockLabel } when nothing can change
@@ -53,6 +53,16 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
   const productFor = useCallback(productId => entryFor(productId)?.product, [entryFor])
 
   const dirty = !readOnly && items.some(line => lineChanged(line, edits[line._id]))
+  // Typing saves by itself. `auto.failedFor` holds the typed values a save couldn't store.
+  const [auto, setAuto] = useState({ pending: false, saved: false, failedFor: null })
+  const [blurs, setBlurs] = useState(0)
+  const [asking, setAsking] = useState(false)
+  const autosaving = useRef(null)
+  const running = useRef(false)
+  // A button pressed while typed values were being saved: { name, args }. It runs right after.
+  const queued = useRef(null)
+  // The latest lines and typed values, for saves that start or finish between two renders.
+  const live = useRef({ lines: lines.data, edits, autosave: null })
   useUnsavedChanges(dirty)
   useDraftGuard(dirty)
 
@@ -95,12 +105,14 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
   // Everything that talks to the server goes through here: one thing at a time, the
   // main button says what is happening, and the latest data is loaded when it fails.
   async function run(label, work) {
-    if (busy) return
+    if (running.current) return
+    running.current = true
     keepStep()
     setBusy(label)
     setProblem(null)
     setError(null)
     try {
+      await autosaving.current
       await work()
     } catch (failure) {
       const friendly = friendlyError(failure)
@@ -108,7 +120,33 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
       else setError(failure)
       await refresh()
     } finally {
+      running.current = false
       setBusy('')
+    }
+  }
+
+  // Every button comes through here. One pressed while typed values are being saved
+  // waits for that save, so it works with what was saved and not with what was on screen before.
+  const actions = { seeQuote, saveAgain, handleRemove, handleMove, openLogo, handleRemoveLogo }
+  function press(name, ...args) {
+    if (!autosaving.current) return actions[name](...args)
+    queued.current = { name, args }
+    setBusy('Saving…')
+    return undefined
+  }
+
+  function resume({ name, args }) {
+    setBusy('')
+    actions[name](...args)
+  }
+
+  // Typed values are not saved behind an open question: its answer is about what is on screen.
+  async function ask(options) {
+    setAsking(true)
+    try {
+      return await askConfirm(options)
+    } finally {
+      setAsking(false)
     }
   }
 
@@ -121,12 +159,61 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
 
   // Save the typed quantities and notes. Returns the lines as they are now.
   async function saveTyped(updated) {
-    let current = await saveQuantities({ ...shared, lines: lines.data, edits, updated })
+    let current = await saveQuantities({ ...shared, lines: live.current.lines, edits: live.current.edits, updated })
     current = await updateOutdatedLines({ ...shared, lines: current, updated })
+    live.current = { ...live.current, lines: current, edits: {} }
     lines.accept(current)
     setEdits({})
     return current
   }
+
+  // Save typed quantities and notes without locking anything: what is typed during the
+  // save goes into the next one.
+  async function autosave() {
+    const { lines: before, edits: typed } = live.current
+    keepStep()
+    setAuto(current => ({ ...current, pending: true }))
+    try {
+      const current = await saveQuantities({ ...shared, lines: before, edits: typed })
+      const untouched = now => Object.fromEntries(Object.entries(now).filter(([lineId, value]) => value !== typed[lineId]))
+      live.current = { ...live.current, lines: current, edits: untouched(live.current.edits) }
+      lines.accept(current)
+      // The saved prices were worked out for the quantities before this save.
+      if (goods.data?.latestRevisionId) goods.accept({ ...goods.data, draftComparison: 'changed' })
+      if (decoration.data?.latestRevisionId) decoration.accept({ ...decoration.data, draftComparison: 'changed' })
+      setEdits(untouched)
+      // Keep the logo prices in step, so the total stays right. If that isn't possible yet, "See the quote" explains why.
+      const next = currentLogos(decoration.data, current.items, logoLines)
+      if (next.length && next.every(logo => logo.selectionIds.length)) await saveLogoPrices(current, next).catch(() => {})
+      setAuto({ pending: false, saved: true, failedFor: null })
+    } catch (failure) {
+      const friendly = friendlyError(failure)
+      if (friendly instanceof QuoteProblem) setProblem({ message: friendly.message, lineId: friendly.lineId })
+      else setError(failure)
+      // Some products may have been saved before the one that failed: show what the server has now.
+      await refresh()
+      setAuto({ pending: false, saved: false, failedFor: typed })
+    }
+  }
+
+  useEffect(() => {
+    live.current = { lines: lines.data, edits, autosave }
+    if (!queued.current || autosaving.current) return
+    const next = queued.current
+    queued.current = null
+    resume(next)
+  })
+
+  useEffect(() => {
+    if (readOnly || !dirty || busy || asking || dialog || auto.pending || auto.failedFor === edits) return undefined
+    const timer = setTimeout(() => {
+      // Not while the cursor sits in an empty box: the next digit is probably coming.
+      const active = document.activeElement
+      if (active?.classList.contains('quantity-input') && !active.value) return
+      autosaving.current = live.current.autosave().finally(() => { autosaving.current = null })
+    }, AUTOSAVE_MS)
+    return () => clearTimeout(timer)
+  }, [readOnly, dirty, busy, asking, dialog, auto.pending, auto.failedFor, edits, blurs])
 
   async function saveLogoPrices(current, logosToSave) {
     const next = await saveLogos({ ...shared, lines: current, decoration: decoration.data, logos: logosToSave })
@@ -146,7 +233,7 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
     // No logos at all: the products are quoted blank. Ask once, so a forgotten logo isn't quoted by mistake.
     const blank = !logos.length
     if (blank && !isBlankDraft(draft.data)) {
-      const ok = await askConfirm({
+      const ok = await ask({
         title: 'Quote without logos?',
         message: 'These products will be quoted blank, with no logo or decoration. You can still add logos later.',
         confirmLabel: 'Quote without logos',
@@ -189,27 +276,27 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
     })
   }
 
-  function saveForLater() {
+  // Only offered after a save by itself failed.
+  function saveAgain() {
     return run('Saving…', async () => {
       const updated = new Set()
-      const current = await saveTyped(updated)
-      // Keep the logo prices in step. If that isn't possible yet, "See the quote" explains why.
-      const next = currentLogos(decoration.data, current.items, logoLines)
-      if (next.length && next.every(logo => logo.selectionIds.length)) await saveLogoPrices(current, next).catch(() => {})
+      await saveTyped(updated)
+      setAuto({ pending: false, saved: true, failedFor: null })
       await refresh()
-      notify(updatedMessage(updated) || 'Saved.')
+      if (updated.size) notify(updatedMessage(updated))
     })
   }
 
   // ---------- Products ----------
 
   async function handleRemove(line) {
-    const ok = await askConfirm({
+    const ok = await ask({
       title: 'Remove product?', message: `Remove “${line.catalog.productName}” from this project?`, confirmLabel: 'Remove', tone: 'danger',
     })
     if (!ok) return
     await run('Removing…', async () => {
-      await removeLine(base, reference, line, lines.data.setRevision)
+      const current = live.current.lines
+      await removeLine(base, reference, current.items.find(item => item._id === line._id) || line, current.setRevision)
       setEdits(current => Object.fromEntries(Object.entries(current).filter(([lineId]) => lineId !== line._id)))
       await refresh()
       notify('Product removed.')
@@ -221,7 +308,7 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
     const target = index + direction
     ;[ids[index], ids[target]] = [ids[target], ids[index]]
     return run('Saving…', async () => {
-      await reorderLines(base, reference, ids, lines.data.setRevision)
+      await reorderLines(base, reference, ids, live.current.lines.setRevision)
       await refresh()
     })
   }
@@ -265,10 +352,10 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
     if (logos.length === 1) {
       return showProblem('This is the only logo in the project, and a quote needs at least one. Change it instead, or add another one first.', line._id)
     }
-    const ok = await askConfirm({ title: 'Remove logo?', message: `Remove this logo from “${line.catalog.productName}”?`, confirmLabel: 'Remove', tone: 'danger' })
+    const ok = await ask({ title: 'Remove logo?', message: `Remove this logo from “${line.catalog.productName}”?`, confirmLabel: 'Remove', tone: 'danger' })
     if (!ok) return undefined
     return run('Removing…', async () => {
-      await saveLogoPrices(lines.data, logos.filter(logo => logo.placementId !== logoId))
+      await saveLogoPrices(live.current.lines, logos.filter(logo => logo.placementId !== logoId))
       await refresh()
       notify('Logo removed.')
     })
@@ -305,7 +392,7 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
         </Empty>
       : <div className="products-layout">
           <div className="products-main">
-            <ol className="product-cards" aria-busy={Boolean(busy)}>
+            <ol className="product-cards" aria-busy={Boolean(busy)} onBlur={() => { if (dirty) setBlurs(count => count + 1) }}>
               {cards.map((card, index) => <ProductCard key={card.line._id} line={card.line} entry={card.entry} quantities={card.quantities}
                 note={edits[card.line._id]?.note ?? card.line.note ?? ''} amount={card.amount} logos={card.logos}
                 choices={card.choices} choiceKey={card.choice?.key || ''} showPrices={showPrices}
@@ -317,23 +404,24 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
                 }}
                 onNote={note => setEdits(current => ({ ...current, [card.line._id]: { ...current[card.line._id], note } }))}
                 onChoice={key => setPicks(current => ({ ...current, [card.line._id]: key }))}
-                onAddLogo={() => openLogo(card.line)} onEditLogo={logoId => openLogo(card.line, logoId)}
-                onRemoveLogo={logoId => handleRemoveLogo(card.line, logoId)}
-                onMove={direction => handleMove(index, direction)} onRemove={() => handleRemove(card.line)}
+                onAddLogo={() => press('openLogo', card.line)} onEditLogo={logoId => press('openLogo', card.line, logoId)}
+                onRemoveLogo={logoId => press('handleRemoveLogo', card.line, logoId)}
+                onMove={direction => press('handleMove', index, direction)} onRemove={() => press('handleRemove', card.line)}
                 onRetry={() => reloadProduct(card.line.productId).catch(() => {})}
                 onChangePrice={canSetPrices ? () => setDialog({ kind: 'price', product: card.entry.product }) : null} />)}
             </ol>
             {!readOnly && addButton('secondary')}
           </div>
 
-          <QuoteSoFar showPrices={showPrices} dirty={dirty} busy={busy} canContinue={showPrices && !readOnly}
+          <QuoteSoFar showPrices={showPrices} busy={busy} canContinue={showPrices && !readOnly}
+            saveState={readOnly ? '' : auto.pending ? 'saving' : dirty ? (auto.failedFor === edits ? 'failed' : 'typing') : auto.saved ? 'saved' : ''}
             rows={cards.map(card => ({ id: card.line._id, name: card.line.catalog.productName, pieces: card.amount.pieces, amount: card.amount.amount }))}
             goodsTotal={goodsTotal} logosTotal={logosTotal} charging={chargeMode(charging)}
-            logosText={!logos.length ? 'None yet' : !logoPricesKnown ? 'Updates when you save' : chargeMode(charging) === 'included' ? 'Included' : ''}
+            logosText={!logos.length ? 'None yet' : !logoPricesKnown ? 'Updates in a moment' : chargeMode(charging) === 'included' ? 'Included' : ''}
             total={goodsTotal && logosTotal ? sumMoney([goodsTotal, logosTotal]) : logos.length ? null : goodsTotal}
             nextStep={missing?.message || ''}
             onCharging={!readOnly && !dirty && pricesSaved && logoPricesKnown ? () => setDialog({ kind: 'charging' }) : null}
-            onContinue={seeQuote} onSave={saveForLater} />
+            onContinue={() => press('seeQuote')} onSave={() => press('saveAgain')} />
 
           <div className="products-extras">
             {mockups.length > 0 && <DecorationMockups reference={reference} placements={mockups} lines={items} canEdit={canEdit} />}
@@ -389,6 +477,9 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
 }
 
 // ---------- plain helpers ----------
+
+// How long typing has to stop before quantities and notes are saved.
+const AUTOSAVE_MS = 1200
 
 // Live amounts follow the typing. Locked screens show the prices that were saved.
 function productAmount({ line, entry, choice, quantities, saved, readOnly }) {

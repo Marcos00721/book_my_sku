@@ -671,7 +671,7 @@ function QuoteForm({
  * (worked out by the server), plus the tax and delivery typed here.
  * The preview shows the exact document.
  */
-function QuoteSummary({
+export function QuoteSummary({
   reference,
   project,
   lines,
@@ -679,6 +679,7 @@ function QuoteSummary({
   decoration,
   draft,
   form,
+  note = "Click “Preview quote” to see the exact document.",
 }) {
   const workspace = useWorkspace();
   const [result, setResult] = useState(null);
@@ -747,7 +748,7 @@ function QuoteSummary({
       <p className="muted">
         {partial
           ? "Tax or freight is not decided yet, so the quote will show the charges known so far."
-          : "Click “Preview quote” to see the exact document."}
+          : note}
       </p>
       <EstimatedProfit profit={draft?.estimatedProfit} />
     </aside>
@@ -794,7 +795,7 @@ function chargeAmount(kind, amount) {
   return { kind: "unknown", amount: null, text: "Not decided yet" };
 }
 
-function ChargeFields({ label, prefix, form, errors, update, disabled, hint }) {
+export function ChargeFields({ label, prefix, form, errors, update, disabled, hint }) {
   const kind = form[`${prefix}Kind`];
   const choices = chargeChoices.filter(
     (choice) => !choice.taxOnly || prefix === "tax",

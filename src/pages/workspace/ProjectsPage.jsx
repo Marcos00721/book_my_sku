@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowDownWideNarrow, FolderKanban, Pencil, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowRight, FolderKanban, Pencil, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
@@ -11,6 +11,8 @@ import { ProjectForm } from '../../components/projects/ProjectForm'
 import { EditProjectDialog } from '../../components/projects/EditProjectDialog'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { ProjectClient, ProjectMember } from '../../components/projects/ProjectReferences'
+import { hasOverview, nextStep, projectAmount, staffName } from '../../components/projects/projectOverview'
+import { formatMoney } from '../../components/projects/quote/money'
 import { ProjectStatusBadge, WorkStage } from '../../components/projects/ProjectStatus'
 import { ReferenceSelect } from '../../components/workspace/RecordTools'
 import { Action, CursorPager, Empty, EntityDataTable, ErrorNotice, Field, ListSkeleton, PageHeader, PermissionDenied } from '../../components/workspace/Elements'
@@ -77,20 +79,29 @@ function ProjectsDirectory({ addAction, onEdit }) {
     ? { ...resource.error, message: 'Projects are not available for this workspace yet. Please try again later.' }
     : resource.error
 
+  // Newer servers send the client, the people, the totals and the next step with every row.
+  const rich = items.some(hasOverview)
   const columns = [
     { key: 'project', label: 'Project', render: project => <TextLink to={`/app/projects/${project.reference}`} className="project-name-link">
       <span className="project-list-icon"><FolderKanban size={18} aria-hidden="true" /></span>
       <span><strong>{project.name}</strong><span className="project-reference">{project.reference}</span></span>
     </TextLink> },
-    { key: 'client', label: 'Client', render: project => <ProjectClient clientId={project.clientId} /> },
+    { key: 'client', label: 'Client', render: project => hasOverview(project) ? <ClientName project={project} /> : <ProjectClient clientId={project.clientId} /> },
     { key: 'status', label: 'Status', render: project => project.business
       ? <span className="project-list-status"><ProjectStatusBadge business={project.business} /><WorkStage business={project.business} /></span>
       : <span className="muted">—</span> },
-    { key: 'owner', label: 'Owner', render: project => <ProjectMember actorId={project.ownerId} options={owners.data?.items} /> },
+    ...(rich ? [
+      { key: 'next', label: 'Next step', render: project => <NextStep project={project} /> },
+      { key: 'amount', label: 'Amount', render: project => <Amount overview={project.overview} /> },
+    ] : []),
+    { key: 'owner', label: 'Owner', render: project => staffName(project)
+      ? <span className="project-member" title={staffName(project)}>{staffName(project)}</span>
+      : <ProjectMember actorId={project.ownerId} options={owners.data?.items} /> },
     { key: 'delivery', label: 'Delivery date', render: project => project.requestedInHandsDate
       ? <time dateTime={project.requestedInHandsDate}>{dateLabel(`${project.requestedInHandsDate}T12:00:00`)}</time>
       : <span className="muted">Not set</span> },
-    { key: 'created', label: 'Created', render: project => <span className="muted">{dateLabel(project.createdAt)}</span> },
+    // The list is newest first; with the next step in every row the created date adds little.
+    ...(rich ? [] : [{ key: 'created', label: 'Created', render: project => <span className="muted">{dateLabel(project.createdAt)}</span> }]),
   ]
   // Only people who can edit see the Edit button. The project name already opens the project.
   if (onEdit) columns.push({ key: 'actions', label: 'Actions', srOnly: true, render: project => <div className="project-row-actions">
@@ -159,4 +170,33 @@ function ProjectsDirectory({ addAction, onEdit }) {
         </>}
     </div>
   </section>
+}
+
+// The client's name comes with the row: no request per project.
+function ClientName({ project }) {
+  const workspace = useWorkspace()
+  const client = project.overview.client
+  if (client?.availability === 'unavailable') return <span className="muted">Couldn’t load</span>
+  if (client?.availability !== 'available') return <span className="muted">Client access required</span>
+  const name = `${client.name}${client.status === 'archived' ? ' (archived)' : ''}`
+  return workspace.can('clients.view')
+    ? <TextLink to={`/app/clients/${project.clientId}`} className="project-client-name">{name}</TextLink>
+    : <span className="project-client-name">{name}</span>
+}
+
+// One link per row that opens the project on the step that needs someone.
+function NextStep({ project }) {
+  const next = nextStep(project)
+  if (!next) return <span className="muted">—</span>
+  return <TextLink to={`/app/projects/${project.reference}${next.step ? `?step=${next.step}` : ''}`}
+    className={`project-next${next.tone ? ` is-${next.tone}` : ''}`} aria-label={`${next.label}: ${project.name}`}>
+    {next.label}<ArrowRight size={14} aria-hidden="true" />
+  </TextLink>
+}
+
+function Amount({ overview }) {
+  const amount = projectAmount(overview)
+  if (!amount) return <span className="muted">—</span>
+  if (amount.state === 'unavailable') return <span className="muted">Couldn’t load</span>
+  return <span className="project-amount"><strong>{formatMoney(amount.total)}</strong><small>{amount.kind} {amount.number}</small></span>
 }

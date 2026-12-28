@@ -6,13 +6,14 @@ import { useResource } from '../../../hooks/useResource'
 import { readData } from '../../../services/workspace'
 import {
   customerQuotePath, decorationPricingPaths, goodsPricingPaths, invoiceListPath, loadAllLines, projectLinesPath, quoteDraftPaths, revisingQuote,
-  salesOrdersPath, unlockQuoteRequest,
+  salesOrdersPath, sharesQuoteDirectly, unlockQuoteRequest,
 } from '../../../api/projects'
 import { askConfirm } from '../../common/confirm'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
 import { SuccessNotice } from '../SuccessNotice'
 import { ProductsStep } from '../products/ProductsStep'
 import { CustomerQuoteStep } from '../quote/CustomerQuoteStep'
+import { QuoteStep } from '../quote/QuoteStep'
 import { ReasonDialog } from '../quote/ReasonDialog'
 import { ProjectOrders } from '../orders/ProjectOrders'
 import { ProjectInvoices } from '../invoices/ProjectInvoices'
@@ -161,6 +162,25 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
     quote.accept(await readData(paths.quote))
   }
 
+  // A quote save answers with everything the next save needs, so nothing is read again.
+  const latestQuote = useRef(null)
+  useEffect(() => { latestQuote.current = quote.data })
+  const acceptQuote = quote.accept
+  const quoteSaved = useCallback(result => {
+    const current = latestQuote.current
+    if (!current) return
+    const { preparation, changedSinceIssue = false, draft: pins, readiness, unfinished, draftSave, replayed, ...receipt } = result
+    void draftSave
+    void replayed
+    const next = {
+      ...current,
+      quote: { status: 'unissued', ...current.quote, ...receipt, preparation, changedSinceIssue },
+      draft: pins ?? current.draft, readiness: readiness ?? current.readiness, unfinished: unfinished ?? null,
+    }
+    latestQuote.current = next
+    acceptQuote(next)
+  }, [acceptQuote])
+
   const firstLoad = core.some(resource => resource.loading && !resource.data)
   const coreError = core.find(resource => resource.error)?.error
   if (firstLoad) return <div className="journey"><ListSkeleton variant="list" label="Loading your project…" /></div>
@@ -200,10 +220,16 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
         openQuote={message => { setFlash(message); openStep('quote') }} />,
       quote: () => <section className="panel journey-body">
         {/* After approval the quote is only shown: a new version would create a second order. */}
-        <CustomerQuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
+        {sharesQuoteDirectly(quote.data)
+          ? <QuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
+              quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit && !lockedByOrder} ordered={lockedByOrder}
+              revising={revising} saved={saved} quoteSaved={quoteSaved} refreshQuote={refreshQuote}
+              goToProducts={() => go('products')} goToOrders={lockedByOrder ? null : () => go('approval')} />
+          // A server that still finalizes quotes in a separate step.
+          : <CustomerQuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
           quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit && !lockedByOrder} ordered={lockedByOrder}
           revising={revising}
-          saved={saved} refreshQuote={refreshQuote} goToProducts={() => go('products')} goToOrders={lockedByOrder ? null : () => go('approval')} goToEmail={goToEmail} />
+          saved={saved} refreshQuote={refreshQuote} goToProducts={() => go('products')} goToOrders={lockedByOrder ? null : () => go('approval')} goToEmail={goToEmail} />}
       </section>,
       approval: () => <ProjectOrders project={project} goToQuote={() => go('quote')} goToInvoices={() => go('invoice')}
         onChanged={() => { pin(); quote.reload(); orders.reload(); reloadProject?.() }} />,

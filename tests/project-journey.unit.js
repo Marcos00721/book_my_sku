@@ -123,3 +123,22 @@ test('missing access is shown as such and never suggested', () => {
   assert.equal(states(noInvoices).invoice, 'no-access')
   assert.equal(noInvoices.recommended, 'approval')
 })
+
+test('where sharing makes a quote final, the step says "share" and notices unshared changes', () => {
+  const readiness = { state: 'ready', blockers: [], changes: [] }
+  const fresh = journeyStatus({ ...ready, quote: { ...noQuote, readiness } }, full)
+  assert.equal(step(fresh, 'quote').title, 'Share the quote')
+  assert.equal(step(fresh, 'quote').state, 'todo')
+
+  const shared = { ...finalQuote(), readiness: { ...readiness, state: 'issued' } }
+  const withClient = journeyStatus({ ...ready, quote: shared, orders: { items: [] } }, full)
+  assert.equal(step(withClient, 'quote').state, 'done')
+  assert.equal(step(withClient, 'quote').detail, 'Quote QTE-1 is with your client.')
+
+  // Saved changes the client doesn't have yet: the step asks to share again.
+  const changed = { ...shared, quote: { ...shared.quote, changedSinceIssue: true } }
+  const waiting = journeyStatus({ ...ready, quote: changed, orders: { items: [] } }, full)
+  assert.equal(step(waiting, 'quote').state, 'attention')
+  assert.equal(step(waiting, 'quote').short, 'Share again')
+  assert.equal(waiting.recommended, 'quote')
+})
