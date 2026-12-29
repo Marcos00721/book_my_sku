@@ -79,12 +79,26 @@ function reviewDraft(draft, document = orderDocument) {
   }
 }
 
+// One Outlook account to send from, known on this device.
+const mailUrl = `${base}/mail`
+const connectionId = '507f1f77bcf86cd799439051'
+const senderId = '507f1f77bcf86cd799439052'
+const mailDraftId = '507f1f77bcf86cd799439055'
+const reviewId = '507f1f77bcf86cd799439056'
+const outboundId = '507f1f77bcf86cd799439057'
+const created = '2026-12-01T10:00:00.000Z'
+
 // `propose`: the server fills in a new invoice by itself (newer servers); give the tax it proposes, or null.
-async function mockInvoiceApi(page, { document = orderDocument, propose } = {}) {
+// `issuePdf`: how far the PDF got when the invoice was issued (ready | pending); older servers say nothing.
+// `mailAccount`: the person has an email account to send from.
+async function mockInvoiceApi(page, { document = orderDocument, propose, issuePdf, mailAccount = false } = {}) {
   const requests = []
   const review = draft => reviewDraft(draft, document)
-  const state = { draft: null, issued: null, pdfReads: 0 }
+  const state = { draft: null, issued: null, pdfReads: 0, mailDraft: null }
+  const allGrants = mailAccount ? [...grants, 'mail.view', 'mail.add', 'mail.edit'] : grants
   await mockSignedIn(page)
+  if (mailAccount) await page.addInitScript(({ key, value }) => localStorage.setItem(key, value),
+    { key: `bms.mail.senders.${orgId}`, value: JSON.stringify({ [connectionId]: [senderId] }) })
   await page.route('https://fonts.googleapis.com/**', route => route.abort())
   await page.route('https://fonts.gstatic.com/**', route => route.abort())
   await page.route('**/api/v1/**', async route => {
@@ -98,7 +112,7 @@ async function mockInvoiceApi(page, { document = orderDocument, propose } = {}) 
     const invoices = `${projectUrl}/invoice-drafts`
 
     if (path === '/api/v1/organizations') return reply({ items: [{ id: orgId, name: 'Acme workspace', status: 'active' }], next: null })
-    if (path.endsWith('/permissions')) return reply({ owner: true, grants: grants.map(key => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })) })
+    if (path.endsWith('/permissions')) return reply({ owner: true, grants: allGrants.map(key => ({ key, scope: key.endsWith('.add') ? 'none' : 'all' })) })
     if (path.endsWith('/access')) return reply({ writesAllowed: true, state: 'normal' })
     if (path.endsWith('/assignment-options')) return reply({ items: [], clientRepSuggestion: null })
     if (path === `${base}/clients/${clientId}`) return reply({ _id: clientId, name: 'Acme Studio', status: 'active', __v: 7 })
@@ -159,7 +173,8 @@ async function mockInvoiceApi(page, { document = orderDocument, propose } = {}) 
           selectedChargeAmount: reviewed.selectedChargeAmount, invoiceTotal: reviewed.invoiceTotal, terms: reviewed.terms,
         },
         payment: { balance: { confirmedApplied: '0.00', outstanding: state.issued.invoiceTotal, balanceRevision: 'r' } },
-        artifact: { artifacts: state.pdfRequested ? [{ artifactId, artifactRevision: 1, invoiceId, state: state.pdfReads > 2 ? 'ready' : 'claimed',
+        artifact: { artifacts: state.pdfReady ? [{ artifactId, artifactRevision: 1, invoiceId, state: 'ready', readiness: 'ready', retryable: false, filename: `${state.issued.invoiceNumber}.pdf` }]
+          : state.pdfRequested ? [{ artifactId, artifactRevision: 1, invoiceId, state: state.pdfReads > 2 ? 'ready' : 'claimed',
           readiness: state.pdfReads > 2 ? 'ready' : 'pending_or_interrupted', retryable: state.pdfReads <= 2, filename: `${state.issued.invoiceNumber}.pdf` }] : [] },
         issueAllowed: false, paymentAllowed: false, allocation: 'committed', blockers: [],
       })
@@ -167,7 +182,11 @@ async function mockInvoiceApi(page, { document = orderDocument, propose } = {}) 
     if (path === `${invoices}/${draftId}/issue`) {
       const reviewed = review(state.draft)
       state.issued = { invoiceNumber: `INV-${reference}-A`, invoiceTotal: reviewed.invoiceTotal }
-      return reply({ draftId, revision: state.draft.revision, status: 'issued', invoiceId, invoiceNumber: state.issued.invoiceNumber, invoiceTotal: reviewed.invoiceTotal, documentHash: 'e'.repeat(64) }, 201)
+      // Newer servers make the PDF while issuing and say how far it got.
+      state.pdfReady = issuePdf === 'ready'
+      state.pdfRequested = issuePdf === 'pending'
+      return reply({ draftId, revision: state.draft.revision, status: 'issued', invoiceId, invoiceNumber: state.issued.invoiceNumber, invoiceTotal: reviewed.invoiceTotal, documentHash: 'e'.repeat(64),
+        ...(issuePdf ? { pdf: { state: issuePdf, code: issuePdf === 'ready' ? null : 'INVOICE_PDF_NOT_READY', artifact: null } } : {}) }, 201)
     }
     if (path === `${projectUrl}/invoice-pdf-artifacts` && method === 'POST') {
       state.pdfRequested = true
@@ -177,6 +196,34 @@ async function mockInvoiceApi(page, { document = orderDocument, propose } = {}) 
     if (path === `${projectUrl}/invoice-pdf-artifacts/${artifactId}/download`) {
       return route.fulfill({ status: 200, headers: { 'Content-Type': 'application/pdf' }, body: '%PDF-1.4 test' })
     }
+
+    // ---------- Email for an issued invoice ----------
+    if (path === `${mailUrl}/connections`) return reply({ items: mailAccount ? [{ id: connectionId, provider: 'graph', ownerKind: 'personal', state: 'connected',
+      label: 'alex@acme.test', revision: 1, epoch: 1, credentialRevision: 1, createdAt: created, updatedAt: created }] : [], next: null })
+    if (path === `${mailUrl}/connections/${connectionId}/senders/${senderId}`) return reply({ id: senderId, connectionId, address: 'alex@acme.test', displayName: 'Alex Smith',
+      revision: 0, connectionEpoch: 1, authorizationGeneration: 1, proofState: 'verified' })
+    if (path === `${projectUrl}/email-drafts` && method === 'POST') {
+      state.mailDraft = {
+        id: mailDraftId, revision: 0, connectionId, senderId, connectionEpoch: 1, senderRevision: 0, from: { address: 'alex@acme.test', displayName: 'Alex Smith' },
+        to: [{ address: 'morgan@acme.test', displayName: 'Morgan Lee' }], cc: [], bcc: [],
+        subject: `Invoice ${state.issued.invoiceNumber}`, text: 'Hi Morgan,\n\nPlease find your invoice attached.', html: null,
+        attachments: [{ kind: 'frozen_invoice_pdf', invoiceId, documentHash: 'e'.repeat(64), artifactId, filename: `${state.issued.invoiceNumber}.pdf`, documentNumber: state.issued.invoiceNumber }],
+        blockers: [], createdAt: created, updatedAt: created,
+      }
+      return reply({ drafts: [{ kind: 'invoice', invoiceId, state: 'ready', code: null, draft: state.mailDraft }] }, 201)
+    }
+    if (path === `${mailUrl}/drafts/${mailDraftId}` && method === 'PATCH') {
+      state.mailDraft = { ...state.mailDraft, ...body.payload, revision: state.mailDraft.revision + 1 }
+      return reply({ id: mailDraftId, revision: state.mailDraft.revision, epoch: 1 })
+    }
+    if (path === `${mailUrl}/drafts/${mailDraftId}/reviews`) return reply({
+      id: reviewId, revision: 0, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600000).toISOString(),
+      review: { from: state.mailDraft.from, replyTo: null, payload: state.mailDraft },
+      token: 'T'.repeat(43), providerEffect: 'none', canSubmit: true, untrustedContent: true,
+    }, 201)
+    if (path === `${mailUrl}/reviews/${reviewId}/confirm`) return reply({ id: outboundId, revision: 0, epoch: 1 }, 201)
+    if (path === `${mailUrl}/outbound/${outboundId}`) return reply({ id: outboundId, draftId: mailDraftId, state: 'queued', revision: 0, createdAt: created, updatedAt: created,
+      submissionState: 'accepted', providerEffect: 'accepted', canCancel: false, canSubmit: false })
     return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: `Not mocked: ${method} ${path}` } } })
   })
   return { requests, state }
@@ -255,7 +302,9 @@ test('billing a confirmed order: choose items, check the invoice, issue it and d
   expect(issue.body).toEqual({ expectedRevision: 1, expectedSource: create.body.source, expectedReviewDigest: 'd'.repeat(64) })
   expect(issue.key).toMatch(/^[0-9a-f-]{36}$/)
 
-  await expect(page.getByRole('status').filter({ hasText: `Invoice INV-${reference}-A issued for $254.40` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: `Invoice INV-${reference}-A issued for $254.40. Download the PDF to send it to your client.` })).toBeVisible()
+  // Without an email account there is no email button.
+  await expect(page.getByRole('button', { name: 'Email invoice' })).toHaveCount(0)
   const row = page.getByRole('button', { name: new RegExp(`INV-${reference}-A`) })
   await expect(row).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByText('Balance due')).toBeVisible()
@@ -379,4 +428,55 @@ test('a prepared invoice that still needs the tax opens on what is missing', asy
   await dialog.getByRole('textbox', { name: 'Note' }).fill('Texas sales tax 8.25%')
   await dialog.getByRole('button', { name: 'Next: check invoice' }).click()
   await expect(page.getByRole('dialog', { name: 'Check the invoice' }).getByText('$274.40')).toBeVisible()
+})
+
+// Create and issue an invoice the short way: the server prepares it, one click issues it.
+async function issuePreparedInvoice(page) {
+  await openProjectStep(page, reference, 'Invoice')
+  await page.getByRole('button', { name: 'Create invoice' }).first().click()
+  await page.getByRole('dialog', { name: 'Check the invoice' }).getByRole('button', { name: 'Issue invoice' }).click()
+}
+
+test('issuing makes the PDF, and the invoice is emailed to the client from a ready draft', async ({ page }) => {
+  const errors = trackConsoleErrors(page)
+  const { requests } = await mockInvoiceApi(page, { propose: { amount: '19.40', explanation: 'Texas sales tax 8.25%' }, issuePdf: 'ready', mailAccount: true })
+  await issuePreparedInvoice(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Its PDF is ready: download it or email it to your client.' })).toBeVisible()
+
+  // The PDF is there already: downloading asks for nothing to be made.
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF' }).click()
+  expect((await download).suggestedFilename()).toBe(`INV-${reference}-A.pdf`)
+  expect(requests.some(item => item.path.endsWith('/invoice-pdf-artifacts'))).toBe(false)
+
+  // One request fills the email: the client contact, the text and the PDF.
+  await page.getByRole('button', { name: 'Email invoice' }).click()
+  const compose = page.getByRole('dialog', { name: 'Edit email' })
+  await expect(compose.getByRole('textbox', { name: 'Subject' })).toHaveValue(`Invoice INV-${reference}-A`)
+  await expect(compose).toContainText('Morgan Lee')
+  await expect(compose.locator('.mail-attachment')).toContainText('Invoice PDF')
+  const prepared = requests.filter(item => item.path.endsWith('/email-drafts'))
+  expect(prepared).toHaveLength(1)
+  expect(prepared[0].body).toEqual({ kind: 'invoice', invoiceId })
+  expect(prepared[0].key).toMatch(/^[0-9a-f-]{36}$/)
+
+  await compose.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Email sent.' })).toBeVisible()
+  const save = requests.find(item => item.method === 'PATCH' && item.path.endsWith(`/mail/drafts/${mailDraftId}`))
+  expect(save.body.invoiceDocuments).toEqual([{ invoiceId, expectedDocumentHash: 'e'.repeat(64), artifactId }])
+  expect(save.body).not.toHaveProperty('quoteDocuments')
+  expect(errors).toEqual([])
+})
+
+test('a PDF that stopped part-way when the invoice was issued is finished with one click', async ({ page }) => {
+  const { requests } = await mockInvoiceApi(page, { propose: { amount: '19.40', explanation: 'Texas sales tax 8.25%' }, issuePdf: 'pending' })
+  await issuePreparedInvoice(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Its PDF isn’t finished yet: press “Finish PDF” below.' })).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Finish PDF' }).click()
+  expect((await download).suggestedFilename()).toBe(`INV-${reference}-A.pdf`)
+  // It finishes the PDF that exists; it does not start another one.
+  const finish = requests.filter(item => item.path.endsWith('/invoice-pdf-artifacts'))
+  expect(finish).toHaveLength(1)
+  expect(JSON.stringify(finish[0].body)).toContain(artifactId)
 })

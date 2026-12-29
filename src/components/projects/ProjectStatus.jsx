@@ -60,8 +60,9 @@ export function ProjectStatus({ project, changed }) {
       <span className="muted">Quote</span>
       <ProjectStatusBadge business={business} />
     </div>
+    {(stages.length > 0 || current) && <span className="project-status-divider" aria-hidden="true" />}
     {stages.length > 0
-      ? <SelectField className="project-stage-field" label="Work stage" value={current} placeholder="Not set" searchable={false}
+      ? <SelectField className="project-stage-field" label="Work stage" value={current} placeholder="Not set" searchable={false} maxPanelHeight={260}
           disabled={mutation.pending} onChange={event => choose(event.target.value)}
           options={stages.filter(stage => workStages[stage]).map(stage => ({ value: stage, label: workStages[stage] }))} />
       : current && <div className="project-status-item"><span className="muted">Work stage</span><strong>{workStages[current]}</strong></div>}

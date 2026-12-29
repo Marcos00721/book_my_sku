@@ -25,6 +25,14 @@ const termsVersion = import.meta.env.VITE_REGISTRATION_TERMS_VERSION || ''
 const RESEND_WAIT_SECONDS = 60
 
 // A refresh keeps the wait that is left since the last email.
+// No answer came back (connection lost or timed out): the request may still have gone
+// through, so say that instead of "failed". Never say whether the address has an account.
+function unclearOutcome(failure) {
+  const unanswered = !failure?.status || failure.status >= 500 || /fetch|network|timeout/i.test(failure.name || '')
+  if (!unanswered) return failure
+  return new Error('We could not confirm whether your request went through. Check your inbox, or try again in a minute.')
+}
+
 function resendWaitLeft(sent) {
   if (!sent) return 0
   return Math.max(0, RESEND_WAIT_SECONDS - Math.floor((Date.now() - sent.sentAt) / 1000))
@@ -90,7 +98,7 @@ export function UnifiedRegistration({ session }) {
         navigate('/continue', { replace: true })
       }
     } catch (failure) {
-      setError(failure)
+      setError(unclearOutcome(failure))
     }
   }
 
@@ -108,7 +116,7 @@ export function UnifiedRegistration({ session }) {
       setResendWait(RESEND_WAIT_SECONDS)
     } catch (failure) {
       setResendWait(RESEND_WAIT_SECONDS)
-      setError(failure)
+      setError(unclearOutcome(failure))
     } finally { setResending(false) }
   }
 
@@ -137,7 +145,7 @@ export function UnifiedRegistration({ session }) {
         {awaitingConfirmation ? (
           <AuthNotice title={session ? 'Confirm your email' : 'Check your email'}>
             <p className="wrap-break-words">
-              If <strong>{confirmationEmail}</strong> can be used for a new account, a confirmation link is on its way. Open the link to send your application for review.
+              If <strong>{confirmationEmail}</strong> can be used for a new account, a confirmation link is on its way. Check your inbox and your spam folder, then open the link to send your application for review.
             </p>
             {message && <p className="auth-notice-muted">{message}</p>}
             <button
@@ -148,7 +156,7 @@ export function UnifiedRegistration({ session }) {
             >
               {resendWait ? `Resend the email in ${resendWait}s` : resending ? 'Sending…' : 'Resend confirmation email'}
             </button>
-            <p className="auth-notice-muted">If you already confirmed your email, <Link className="app-link" to="/login">sign in to check your status</Link>.</p>
+            <p className="auth-notice-muted">Already have an account? <Link className="app-link" to="/login">Sign in</Link> or <Link className="app-link" to="/forgot-password">reset your password</Link>.</p>
             {!session && (
               <p className="auth-notice-muted">
                 Wrong address?{' '}

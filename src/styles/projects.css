@@ -74,10 +74,12 @@
 .project-facts .muted { font-weight: 400; }
 .project-origin { display: grid; gap: var(--space-xs); border-top: 1px solid rgb(var(--color-border-subtle)); padding-top: var(--space-md); margin-top: var(--space-lg); }
 /* One slim header: the steps and products below are what people come for. */
-.project-detail-page .sticky-page-chrome { display: grid; gap: var(--space-sm); padding-block: 0; }
+.project-detail-page .sticky-page-chrome { display: grid; gap: var(--space-xs); padding: 0; }
 .project-detail-page .sticky-page-chrome .page-heading, .project-detail-page .sticky-page-before .back-link { margin-bottom: 0; }
+.project-detail-page .sticky-page-chrome .page-heading { gap: var(--space-sm) var(--space-md); }
+.project-detail-page .sticky-page-chrome .page-heading > :first-child { min-width: 0; }
 .project-detail-page .sticky-page-chrome h1 { font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
-.project-detail-page .sticky-page-chrome .tabs { justify-self: start; max-width: 100%; padding: var(--space-tiny); }
+.project-detail-page .sticky-page-meta { margin: 0; }
 .project-detail-page .sticky-page-body { padding-top: var(--space-md); }
 .project-history-list { margin: 0; padding: 0; list-style: none; }
 .project-history-list li { padding: var(--space-md) 0; border-top: 1px solid rgb(var(--color-border-subtle)); overflow-wrap: anywhere; }
@@ -142,7 +144,12 @@
 .project-success > button:hover { background: rgb(var(--color-surface-muted) / .6); }
 
 /* ---------- Detail page ---------- */
-.project-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.project-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-sm); }
+/* Email, Activity, Details: one quiet group, reachable from every step. */
+.project-panel-buttons { display: flex; align-items: center; gap: var(--space-micro); padding: var(--space-micro);
+  border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-control); background: rgb(var(--color-surface) / .7); }
+.project-panel-buttons > button { min-height: 2.125rem; gap: var(--space-xs); white-space: nowrap; }
+.project-panel-buttons > button[aria-expanded="true"] { background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); }
 .project-detail-main { display: grid; gap: var(--space-md); }
 .project-next-step { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
 .project-detail-layout .project-next-step h2 { margin: 0 0 var(--space-tiny); }
@@ -204,8 +211,10 @@
   .project-line-head { flex-wrap: wrap; }
   .project-line-actions > button:first-child { flex: 1; }
   .project-row-actions { justify-content: flex-start; }
-  .project-header-actions { width: 100%; }
+  .project-header-actions { width: 100%; justify-content: flex-start; }
   .project-header-actions > button:last-child { flex: 1; }
+  .project-panel-buttons { width: 100%; }
+  .project-panel-buttons > button { flex: 1; padding-inline: var(--space-xs); }
   .project-qty-input { width: 5.5rem; }
 }
 
@@ -233,11 +242,49 @@
   .project-create-section { padding: var(--space-sm) var(--space-md) var(--space-md); }
 }
 
+/* One line under the project name: reference, client and dates, then where it stands. */
+.project-summary-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); min-width: 0;
+  color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); }
 /* Quote status and work stage (project.business). */
-.project-status-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm) var(--space-lg); margin-bottom: var(--space-md); }
-.project-status-item { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 2.25rem; font-size: var(--font-size-sm); }
-.project-stage-field { width: 12rem; max-width: 100%; margin: 0; }
+.project-status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); min-width: 0; }
+.project-summary-line > .project-status-bar { padding-left: var(--space-md); border-left: 1px solid rgb(var(--color-border-subtle)); }
+.project-status-item { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 1.875rem; font-size: var(--font-size-sm); }
+.project-status-item > strong { color: rgb(var(--color-text-base)); font-weight: 600; }
+.project-status-divider { width: 1px; height: 1rem; background: rgb(var(--color-border-subtle)); }
+/* The work stage reads as one small control: its name beside it, not above. */
+.project-stage-field { display: inline-flex; align-items: center; gap: var(--space-xs); max-width: 100%; margin: 0; }
+.project-stage-field > label { margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); font-weight: 400; white-space: nowrap; }
+.project-stage-field button[aria-haspopup="listbox"] { width: auto; min-width: 8.5rem; height: 1.875rem; min-height: 1.875rem; padding: 0 var(--space-sm);
+  gap: var(--space-xs); font-size: var(--font-size-sm); }
 .project-status-bar .notice, .project-status-bar [role="alert"] { flex-basis: 100%; }
+@media (max-width: 600px) {
+  .project-summary-line > .project-status-bar { flex-basis: 100%; padding-left: 0; border-left: 0; }
+}
+
+/* ---------- Side panel: email, activity and details over any step ---------- */
+.project-side[hidden] { display: none; }
+.project-side-scrim { position: fixed; inset: 0; z-index: 44; background: rgb(var(--color-overlay) / .32); animation: project-fade-in var(--duration-normal) var(--ease-decelerate); }
+.project-side-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 45; display: flex; flex-direction: column; width: min(38rem, 100vw);
+  border-left: 1px solid rgb(var(--color-border-subtle)); background: rgb(var(--color-surface-raised)); color: rgb(var(--color-text-base));
+  box-shadow: var(--shadow-overlay); animation: project-side-in var(--duration-normal) var(--ease-decelerate); }
+.project-side-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-lg); border-bottom: 1px solid rgb(var(--color-border-subtle)); }
+.project-side-header h2 { margin: 0; font-size: 1.125rem; line-height: 1.4; }
+.project-side-body { flex: 1; min-height: 0; padding: var(--space-lg); overflow-y: auto; overscroll-behavior: contain; }
+/* Inside the panel the sections drop their own card and title: the panel is the card. */
+.project-side-body .panel { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; animation: none; }
+.project-side-body .mail-section-heading h2, .project-side-body .project-activity .project-results-heading h2 { display: none; }
+.project-side-body .mail-section-heading p { margin-top: 0; }
+.project-side-body .project-activity .project-results-heading { justify-content: flex-end; padding-bottom: 0; }
+.project-side-body .project-history-list li:first-child { border-top: 0; }
+.project-side-body .project-highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.project-side-body .journey-summary-grid { grid-template-columns: minmax(0, 1fr); }
+@keyframes project-side-in { from { opacity: 0; transform: translateX(1.5rem); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .project-side-scrim, .project-side-panel { animation: none; } }
+@media (max-width: 600px) {
+  .project-side-body { padding: var(--space-md); }
+  .project-side-header { padding-left: var(--space-md); }
+}
 .project-list-status { display: grid; gap: var(--space-micro); justify-items: start; }
 
 /* ---------- What comes with each project: next step, amount, facts ---------- */

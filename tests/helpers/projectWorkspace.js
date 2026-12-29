@@ -291,7 +291,7 @@ export async function mockProject(page, {
         product.revision += 1
         return reply({ id: product.id, revision: product.revision, status: product.status })
       }
-      if (!productMatch[2]) return reply({ id: product.id, name: product.name, status: product.status, revision: product.revision, supplier: product.supplier, configuration: product.configuration })
+      if (!productMatch[2]) return reply({ id: product.id, name: product.name, productCode: product.productCode, description: product.description ?? null, status: product.status, revision: product.revision, supplier: product.supplier, configuration: product.configuration })
       if (productMatch[2] === '/variants') return reply({ items: product.variants, next: null })
       if (productMatch[2] === '/media') return reply({ effectiveAssetId: photos ? 'photo' : null, items: [] })
       if (productMatch[2] === '/media/photo/access') return reply({ url: `https://photos.example.com/${product.id}.svg`, expiresInSeconds: 300 })

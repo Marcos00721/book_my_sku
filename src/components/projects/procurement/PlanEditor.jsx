@@ -1,31 +1,38 @@
-import { useEffect, useState } from 'react'
-import { AlertTriangle, ClipboardList, Save } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, Save } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
-import { useMutation } from '../../../hooks/useMutation'
 import { useResource } from '../../../hooks/useResource'
-import { applyPlanRequest, clientAddressesPath, clientPath, readSupplier, readSupplierReceivingAddresses, reviewProcurement } from '../../../api/projects'
+import { clientAddressesPath, clientPath, readSupplier, readSupplierReceivingAddresses, reviewProcurement, savePlan } from '../../../api/projects'
 import { Action, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
-import { PurchaseOrderCards } from './PurchaseOrderCards'
-import { buildIntent, composeDrafts, decoratorIds, formFromSavedPlan, idsFromSavedPlan, planBlockerMessages, vendorIds } from './planBuilder'
+import { buildIntent, composeDrafts, decoratorIds, formFromSavedPlan, idsFromSavedPlan, vendorIds } from './planBuilder'
 
 /**
  * Simple purchasing planner for one Sales Order:
  * deliver to one client address, with one supplier ship date and one decorator ship date.
+ * One button saves it; the saved plan then shows its purchase orders and what is still missing.
+ *   suggestions  starting values from the server for a new plan (the project's in-hands date)
  */
-export function PlanEditor({ reference, order, savedPlan, close, saved }) {
+export function PlanEditor({ reference, order, savedPlan, suggestions, close, saved }) {
   const workspace = useWorkspace()
-  const mutation = useMutation()
   const [planning, setPlanning] = useState(null) // { source, vendors, receiving }
   const [loadError, setLoadError] = useState(null)
+  // A new plan starts with the date the client asked for; a saved plan keeps its own.
+  const suggested = !savedPlan && suggestions?.arrival?.arrivalDate ? suggestions.arrival : null
   const [form, setForm] = useState(() => {
     const values = formFromSavedPlan(savedPlan)
-    return { ...values, timezone: values.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }
+    return {
+      ...values,
+      arrivalDate: values.arrivalDate || suggested?.arrivalDate || '',
+      timezone: values.timezone || suggested?.arrivalTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    }
   })
-  // key -> UUID map; kept for the whole editing session so IDs stay the same between reviews.
+  // key -> UUID map; kept for the whole editing session so IDs stay the same between saves.
   const [ids] = useState(() => idsFromSavedPlan(savedPlan))
-  const [proposal, setProposal] = useState(null) // { envelope, result }
-  const [reviewing, setReviewing] = useState(false)
-  const [reviewError, setReviewError] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(null)
+  // After an unclear answer the very same plan is sent again, so it is never saved twice.
+  const [uncertain, setUncertain] = useState(false)
+  const unconfirmed = useRef(null)
   const [problem, setProblem] = useState('')
   const addresses = useResource(clientAddressesPath(workspace.base, order.clientId, 'shipping'))
   const client = useResource(clientPath(workspace.base, order.clientId))
@@ -53,59 +60,64 @@ export function PlanEditor({ reference, order, savedPlan, close, saved }) {
     const usable = list.items.filter(item => item.readiness?.purposes?.receiving?.complete ?? item.readiness?.complete)
     return form.receiving[decoratorId] || (usable.some(item => item._id === list.defaultId) ? list.defaultId : usable[0]?._id) || ''
   }
-  const locked = reviewing || mutation.pending || mutation.uncertain
+  const locked = saving || uncertain
 
   function update(field, value) {
     setForm(current => ({ ...current, [field]: value }))
-    setProposal(null)
     setProblem('')
   }
 
   function updateReceiving(decoratorId, value) {
     setForm(current => ({ ...current, receiving: { ...current.receiving, [decoratorId]: value } }))
-    setProposal(null)
   }
 
-  async function review() {
+  // The plan built from the form, or nothing (with the reason shown) when something is missing.
+  function buildPlanIntent() {
     const missing = []
     if (!addressId) missing.push('a delivery address')
     if (!form.supplierShipDate) missing.push('the supplier ship date')
     if (decorators.length && !form.decoratorShipDate) missing.push('the decorator ship date')
     if (decorators.some(id => !receivingFor(id))) missing.push('a receiving address for each decorator')
-    if (missing.length) return setProblem(`Please add ${missing.join(', ')}.`)
-    if (decorators.length && form.decoratorShipDate < form.supplierShipDate) return setProblem('The decorator can’t ship before the supplier.')
-    if (form.arrivalDate && form.arrivalDate < (form.decoratorShipDate || form.supplierShipDate)) return setProblem('The in-hands date is before the last ship date.')
+    const found = missing.length ? `Please add ${missing.join(', ')}.`
+      : decorators.length && form.decoratorShipDate < form.supplierShipDate ? 'The decorator can’t ship before the supplier.'
+        : form.arrivalDate && form.arrivalDate < (form.decoratorShipDate || form.supplierShipDate) ? 'The in-hands date is before the last ship date.' : ''
+    setProblem(found)
+    if (found) return null
 
     const address = shippingOptions.find(item => item.id === addressId)
     const receivingAddresses = Object.fromEntries(decorators.map(id => {
       const item = receiving[id].items.find(entry => entry._id === receivingFor(id))
       return [id, { id: item._id, revision: item.revision }]
     }))
-    const intent = buildIntent({ order, source, form, vendors, address: { id: address.id, revision: address.revision }, receiving: receivingAddresses, ids })
-
-    setReviewing(true)
-    setReviewError(null)
-    try {
-      // 1) Ask the backend how it would group the work into purchase orders.
-      const route = await reviewProcurement(workspace.base, reference, order.orderId, intent)
-      const drafts = composeDrafts({ groups: route.groups, savedDrafts: savedPlan?.drafts, ids, vendorName: id => vendors[id]?.name || 'Supplier' })
-      // 2) Review the full plan with those purchase orders; this gives the digest we save with.
-      const envelope = { intent, expectedPlanRevision: savedPlan?.revision ?? 0, drafts }
-      setProposal({ envelope, result: await reviewProcurement(workspace.base, reference, order.orderId, envelope) })
-    } catch (error) {
-      setReviewError(error)
-    } finally {
-      setReviewing(false)
-    }
+    return buildIntent({ order, source, form, vendors, address: { id: address.id, revision: address.revision }, receiving: receivingAddresses, ids })
   }
 
   async function save() {
-    const response = await mutation.run(...applyPlanRequest(workspace.base, reference, order.orderId, proposal.envelope, proposal.result.reviewDigest))
-    if (response) saved('Purchasing plan saved.')
+    let envelope = uncertain ? unconfirmed.current : null
+    const intent = envelope ? null : buildPlanIntent()
+    if (!envelope && !intent) return
+    setSaving(true)
+    setSaveError(null)
+    try {
+      if (!envelope) {
+        // The server says how the work splits into purchase orders; the plan is saved with those.
+        const route = await reviewProcurement(workspace.base, reference, order.orderId, intent)
+        const drafts = composeDrafts({ groups: route.groups, savedDrafts: savedPlan?.drafts, ids, vendorName: id => vendors[id]?.name || 'Supplier' })
+        envelope = { intent, expectedPlanRevision: savedPlan?.revision ?? 0, drafts }
+      }
+      unconfirmed.current = envelope
+      await savePlan(workspace.base, reference, order.orderId, envelope)
+      unconfirmed.current = null
+      saved('Purchasing plan saved.')
+    } catch (error) {
+      // No answer, or a server fault: the plan may have been saved. Anything else is a clear "no".
+      const unclear = Boolean(unconfirmed.current) && (!error.status || error.status >= 500 || error.status === 429)
+      if (!unclear) unconfirmed.current = null
+      setUncertain(unclear)
+      setSaveError(error)
+      setSaving(false)
+    }
   }
-
-  const problems = proposal ? planBlockerMessages(proposal.result.blockers) : []
-  const unallocated = (proposal?.result.after?.unallocated || []).filter(item => item.quantityEach !== '0')
 
   return <div className="quote-step">
     <div className="quote-table-wrap">
@@ -128,7 +140,8 @@ export function PlanEditor({ reference, order, savedPlan, close, saved }) {
         <option value="">Choose a client address</option>
         {shippingOptions.map(address => <option key={address.id} value={address.id}>{addressText(address)}</option>)}
       </Field>
-      <Field label="In-hands date" type="date" value={form.arrivalDate} disabled={locked} hint="Optional · When the client needs the goods."
+      <Field label="In-hands date" type="date" value={form.arrivalDate} disabled={locked}
+        hint={suggested && form.arrivalDate === suggested.arrivalDate ? 'From the project: when the client asked for the goods.' : 'Optional · When the client needs the goods.'}
         onChange={event => update('arrivalDate', event.target.value)} />
       <Field label="Supplier ships on" type="date" value={form.supplierShipDate} required disabled={locked}
         onChange={event => update('supplierShipDate', event.target.value)} />
@@ -148,24 +161,13 @@ export function PlanEditor({ reference, order, savedPlan, close, saved }) {
     {decorators.some(id => !receiving[id].items.length) && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
       <p>A decorator has no receiving address. Add one on the supplier page first.</p></div>}
     {problem && <p className="field-error project-line-error" role="alert">{problem}</p>}
-    <ErrorNotice error={reviewError} />
-
-    {proposal && <>
-      <h3 className="quote-subheading">Purchase orders in this plan</h3>
-      <PurchaseOrderCards drafts={proposal.result.after.drafts} intent={proposal.result.after.intent} review={proposal.result.after.review} />
-      {problems.length > 0 && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
-        <div><p>You can save this plan, but these need fixing before ordering:</p><ul>{problems.map(text => <li key={text}>{text}</li>)}</ul></div></div>}
-      {unallocated.length > 0 && <p className="muted">Some quantities are not on any purchase order yet.</p>}
-    </>}
-    <ErrorNotice error={mutation.error} />
+    {uncertain && <p className="notice">We couldn’t confirm that the plan was saved. Retry: it’s safe, and it won’t be saved twice.</p>}
+    <ErrorNotice error={saveError} />
 
     <div className="quote-step-actions">
-      <Action variant="secondary" onClick={close} disabled={mutation.pending}>Cancel</Action>
-      <Action variant="secondary" onClick={review} disabled={locked}>
-        <ClipboardList size={16} aria-hidden="true" />{reviewing ? 'Reviewing…' : 'Review plan'}
-      </Action>
-      <Action onClick={save} disabled={!proposal || locked && !mutation.uncertain}>
-        <Save size={16} aria-hidden="true" />{mutation.pending ? 'Saving…' : mutation.uncertain ? 'Retry save' : 'Save plan'}
+      <Action variant="secondary" onClick={close} disabled={saving}>Cancel</Action>
+      <Action onClick={save} disabled={saving}>
+        <Save size={16} aria-hidden="true" />{saving ? 'Saving…' : uncertain ? 'Retry save' : 'Save plan'}
       </Action>
     </div>
   </div>

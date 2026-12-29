@@ -144,6 +144,8 @@
 .mail-attachment { display: inline-flex; align-items: center; gap: var(--space-sm); max-width: 100%; padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
   border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); background: var(--glass-bg-muted); font-size: var(--font-size-sm); }
 .mail-attachment > svg { flex-shrink: 0; color: rgb(var(--color-danger)); }
+.mail-attachment.is-fixed { padding-right: var(--space-md); }
+.mail-document-email { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); margin: 0; font-size: var(--font-size-sm); }
 .mail-attachment > span { display: grid; min-width: 0; }
 .mail-attachment small { color: rgb(var(--color-text-muted)); font-size: var(--font-size-xs); }
 .mail-attachment button { display: grid; flex: 0 0 auto; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%;

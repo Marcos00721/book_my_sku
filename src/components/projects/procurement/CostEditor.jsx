@@ -1,23 +1,30 @@
-import { useState } from 'react'
-import { AlertTriangle, Calculator, Save } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { AlertTriangle, Save, ShieldCheck } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
-import { useMutation } from '../../../hooks/useMutation'
 import { planEnvelope, reviewProcurement, saveCostsRequest } from '../../../api/projects'
+import { mutate } from '../../../services/workspace'
 import { Action, ErrorNotice, Field } from '../../workspace/Elements'
 import { formatMoney } from '../quote/money'
 import { activeDrafts, buildCostReview, checkCostForm, costBlockerMessages, costChoices, costFormFromSaved, fundingApprovalChoices, setupOccurrences } from './costForm'
 
-/** Owner-only: what each purchase order will cost. Saving costs doesn't order anything. */
+/**
+ * Owner-only: what each purchase order will cost. Saving costs doesn't order anything.
+ * One button saves. The server asks for a check first in one case only: a payment approval
+ * that is new or changed, because the team can then issue that PO without the Owner.
+ */
 export function CostEditor({ reference, orderId, plan, costDraft, close, saved }) {
   const workspace = useWorkspace()
-  const mutation = useMutation()
   const [form, setForm] = useState(() => costFormFromSaved(plan, costDraft?.input))
-  const [review, setReview] = useState(null) // { costReview, result }
-  const [reviewing, setReviewing] = useState(false)
+  // The checked costs waiting for a second click: { costReview, result, approving: [draft ids] }
+  const [review, setReview] = useState(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [problems, setProblems] = useState([])
+  // After an unclear answer the very same costs are sent again, so they are never saved twice.
+  const [uncertain, setUncertain] = useState(false)
+  const unconfirmed = useRef(null)
   const costRevision = costDraft?.currentRevision ?? costDraft?.revision ?? 0
-  const locked = reviewing || mutation.pending || mutation.uncertain
+  const locked = saving || uncertain
   const setups = setupOccurrences(plan)
 
   function change(update) {
@@ -26,35 +33,57 @@ export function CostEditor({ reference, orderId, plan, costDraft, close, saved }
     setProblems([])
   }
 
-  async function runReview() {
-    const found = checkCostForm(plan, form)
-    if (found.length) return setProblems(found)
-    const costReview = buildCostReview(plan, form)
-    setReviewing(true)
-    setError(null)
-    try {
-      const result = await reviewProcurement(workspace.base, reference, orderId,
-        { ...planEnvelope(plan), costReview, costDraft: { expectedRevision: costRevision } })
-      setReview({ costReview, result: result.costReview })
-    } catch (problem) {
-      setError(problem)
-    } finally {
-      setReviewing(false)
-    }
-  }
-
   async function save() {
-    const response = await mutation.run(...saveCostsRequest(workspace.base, reference, orderId, {
-      expectedPlanRevision: plan.revision,
-      expectedCostRevision: costRevision,
-      expectedReviewDigest: review.result.saveReviewDigest,
-      costReview: review.costReview,
-    }))
-    if (response) saved('Costs saved.')
+    let body = uncertain ? unconfirmed.current : null
+    if (!body) {
+      const found = checkCostForm(plan, form)
+      if (found.length) return setProblems(found)
+      body = {
+        expectedPlanRevision: plan.revision,
+        expectedCostRevision: costRevision,
+        ...(review ? { expectedReviewDigest: review.result.saveReviewDigest } : {}),
+        costReview: review?.costReview || buildCostReview(plan, form),
+      }
+    }
+    setSaving(true)
+    setError(null)
+    unconfirmed.current = body
+    try {
+      await mutate(...saveCostsRequest(workspace.base, reference, orderId, body))
+      unconfirmed.current = null
+      return saved('Costs saved.')
+    } catch (failure) {
+      const unclear = !failure.status || failure.status >= 500 || failure.status === 429
+      if (!unclear) unconfirmed.current = null
+      setUncertain(unclear)
+      // A payment approval needs the Owner's check; so does every save on a server from
+      // before one-step saving. Get the check and show it: the next click saves.
+      const approving = failure.code === 'COST_FUNDING_REVIEW_REQUIRED'
+      const olderServer = [400, 422].includes(failure.status) && !String(failure.code || '').startsWith('COST_')
+      if (body.expectedReviewDigest || !(approving || olderServer)) {
+        setError(failure)
+      } else {
+        try {
+          const result = await reviewProcurement(workspace.base, reference, orderId,
+            { ...planEnvelope(plan), costReview: body.costReview, costDraft: { expectedRevision: costRevision } })
+          setReview({ costReview: body.costReview, result: result.costReview, approving: approving ? (failure.fields || []).map(field => field.target) : null })
+        } catch (reviewFailure) {
+          setError(reviewFailure)
+        }
+      }
+    }
+    setSaving(false)
+    return undefined
   }
 
   const totals = Object.fromEntries((review?.result.drafts || []).map(item => [item.draftId, item]))
   const blockerText = review ? costBlockerMessages(review.result.blockers) : []
+  // The purchase orders whose payment approval is being confirmed.
+  const approvals = review?.approving
+    ? review.costReview.drafts.filter(item => item.fundingApproval && (!review.approving.length || review.approving.includes(item.draftId)))
+    : []
+  const draftLabel = id => plan.drafts.find(draft => draft.id === id)?.label || 'Purchase order'
+  const approvalLabel = kind => fundingApprovalChoices.find(choice => choice.value === kind)?.label || kind
 
   return <div className="quote-step">
     {activeDrafts(plan).map(draft => <div key={draft.id} className="po-card">
@@ -101,15 +130,17 @@ export function CostEditor({ reference, orderId, plan, costDraft, close, saved }
     {problems.length > 0 && <ul className="quote-problems" role="alert">{problems.map(text => <li key={text}>{text}</li>)}</ul>}
     <ErrorNotice error={error} />
     {review && <div className="quote-total"><span>Known cost of all purchase orders</span><strong>{formatMoney(review.result.knownCostSubtotal)}</strong></div>}
+    {approvals.length > 0 && <div className="quote-callout" role="status"><ShieldCheck size={16} aria-hidden="true" />
+      <div><p><strong>Check the payment approval, then save.</strong> Your team can then issue {approvals.length === 1 ? 'this purchase order' : 'these purchase orders'} without you.</p>
+        <ul>{approvals.map(item => <li key={item.draftId}>{draftLabel(item.draftId)}: {approvalLabel(item.fundingApproval.kind)}{item.fundingApproval.reference ? ` · ${item.fundingApproval.reference}` : ''}</li>)}</ul></div></div>}
     {review && blockerText.length > 0 && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
       <div><p>{review.result.saveAllowed ? 'You can save, but before issuing:' : 'Please fix before saving:'}</p><ul>{blockerText.map(text => <li key={text}>{text}</li>)}</ul></div></div>}
-    <ErrorNotice error={mutation.error} />
+    {uncertain && <p className="notice">We couldn’t confirm that the costs were saved. Retry: it’s safe, and they won’t be saved twice.</p>}
 
     <div className="quote-step-actions">
-      <Action variant="secondary" onClick={close} disabled={mutation.pending}>Cancel</Action>
-      <Action variant="secondary" onClick={runReview} disabled={locked}><Calculator size={16} aria-hidden="true" />{reviewing ? 'Checking…' : 'Review costs'}</Action>
-      <Action onClick={save} disabled={!review?.result.saveAllowed || (locked && !mutation.uncertain)}>
-        <Save size={16} aria-hidden="true" />{mutation.pending ? 'Saving…' : mutation.uncertain ? 'Retry save' : 'Save costs'}
+      <Action variant="secondary" onClick={close} disabled={saving}>Cancel</Action>
+      <Action onClick={save} disabled={saving || (review && !review.result.saveAllowed)}>
+        <Save size={16} aria-hidden="true" />{saving ? 'Saving…' : uncertain ? 'Retry save' : approvals.length ? 'Approve and save' : 'Save costs'}
       </Action>
     </div>
   </div>

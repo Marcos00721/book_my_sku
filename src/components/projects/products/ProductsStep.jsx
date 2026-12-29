@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Lock, PackagePlus, Plus, ShieldAlert } from 'lucide-react'
+import { GripVertical, Lock, PackagePlus, Plus, ShieldAlert } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useDraftGuard } from '../../../hooks/useDraftGuard'
 import { decorationPricingPaths, goodsPricingPaths, quoteDraftPaths, removeLine, reorderLines } from '../../../api/projects'
@@ -15,6 +15,7 @@ import { LogoDialog } from './LogoDialog'
 import { PriceDialog } from './PriceDialog'
 import { ProductCard } from './ProductCard'
 import { ProductPicker } from './ProductPicker'
+import { SortableList } from './SortableList'
 import { QuoteSoFar } from './QuoteSoFar'
 import { chargeChoices, chargeMode, countLabel, currentLogos, logoAmount, logoCharges, logosOnQuote, orderedSelectionIds } from './logoHelpers'
 import { buildOptions, estimateAmount, lineChanged, optionName, savedQuantities, totalQuantity } from './productHelpers'
@@ -127,7 +128,7 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
 
   // Every button comes through here. One pressed while typed values are being saved
   // waits for that save, so it works with what was saved and not with what was on screen before.
-  const actions = { seeQuote, saveAgain, handleRemove, handleMove, openLogo, handleRemoveLogo }
+  const actions = { seeQuote, saveAgain, handleRemove, handleReorder, openLogo, handleRemoveLogo }
   function press(name, ...args) {
     if (!autosaving.current) return actions[name](...args)
     queued.current = { name, args }
@@ -303,15 +304,15 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
     })
   }
 
-  function handleMove(index, direction) {
-    const ids = items.map(line => line._id)
-    const target = index + direction
-    ;[ids[index], ids[target]] = [ids[target], ids[index]]
-    return run('Saving…', async () => {
+  // A product was dragged to a new place. `done` tells the list the order on screen is the
+  // saved one again: the new order, or the old one when it couldn't be saved.
+  function handleReorder(ids, done) {
+    return run('Saving the order…', async () => {
       await reorderLines(base, reference, ids, live.current.lines.setRevision)
       await refresh()
-    })
+    }).finally(done)
   }
+  const reorder = ordered => new Promise(resolve => { press('handleReorder', ordered.map(card => card.line._id), resolve) })
 
   // ---------- Logos ----------
 
@@ -392,12 +393,17 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
         </Empty>
       : <div className="products-layout">
           <div className="products-main">
-            <ol className="product-cards" aria-busy={Boolean(busy)} onBlur={() => { if (dirty) setBlurs(count => count + 1) }}>
-              {cards.map((card, index) => <ProductCard key={card.line._id} line={card.line} entry={card.entry} quantities={card.quantities}
+            <header className="product-cards-heading">
+              <h3>{items.length === 1 ? '1 product' : `${items.length} products`}</h3>
+              {!readOnly && items.length > 1 && <p className="muted"><GripVertical size={14} aria-hidden="true" />Drag a product to change the order on the quote.</p>}
+            </header>
+            <SortableList className="product-cards" aria-busy={Boolean(busy)} onBlur={() => { if (dirty) setBlurs(count => count + 1) }}
+              items={cards} getId={cardId} getLabel={cardName} disabled={readOnly || Boolean(busy)} onReorder={reorder}
+              renderItem={card => <ProductCard key={card.line._id} line={card.line} entry={card.entry} quantities={card.quantities}
                 note={edits[card.line._id]?.note ?? card.line.note ?? ''} amount={card.amount} logos={card.logos}
                 choices={card.choices} choiceKey={card.choice?.key || ''} showPrices={showPrices}
                 problem={problem?.lineId === card.line._id ? problem.message : ''}
-                busy={Boolean(busy)} readOnly={readOnly} isFirst={index === 0} isLast={index === items.length - 1}
+                busy={Boolean(busy)} readOnly={readOnly}
                 onQuantities={quantities => {
                   setProblem(null)
                   setEdits(current => ({ ...current, [card.line._id]: { ...current[card.line._id], quantities } }))
@@ -406,10 +412,9 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
                 onChoice={key => setPicks(current => ({ ...current, [card.line._id]: key }))}
                 onAddLogo={() => press('openLogo', card.line)} onEditLogo={logoId => press('openLogo', card.line, logoId)}
                 onRemoveLogo={logoId => press('handleRemoveLogo', card.line, logoId)}
-                onMove={direction => press('handleMove', index, direction)} onRemove={() => press('handleRemove', card.line)}
+                onRemove={() => press('handleRemove', card.line)}
                 onRetry={() => reloadProduct(card.line.productId).catch(() => {})}
-                onChangePrice={canSetPrices ? () => setDialog({ kind: 'price', product: card.entry.product }) : null} />)}
-            </ol>
+                onChangePrice={canSetPrices ? () => setDialog({ kind: 'price', product: card.entry.product }) : null} />} />
             {!readOnly && addButton('secondary')}
           </div>
 
@@ -477,6 +482,9 @@ export function ProductsStep({ reference, project, lines, goods, decoration, dra
 }
 
 // ---------- plain helpers ----------
+
+const cardId = card => card.line._id
+const cardName = card => card.line.catalog.productName
 
 // How long typing has to stop before quantities and notes are saved.
 const AUTOSAVE_MS = 1200

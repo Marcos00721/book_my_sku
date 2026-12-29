@@ -1,37 +1,52 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, Paintbrush, Pencil, Plus, StickyNote, Trash2, X } from 'lucide-react'
+import { AlertTriangle, GripVertical, Paintbrush, Pencil, Plus, StickyNote, Trash2, X } from 'lucide-react'
+import { richTextToPlainText } from '../../../utils/richText'
+import { Badge } from '../../common/Badge'
 import { RichText } from '../../common/RichText'
 import { TextEditor } from '../../common/TextEditor'
 import { Action, Field, ListSkeleton } from '../../workspace/Elements'
 import { formatMoney } from '../quote/money'
 import { ProductPhoto } from './ProductPhoto'
 import { QuantityGrid } from './QuantityGrid'
+import { useSortableItem } from './useSortableItem'
 import { buildGrid, buildOptions, pieces } from './productHelpers'
 
 /**
  * One product: its photo, how many of each size and color, its logos and what it costs.
  * Everything is on the card, so there is nothing to open before typing quantities.
+ * The card is put in order by dragging its handle (see SortableList).
  *   entry    what the catalog says (see useProductCatalog), undefined while loading
  *   amount   { state, pieces, amount, rate, names, startsAt } from estimateAmount
  *   logos    [{ id, title, detail, amount, partial }]
  */
 export function ProductCard({
-  line, entry, quantities, note, amount, logos, choices, choiceKey, problem, busy, readOnly, showPrices, isFirst, isLast,
-  onQuantities, onNote, onChoice, onAddLogo, onEditLogo, onRemoveLogo, onMove, onRemove, onRetry, onChangePrice,
+  line, entry, quantities, note, amount, logos, choices, choiceKey, problem, busy, readOnly, showPrices,
+  onQuantities, onNote, onChoice, onAddLogo, onEditLogo, onRemoveLogo, onRemove, onRetry, onChangePrice,
 }) {
   const name = line.catalog.productName
+  const { attach, attachHandle, handleProps, dragging, sortable } = useSortableItem(line._id, name)
   const [showNote, setShowNote] = useState(false)
+  const product = entry?.product
+  const richDescription = product?.description || ''
+  const description = useMemo(() => (richDescription ? richTextToPlainText(richDescription).replace(/\s+/g, ' ') : ''), [richDescription])
   const grid = useMemo(() => buildGrid(buildOptions(line, entry?.variants), entry?.product?.configuration), [line, entry])
   const loading = !readOnly && !entry
   const noOptions = Boolean(entry?.variants) && !grid.rows[0]?.cells.length && !grid.retired.length
   const titleId = `product-${line._id}`
 
-  return <li className={problem ? 'product-card has-problem' : 'product-card'} id={`card-${line._id}`} aria-labelledby={titleId}>
+  const className = ['product-card', problem && 'has-problem', dragging && 'is-dragging'].filter(Boolean).join(' ')
+  return <li ref={attach} className={className} id={`card-${line._id}`} aria-labelledby={titleId}>
     <div className="product-card-head">
-      <ProductPhoto id={line.productId} name={name} revision={entry?.product?.revision ?? line.catalog.productRevision} />
+      {!readOnly && sortable && <button ref={attachHandle} className="product-drag-handle" {...handleProps}><GripVertical size={18} aria-hidden="true" /></button>}
+      <ProductPhoto id={line.productId} name={name} revision={product?.revision ?? line.catalog.productRevision} />
       <div className="product-card-title">
         <h3 id={titleId}>{name}</h3>
-        <span className="muted">{line.catalog.supplierName}</span>
+        <p className="product-card-meta">
+          <span>{line.catalog.supplierName}</span>
+          {product?.productCode && <Badge>{product.productCode}</Badge>}
+          {product?.status && product.status !== 'active' && <Badge tone="warning">{product.status === 'archived' ? 'Archived' : 'Not active'}</Badge>}
+        </p>
+        {description && <p className="product-card-description" title={description}>{description}</p>}
       </div>
       <div className="product-card-total" aria-live="polite">
         {showPrices && amount.state === 'ok' && <strong>{formatMoney(amount.amount)}</strong>}
@@ -98,19 +113,9 @@ export function ProductCard({
       <Action variant="text-button" onClick={() => setShowNote(value => !value)} aria-expanded={showNote}>
         <StickyNote size={15} aria-hidden="true" />{showNote ? 'Hide note' : line.note || note ? 'View note' : 'Add a note'}
       </Action>
-      <span className="product-card-order">
-        {!(isFirst && isLast) && <>
-          <Action variant="icon-button" disabled={busy || isFirst} aria-label={`Move ${name} up`} title="Move up" onClick={() => onMove(-1)}>
-            <ArrowUp size={16} aria-hidden="true" />
-          </Action>
-          <Action variant="icon-button" disabled={busy || isLast} aria-label={`Move ${name} down`} title="Move down" onClick={() => onMove(1)}>
-            <ArrowDown size={16} aria-hidden="true" />
-          </Action>
-        </>}
-        <Action variant="text-button" className="product-remove" disabled={busy} aria-label={`Remove ${name}`} onClick={onRemove}>
-          <Trash2 size={15} aria-hidden="true" />Remove
-        </Action>
-      </span>
+      <Action variant="text-button" className="product-remove" disabled={busy} aria-label={`Remove ${name}`} onClick={onRemove}>
+        <Trash2 size={15} aria-hidden="true" />Remove
+      </Action>
     </div>}
   </li>
 }

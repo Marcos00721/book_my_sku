@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, Mail, Paperclip, Pencil, Plus, RefreshCw, Send, X } from 'lucide-react'
+import { AlertTriangle, Mail, Paperclip, Pencil, Plus, RefreshCw, Send } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
-import { useMutation } from '../../hooks/useMutation'
 import { useResource } from '../../hooks/useResource'
 import { useSendingIdentities } from '../../hooks/useSendingIdentities'
 import { customerQuotePath } from '../../api/projects'
-import { cancelRequest, draftPath, draftSends, draftsPath, formatRecipients, mailError, outboundPath } from '../../services/mail'
+import { draftPath, draftSends, draftsPath, formatRecipients, mailError } from '../../services/mail'
 import { readData } from '../../services/workspace'
 import { dateLabel } from '../../utils/format'
 import { SuccessNotice } from '../projects/SuccessNotice'
@@ -14,6 +13,7 @@ import { Action, CursorPager, Empty, ErrorNotice, ListSkeleton } from '../worksp
 import { EmailComposeDialog } from './EmailComposeDialog'
 import { EmailReviewDialog } from './EmailReviewDialog'
 import { SendStatus } from './SendStatus'
+import { SentNotice } from './SentNotice'
 import '../../styles/mail.css'
 
 const blockerText = {
@@ -23,8 +23,12 @@ const blockerText = {
   sender_unavailable: 'The “From” account is no longer available. Edit the draft and choose another.',
 }
 
-/** Project → Email tab: write and send emails linked to this project; drafts are private. */
-export function ProjectEmail({ project }) {
+/**
+ * A project's emails: write and send emails linked to this project; drafts are private.
+ * `show` brings this list on screen when something happens the user should see here
+ * (a draft was saved, an email was sent), in case the panel around it was closed.
+ */
+export function ProjectEmail({ project, show }) {
   const workspace = useWorkspace()
   const [pages, setPages] = useState([])
   const [version, setVersion] = useState(0)
@@ -106,6 +110,7 @@ export function ProjectEmail({ project }) {
         setCompose(null)
         setFlash('Draft saved.')
         refresh()
+        show?.()
       }}
       drafted={refresh}
       sent={(email) => {
@@ -113,6 +118,7 @@ export function ProjectEmail({ project }) {
         setFlash('')
         setJustSent(email)
         refresh()
+        show?.()
       }} />}
     {reviewing && <EmailReviewDialog draft={reviewing} close={() => setReviewing(null)}
       confirmed={(sent) => {
@@ -121,40 +127,6 @@ export function ProjectEmail({ project }) {
         refresh()
       }} />}
   </section>
-}
-
-const UNDO_FOR_MS = 10000
-
-/**
- * "Email sent" with Undo. Undo cancels the email while the sending service hasn't
- * picked it up yet; the server says whether that is still possible (`canCancel`).
- */
-function SentNotice({ sent, undone, close }) {
-  const workspace = useWorkspace()
-  const status = useResource(outboundPath(workspace.base, sent.outboundId))
-  const cancel = useMutation()
-  const waiting = cancel.pending || Boolean(cancel.error)
-
-  useEffect(() => {
-    if (waiting) return
-    const timer = setTimeout(close, UNDO_FOR_MS)
-    return () => clearTimeout(timer)
-  }, [waiting, close])
-
-  async function undo() {
-    const result = await cancel.run(...cancelRequest(workspace.base, status.data))
-    if (result) undone(sent)
-  }
-
-  const canUndo = Boolean(status.data?.canCancel) && (!cancel.error || cancel.uncertain)
-  return <div className="project-success mail-sent-notice" role="status">
-    <CheckCircle2 size={18} aria-hidden="true" />
-    <span>{cancel.error ? mailError(cancel.error).message : 'Email sent.'}</span>
-    {canUndo && <button type="button" className="mail-undo" disabled={cancel.pending} onClick={undo}>
-      {cancel.pending ? 'Undoing…' : cancel.uncertain ? 'Retry' : 'Undo'}
-    </button>}
-    <button type="button" onClick={close} aria-label="Dismiss message"><X size={16} aria-hidden="true" /></button>
-  </div>
 }
 
 function DraftCard({ draftId, canEdit, composing, canSend, edit, review }) {

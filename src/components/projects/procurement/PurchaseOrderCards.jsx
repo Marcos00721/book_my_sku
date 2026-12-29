@@ -1,21 +1,23 @@
-import { Package, Paintbrush, Truck } from 'lucide-react'
+import { Mail, Package, Paintbrush, Truck } from 'lucide-react'
 import { Badge } from '../../common/Badge'
 
 /**
  * One card per purchase order (draft): supplier, what to make, how many, ship date and destination.
- * `intent` and `review` come from the saved plan or from a fresh review.
+ * `intent` and `review` come from the saved plan.
+ *   contacts  { [supplierId]: { contact, reasonCode } }: who the order would be emailed to
  */
-export function PurchaseOrderCards({ drafts, intent, review }) {
+export function PurchaseOrderCards({ drafts, intent, review, contacts = {} }) {
   const visible = drafts.filter(draft => draft.lines.length)
   if (!visible.length) return <p className="muted">No purchase orders yet.</p>
   return <ul className="po-card-list">
-    {visible.map(draft => <PurchaseOrderCard key={draft.id} draft={draft} intent={intent} review={review} />)}
+    {visible.map(draft => <PurchaseOrderCard key={draft.id} draft={draft} intent={intent} review={review} contacts={contacts} />)}
   </ul>
 }
 
-function PurchaseOrderCard({ draft, intent, review }) {
+function PurchaseOrderCard({ draft, intent, review, contacts }) {
   const step = id => intent.steps.find(item => item.id === id)
   const firstStep = step(draft.lines[0].stepId)
+  const recipient = contacts[firstStep?.supplier?.id]
   const firstShipment = intent.shipments.find(item => item.id === draft.lines[0].shipmentId)
   const vendor = review?.evidence?.steps?.[draft.lines[0].stepId]?.name || 'Supplier'
   const isGoods = firstStep?.kind === 'goods'
@@ -57,6 +59,11 @@ function PurchaseOrderCard({ draft, intent, review }) {
         ? 'Handed over to the next step by the same business'
         : `Ships ${firstShipment?.date || 'date not set'} to ${destinationText(draft, review)}`}
     </p>
+    {recipient && <p className={recipient.contact ? 'po-card-ship' : 'po-card-ship is-missing'}><Mail size={15} aria-hidden="true" />
+      {recipient.contact
+        ? `Order contact: ${[recipient.contact.name, recipient.contact.email].filter(Boolean).join(' · ')}`
+        : 'No main contact with an email yet. Choose one on the supplier page to email this order.'}
+    </p>}
   </li>
 }
 

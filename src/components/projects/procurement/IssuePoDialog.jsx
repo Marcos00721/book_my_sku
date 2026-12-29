@@ -36,8 +36,12 @@ function savedSupplierDetails(draft) {
   }
 }
 
-/** Approve and issue one purchase order. Nothing is sent to the supplier. */
-export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, vendorId, vendorName, close, done }) {
+/**
+ * Approve and issue one purchase order. Nothing is sent to the supplier.
+ *   savedFunding  how the Owner said this PO is paid for, saved with its costs: { kind, reference? } or null.
+ *                 With one, issuing uses it and doesn't ask again.
+ */
+export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, savedFunding, vendorId, vendorName, close, done }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const isDecoration = plan.intent.steps.find(step => step.id === draft.lines[0].stepId)?.kind === 'decoration'
@@ -79,7 +83,7 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
     // Notes are needed only where they prove something: a payment, an approved proof, shared setup.
     const required = [
       [!saved?.terms, 'supplierTerms', 'supplier terms'],
-      [form.funding === 'payment_requirement_resolved', 'fundingReference', 'a payment note'],
+      [!savedFunding && form.funding === 'payment_requirement_resolved', 'fundingReference', 'a payment note'],
       [form.proof === 'approved', 'proofReference', 'a proof note'],
       [sharedSetup, 'sharedSetupBasis', 'a setup note'],
     ]
@@ -94,16 +98,27 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
       ...(!saved?.address && Object.keys(vendorBusinessAddress).length ? { vendorBusinessAddress } : {}),
       ...(!saved?.terms ? note('supplierTerms') : {}),
       ...(saved?.hold === null || !saved ? { supplierSupportsHold: form.supplierSupportsHold } : {}),
-      funding: form.funding, ...note('fundingReference'),
+      // With a saved payment approval the server uses that one; it is left out here.
+      ...(savedFunding ? {} : { funding: form.funding, ...note('fundingReference') }),
       proof: form.proof, ...note('proofReference'),
       ...note('sharedSetupBasis'),
     }
-    const issue = { expectedCostRevision: costRevision, approvals: [approval] }
+    const check = approvals => reviewProcurement(workspace.base, reference, orderId,
+      { ...planEnvelope(plan), issue: { expectedCostRevision: costRevision, approvals } })
     setReviewing(true)
     setError(null)
     try {
-      const result = await reviewProcurement(workspace.base, reference, orderId, { ...planEnvelope(plan), issue })
-      setReview({ issue, result: result.issue })
+      let approvals = [approval]
+      let result
+      try {
+        result = await check(approvals)
+      } catch (failure) {
+        // A server from before saved approvals wants the payment choice in the request.
+        if (!savedFunding || ![400, 422].includes(failure.status)) throw failure
+        approvals = [{ ...approval, funding: savedFunding.kind, ...(savedFunding.reference ? { fundingReference: savedFunding.reference } : {}) }]
+        result = await check(approvals)
+      }
+      setReview({ issue: { expectedCostRevision: costRevision, approvals }, result: result.issue })
     } catch (problem) {
       setError(problem)
     } finally {
@@ -115,7 +130,8 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
     const response = await mutation.run(...issuePosRequest(workspace.base, reference, orderId, {
       expectedPlanRevision: plan.revision, expectedReviewDigest: review.result.reviewDigest, issue: review.issue,
     }))
-    if (response) done(response.data.issuedPOs?.[0]?.documentNumber)
+    // Issuing also prepares the PDF; `documents` says how far that got.
+    if (response) done(response.data.issuedPOs?.[0]?.documentNumber, response.data.documents?.[0]?.state)
   }
 
   const preview = review?.result.documents?.[0]?.payload
@@ -134,6 +150,14 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
         </dl>
         <p className="muted">Issuing confirms these. To change them, edit the supplier, then check the plan for changes.</p>
       </section>}
+      {savedFunding && <section className="po-saved-details" aria-label="Payment approved in the costs">
+        <h4>Payment, approved in the costs</h4>
+        <dl className="quote-summary-grid">
+          <div><dt>How it’s paid for</dt><dd>{fundingChoices.find(choice => choice.value === savedFunding.kind)?.label || savedFunding.kind}</dd></div>
+          {savedFunding.reference && <div><dt>Payment note</dt><dd>{savedFunding.reference}</dd></div>}
+        </dl>
+        <p className="muted">To change it, edit the costs.</p>
+      </section>}
       {!saved?.address && <fieldset className="quote-fieldset">
         <legend>Supplier business address</legend>
         <div className="quote-form-grid">
@@ -144,12 +168,12 @@ export function IssuePoDialog({ reference, orderId, plan, costRevision, draft, v
       <div className="quote-form-grid">
         {!saved?.terms && <Field className="is-wide" label="Supplier terms" value={form.supplierTerms} required disabled={locked} placeholder="e.g. Net 30"
           onChange={event => update('supplierTerms', event.target.value)} />}
-        <Field label="Funding" value={form.funding} disabled={locked} onChange={event => update('funding', event.target.value)}>
+        {!savedFunding && <Field label="Funding" value={form.funding} disabled={locked} onChange={event => update('funding', event.target.value)}>
           {fundingChoices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-        </Field>
-        <Field label="Payment note" value={form.fundingReference} required={form.funding === 'payment_requirement_resolved'} disabled={locked}
+        </Field>}
+        {!savedFunding && <Field label="Payment note" value={form.fundingReference} required={form.funding === 'payment_requirement_resolved'} disabled={locked}
           placeholder="e.g. Deposit paid by card on 12 Dec" hint={form.funding === 'payment_requirement_resolved' ? undefined : 'Optional'}
-          onChange={event => update('fundingReference', event.target.value)} />
+          onChange={event => update('fundingReference', event.target.value)} />}
         <Field label="Artwork proof" value={form.proof} disabled={locked} onChange={event => update('proof', event.target.value)}>
           {proofChoices.filter(choice => !(isDecoration && choice.value === 'not_applicable')).map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </Field>

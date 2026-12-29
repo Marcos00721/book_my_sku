@@ -475,13 +475,49 @@ export async function reviewProcurement(base, reference, orderId, body) {
 }
 
 // `includeCosts: true` adds the Owner-only costs and issued PO documents.
-export function procurementPlanPath(base, reference, orderId, revision, { includeCosts } = {}) {
-  return queryPath(`${procurementPath(base, reference, orderId)}/procurement-plan`, { revision, includeCosts: includeCosts ? 'true' : undefined })
+// `includeSuggestions: true` adds starting values: the project's in-hands date and each
+// supplier's main contact. Nothing of that is saved; it only fills the form.
+const withoutPlanSuggestions = new Set()
+export function procurementPlanPath(base, reference, orderId, revision, { includeCosts, includeSuggestions } = {}) {
+  return queryPath(`${procurementPath(base, reference, orderId)}/procurement-plan`, {
+    revision,
+    includeCosts: includeCosts ? 'true' : undefined,
+    includeSuggestions: includeSuggestions ? 'true' : undefined,
+  })
 }
 
-export function applyPlanRequest(base, reference, orderId, envelope, reviewDigest) {
-  return ['post', `${procurementPath(base, reference, orderId)}/procurement-plan`,
-    { ...envelope, action: 'apply', expectedReviewDigest: reviewDigest }]
+// Reads the plan. A server from before the starting values refuses that word; it is then
+// asked without it, and not asked with it again.
+export async function loadProcurementPlan(path, options) {
+  if (!path.includes('includeSuggestions=true')) return readData(path, options)
+  const base = path.split('/projects/')[0]
+  const plain = path.replace(/([?&])includeSuggestions=true&?/, '$1').replace(/[?&]$/, '')
+  if (withoutPlanSuggestions.has(base)) return readData(plain, options)
+  try {
+    return await readData(path, options)
+  } catch (error) {
+    if (![400, 422].includes(error.status)) throw error
+    withoutPlanSuggestions.add(base)
+    return readData(plain, options)
+  }
+}
+
+// Saves the plan in one request: the server checks it while saving. A server from before
+// that wants a review first; it then gets one, and is not asked the short way again.
+// Sending the same plan again after an unclear answer repeats the same save.
+const withoutDirectPlanSave = new Set()
+export async function savePlan(base, reference, orderId, envelope) {
+  const path = `${procurementPath(base, reference, orderId)}/procurement-plan`
+  if (!withoutDirectPlanSave.has(base)) {
+    try {
+      return await mutate('post', path, { ...envelope, action: 'apply' })
+    } catch (error) {
+      if (![400, 422].includes(error.status) || String(error.code || '').startsWith('PROCUREMENT_')) throw error
+      withoutDirectPlanSave.add(base)
+    }
+  }
+  const review = await reviewProcurement(base, reference, orderId, envelope)
+  return mutate('post', path, { ...envelope, action: 'apply', expectedReviewDigest: review.reviewDigest })
 }
 
 // Records a "check for changes" against the current suppliers, addresses and products.
@@ -536,9 +572,26 @@ export function withdrawPosRequest(base, reference, orderId, body) {
   return ['post', planCommandPath(base, reference, orderId), { action: 'withdraw_pos', ...body }]
 }
 
+// Team members who may issue a PO may also withdraw one that was never sent, when the
+// server allows the team to handle POs at all. It doesn't say so beforehand, so the first
+// "only the Owner" answer is remembered and the button goes away.
+const ownerOnlyPos = new Set()
+export const teamHandlesPos = base => !ownerOnlyPos.has(base)
+export function posAreOwnerOnly(base) {
+  ownerOnlyPos.add(base)
+}
+
 // Printable HTML views of issued POs; their hashes are needed to make the PDF.
 export function readPoPrintViews(base, reference, orderId, poIds) {
   const query = new URLSearchParams({ includeCosts: 'true', documentView: 'html' })
+  for (const id of poIds) query.append('documentIds', id)
+  return readData(`${planCommandPath(base, reference, orderId)}?${query}`)
+}
+
+// The PDFs that already exist for these POs, each with its state and download link.
+// Issuing a PO prepares its PDF, so this is usually all a download needs.
+export function readPoDocuments(base, reference, orderId, poIds) {
+  const query = new URLSearchParams({ includePoDocuments: 'true' })
   for (const id of poIds) query.append('documentIds', id)
   return readData(`${planCommandPath(base, reference, orderId)}?${query}`)
 }
@@ -647,4 +700,37 @@ export function prepareInvoicePdf(base, reference, invoice, retry) {
 
 export function downloadInvoicePdf(base, reference, artifactId) {
   return downloadBytes(`${projectPath(base, reference)}/invoice-pdf-artifacts/${artifactId}/download`)
+}
+
+// ---------- Ready emails for issued documents (backend docs mail-ready-drafts-api.md) ----------
+// One request fills a private email draft for an issued quote, invoice or purchase order:
+// recipient, text and the PDF. Nothing is sent; the user edits and sends the draft.
+//   body  { kind: 'quote' } | { kind: 'invoice', invoiceId } | { kind: 'purchase_order', poIds }
+//         plus an optional `sender`.
+// The same request must keep its key until every document has its draft, so a second
+// try finishes the rest and never makes a second draft. The keys live in memory only.
+const emailDraftKeys = new Map()
+const emailDraftId = (base, reference, body) => JSON.stringify([base, reference, body])
+// These need a new request: the document or the sender is not the one that was asked for.
+const startAgainCodes = ['MAIL_DRAFT_SOURCE_CHANGED', 'MAIL_SENDER_UNAVAILABLE']
+
+export async function prepareEmailDrafts(base, reference, body) {
+  const id = emailDraftId(base, reference, body)
+  if (!emailDraftKeys.has(id)) emailDraftKeys.set(id, crypto.randomUUID())
+  try {
+    const response = await api.post(`${projectPath(base, reference)}/email-drafts`, body, { idempotencyKey: emailDraftKeys.get(id) })
+    if ((response.data.drafts || []).some(entry => startAgainCodes.includes(entry.code))) emailDraftKeys.delete(id)
+    return response.data
+  } catch (error) {
+    // A clear "no" frees the key. Damaged company templates are fixed by support, and the
+    // same request then goes on.
+    const answered = error.status > 0 && error.status < 500 && error.status !== 429
+    if (answered && error.code !== 'MASTER_DATA_SEED_SUPPORT_REQUIRED') emailDraftKeys.delete(id)
+    throw error
+  }
+}
+
+// The email went out (or the user wants another one): the next request starts a new draft.
+export function forgetEmailDrafts(base, reference, body) {
+  emailDraftKeys.delete(emailDraftId(base, reference, body))
 }

@@ -81,6 +81,8 @@ async function mockMail(page, { grants = [...mailGrants, ...projectGrants], owne
 
     // Project
     if (path === `${base}/projects/${project.reference}`) return reply(project)
+    // The steps stay on screen behind the email panel, so their own list must load too.
+    if (path === `${base}/projects/${project.reference}/lines`) return reply({ items: [], next: null })
     if (path === `${base}/projects/${project.reference}/quote`) return reply({ quote: { status: 'draft', quoteRevision: 0 }, issued: null })
     if (path === `${base}/clients/${clientId}/contacts/${contactId}`) return reply({ _id: contactId, name: 'Morgan Lee', email: 'morgan@client.test' })
     if (path === `${base}/clients/${clientId}`) return reply({ _id: clientId, name: 'Client Studio', status: 'active' })
@@ -289,10 +291,10 @@ test('reply checking asks Microsoft for read access, confirms the mailbox on ret
   await expect(ready.getByRole('button', { name: 'Check for replies', exact: true })).toBeVisible()
 })
 
-test('project Email tab saves a draft, shows the exact review and sends it', async ({ page }) => {
+test('the project Email panel saves a draft, shows the exact review and sends it', async ({ page }) => {
   const { requests } = await mockMail(page, { seedSender: true })
   await page.goto(`/app/projects/${project.reference}`)
-  await page.getByRole('tab', { name: 'Email', exact: true }).click()
+  await page.getByRole('button', { name: 'Email', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'No emails yet', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'New email', exact: true }).click()
@@ -340,7 +342,7 @@ test('when sending is not switched on the review only offers confirming without 
   state.canSubmit = false
   state.submissionState = 'awaiting_submission'
   await page.goto(`/app/projects/${project.reference}`)
-  await page.getByRole('tab', { name: 'Email', exact: true }).click()
+  await page.getByRole('button', { name: 'Email', exact: true }).click()
   await page.getByRole('button', { name: 'New email', exact: true }).click()
   const compose = page.getByRole('dialog', { name: 'New email', exact: true })
   await compose.getByRole('textbox', { name: 'Message' }).fill('Hello')
@@ -356,10 +358,10 @@ test('when sending is not switched on the review only offers confirming without 
   expect(requests.find(item => item.path.endsWith('/confirm')).body).toEqual({ token })
 })
 
-test('compose checks recipients before saving and the Email tab needs Mail access', async ({ page }) => {
+test('compose checks recipients before saving', async ({ page }) => {
   const { requests } = await mockMail(page, { seedSender: true })
   await page.goto(`/app/projects/${project.reference}`)
-  await page.getByRole('tab', { name: 'Email', exact: true }).click()
+  await page.getByRole('button', { name: 'Email', exact: true }).click()
   await page.getByRole('button', { name: 'New email', exact: true }).click()
   const compose = page.getByRole('dialog', { name: 'New email', exact: true })
   await compose.getByRole('textbox', { name: 'To' }).fill('not-an-address')
@@ -373,7 +375,7 @@ test('compose checks recipients before saving and the Email tab needs Mail acces
 test('compose works like a mail app: chips, Cc, minimise, and Send sends at once', async ({ page }) => {
   const { requests } = await mockMail(page, { seedSender: true })
   await page.goto(`/app/projects/${project.reference}`)
-  await page.getByRole('tab', { name: 'Email', exact: true }).click()
+  await page.getByRole('button', { name: 'Email', exact: true }).click()
   await page.getByRole('button', { name: 'New email', exact: true }).click()
   const compose = page.getByRole('dialog', { name: 'New email', exact: true })
   await expect(page.getByRole('region', { name: 'Project email' }).getByRole('button', { name: 'New email', exact: true })).toBeDisabled()
@@ -430,7 +432,7 @@ test('Undo takes a sent email back while it still waits, and opens it again as a
   const { requests, state } = await mockMail(page, { seedSender: true })
   state.submissionState = 'awaiting_submission'
   await page.goto(`/app/projects/${project.reference}`)
-  await page.getByRole('tab', { name: 'Email', exact: true }).click()
+  await page.getByRole('button', { name: 'Email', exact: true }).click()
   await page.getByRole('button', { name: 'New email', exact: true }).click()
   await page.getByRole('dialog', { name: 'New email', exact: true }).getByRole('textbox', { name: 'Message' }).fill('Hi Morgan,\n\nSent too early.')
   await page.getByRole('dialog', { name: 'New email', exact: true }).getByRole('button', { name: 'Send', exact: true }).click()
@@ -450,7 +452,7 @@ test('when sending is not switched on, Send keeps the email as a draft and says 
   const { requests, state } = await mockMail(page, { seedSender: true })
   state.canSubmit = false
   await page.goto(`/app/projects/${project.reference}`)
-  await page.getByRole('tab', { name: 'Email', exact: true }).click()
+  await page.getByRole('button', { name: 'Email', exact: true }).click()
   await page.getByRole('button', { name: 'New email', exact: true }).click()
   const compose = page.getByRole('dialog', { name: 'New email', exact: true })
   await compose.getByRole('textbox', { name: 'Message' }).fill('Hello')
@@ -466,11 +468,11 @@ test('when sending is not switched on, Send keeps the email as a draft and says 
   expect(requests.filter(item => item.path === `${mail}/drafts` && item.method === 'POST')).toHaveLength(1)
 })
 
-test('the Email tab and email integration are hidden without Mail access', async ({ page }) => {
+test('the Email button and email integration are hidden without Mail access', async ({ page }) => {
   await mockMail(page, { grants: projectGrants })
   await page.goto(`/app/projects/${project.reference}`)
-  await expect(page.getByRole('tab', { name: 'Steps', exact: true })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Email', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Activity', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Email', exact: true })).toHaveCount(0)
   await page.goto('/app/integrations/email')
   await expect(page.getByRole('heading', { name: 'Access is limited', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Connect Outlook', exact: true })).toHaveCount(0)

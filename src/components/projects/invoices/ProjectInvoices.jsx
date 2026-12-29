@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { ChevronDown, Download, FileText, Info, Pencil, Plus, ReceiptText, RefreshCw, Trash2 } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
@@ -10,6 +10,7 @@ import {
 import { dateLabel } from '../../../utils/format'
 import { askConfirm } from '../../common/confirm'
 import { Badge } from '../../common/Badge'
+import { DocumentEmailButton } from '../../mail/DocumentEmailButton'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
 import { SuccessNotice } from '../SuccessNotice'
 import { formatMoney } from '../quote/money'
@@ -115,7 +116,7 @@ function InvoicesWorkspace({ project, goToOrders, onChanged }) {
                 <InvoiceRow item={item} orderNumber={orderNumber(item.source?.orderId)} open={openId === item.draftId}
                   toggle={() => setOpenId(current => current === item.draftId ? null : item.draftId)} />
                 {openId === item.draftId && (item.status === 'issued'
-                  ? <IssuedInvoice reference={reference} draftId={item.draftId} />
+                  ? <IssuedInvoice project={project} draftId={item.draftId} />
                   : <DraftInvoice reference={reference} item={item}
                       edit={() => setDialog({ draftId: item.draftId })}
                       review={() => setDialog({ draftId: item.draftId, review: true })}
@@ -135,12 +136,19 @@ function InvoicesWorkspace({ project, goToOrders, onChanged }) {
       saved={() => invoices.reload()}
       done={receipt => {
         setDialog(null)
-        setFlash(`Invoice ${receipt.invoiceNumber} issued for ${formatMoney(receipt.invoiceTotal)}. Download the PDF to send it to your client.`)
+        setFlash(`Invoice ${receipt.invoiceNumber} issued for ${formatMoney(receipt.invoiceTotal)}. ${pdfNote[receipt.pdf?.state] || 'Download the PDF to send it to your client.'}`)
         setOpenId(receipt.draftId)
         invoices.reload()
         onChanged?.()
       }} />}
   </div>
+}
+
+// Issuing an invoice also prepares its PDF; the answer says how far that got.
+const pdfNote = {
+  ready: 'Its PDF is ready: download it or email it to your client.',
+  pending: 'Its PDF isn’t finished yet: press “Finish PDF” below.',
+  unavailable: 'Its PDF couldn’t be made right now: press “Download PDF” below to try again.',
 }
 
 function InvoiceRow({ item, orderNumber, open, toggle }) {
@@ -220,11 +228,14 @@ function DraftInvoice({ reference, item, edit, review, removed }) {
   </div>
 }
 
-// An issued invoice: the frozen document, payment status and PDF.
-function IssuedInvoice({ reference, draftId }) {
+// An issued invoice: the frozen document, payment status, PDF and the email to the client.
+function IssuedInvoice({ project, draftId }) {
   const workspace = useWorkspace()
+  const reference = project.reference
   const detail = useResource(invoicePath(workspace.base, reference, draftId))
   const [showDocument, setShowDocument] = useState(false)
+  const invoiceId = detail.data?.invoiceId
+  const emailRequest = useMemo(() => ({ kind: 'invoice', invoiceId }), [invoiceId])
 
   if (detail.loading) return <div className="order-detail"><ListSkeleton variant="list" label="Loading invoice…" /></div>
   if (!detail.data) return <div className="order-detail"><ErrorNotice error={friendlyInvoiceError(detail.error)} retry={detail.reload} /></div>
@@ -243,6 +254,7 @@ function IssuedInvoice({ reference, draftId }) {
     </dl>
     <div className="quote-step-actions">
       <InvoicePdfButton reference={reference} invoice={invoice} reload={detail.reload} />
+      {invoiceId && workspace.canWrite('invoices.edit') && <DocumentEmailButton project={project} request={emailRequest} label="Email invoice" />}
       <Action variant="text-button" onClick={() => setShowDocument(value => !value)}>
         <FileText size={16} aria-hidden="true" />{showDocument ? 'Hide invoice' : 'View invoice'}
       </Action>
@@ -251,20 +263,24 @@ function IssuedInvoice({ reference, draftId }) {
   </div>
 }
 
-// Preparing a PDF can take a few seconds, so we check back a few times.
+// Issuing prepares the PDF, so it is usually ready and one click downloads it. A PDF that
+// stopped part-way is finished first ("Finish PDF"); that can take a few seconds.
 function InvoicePdfButton({ reference, invoice }) {
   const workspace = useWorkspace()
   const canPrepare = workspace.canWrite('invoices.edit')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const existing = (invoice.artifact?.artifacts || []).find(item => item.readiness === 'ready')
+  const artifacts = invoice.artifact?.artifacts || []
+  const existing = artifacts.find(item => item.readiness === 'ready')
+  const unfinished = existing ? null : artifacts.find(item => item.retryable)
   if (!existing && !canPrepare) return null
 
   async function download() {
     setBusy(true)
     setError(null)
     try {
-      let artifact = existing || await prepareInvoicePdf(workspace.base, reference, invoice)
+      let artifact = existing || await prepareInvoicePdf(workspace.base, reference, invoice,
+        unfinished ? { artifactId: unfinished.artifactId, expectedArtifactRevision: unfinished.artifactRevision } : undefined)
       for (let tries = 0; artifact.readiness !== 'ready' && tries < 15; tries += 1) {
         await wait(2000)
         const fresh = await readInvoice(workspace.base, reference, invoice.draftId)
@@ -290,7 +306,7 @@ function InvoicePdfButton({ reference, invoice }) {
   }
 
   return <>
-    <Action onClick={download} disabled={busy}><Download size={16} aria-hidden="true" />{busy ? 'Preparing PDF…' : 'Download PDF'}</Action>
+    <Action onClick={download} disabled={busy}><Download size={16} aria-hidden="true" />{busy ? 'Preparing PDF…' : unfinished ? 'Finish PDF' : 'Download PDF'}</Action>
     <ErrorNotice error={error} />
   </>
 }

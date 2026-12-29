@@ -131,6 +131,7 @@
 .po-card-title .muted { font-size: .8125rem; }
 .po-card-ship { display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; font-size: .8125rem; color: rgb(var(--color-text-muted)); overflow-wrap: anywhere; }
 .po-card-ship > svg { flex-shrink: 0; margin-top: .1rem; }
+.po-card-ship.is-missing { color: rgb(var(--color-warning-ink, var(--color-text-base))); }
 @media (prefers-reduced-motion: reduce) { .po-card { animation: none; } }
 
 /* ---------- Owner: costs and purchase orders ---------- */

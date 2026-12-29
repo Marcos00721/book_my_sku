@@ -5,10 +5,17 @@ import { Badge } from '../../common/Badge'
 import { Action } from '../../workspace/Elements'
 import { SuccessNotice } from '../SuccessNotice'
 import { formatMoney } from '../quote/money'
-import { activeDrafts } from './costForm'
+import { activeDrafts, costBlockerMessages } from './costForm'
 import { CostEditor } from './CostEditor'
 import { IssuePoDialog } from './IssuePoDialog'
 import { IssuedPoList } from './IssuedPoList'
+
+// Issuing a PO also prepares its PDF; the answer says how far that got.
+const pdfNote = {
+  ready: ' Its PDF is ready to download.',
+  pending: ' Its PDF isn’t finished yet: press “PDF” to finish it.',
+  unavailable: ' Its PDF couldn’t be made right now: press “PDF” to try again.',
+}
 
 /**
  * Owner-only part of the purchasing plan: costs, issuing POs, PDFs and withdrawing.
@@ -29,6 +36,9 @@ export function OwnerPurchasing({ reference, orderId, data, reload }) {
   const issuedDraftIds = new Set(issuedPOs.filter(po => po.status !== 'withdrawn').map(po => po.draftId))
   const readyDrafts = activeDrafts(plan).filter(draft => !issuedDraftIds.has(draft.id))
   const costFor = Object.fromEntries((costDraft?.result?.drafts || []).map(item => [item.draftId, item]))
+  // How the Owner said each PO is paid for, saved with the costs. Issuing doesn't ask again.
+  const fundingFor = Object.fromEntries((costDraft?.input?.drafts || []).map(item => [item.draftId, item.fundingApproval || null]))
+  const costGaps = costBlockerMessages(costDraft?.result?.blockers || [])
   const vendorOf = draft => {
     const step = plan.intent.steps.find(item => item.id === draft.lines[0].stepId)
     return { id: step?.supplier.id, name: plan.review?.evidence?.steps?.[draft.lines[0].stepId]?.name || 'Supplier' }
@@ -58,6 +68,8 @@ export function OwnerPurchasing({ reference, orderId, data, reload }) {
           {costDraft?.attention === 'review_needed' && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
             <p>The plan changed after the costs were saved. Edit the costs to review them.</p></div>}
           {!costDraft && <div className="quote-callout"><Info size={16} aria-hidden="true" /><p>Add costs before issuing purchase orders.</p></div>}
+          {costGaps.length > 0 && readyDrafts.length > 0 && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
+            <div><p>To finish in the costs before issuing:</p><ul>{costGaps.map(text => <li key={text}>{text}</li>)}</ul></div></div>}
 
           {readyDrafts.length > 0 && <ul className="order-list">
             {readyDrafts.map(draft => <li key={draft.id} className="issued-po">
@@ -73,10 +85,11 @@ export function OwnerPurchasing({ reference, orderId, data, reload }) {
           </ul>}
         </>}
 
-    <IssuedPoList reference={reference} orderId={orderId} plan={plan} issuedPOs={issuedPOs} canEdit={canEdit} changed={changed} />
+    <IssuedPoList owner reference={reference} orderId={orderId} plan={plan} issuedPOs={issuedPOs} canEdit={canEdit} changed={changed} />
 
     {issuing && <IssuePoDialog reference={reference} orderId={orderId} plan={plan} costRevision={costRevision} draft={issuing}
+      savedFunding={fundingFor[issuing.id] || null}
       vendorId={vendorOf(issuing).id} vendorName={vendorOf(issuing).name} close={() => setIssuing(null)}
-      done={number => { setIssuing(null); changed(number ? `Purchase order ${number} issued.` : 'Purchase order issued.') }} />}
+      done={(number, pdf) => { setIssuing(null); changed(`${number ? `Purchase order ${number} issued.` : 'Purchase order issued.'}${pdfNote[pdf] || ''}`) }} />}
   </section>
 }

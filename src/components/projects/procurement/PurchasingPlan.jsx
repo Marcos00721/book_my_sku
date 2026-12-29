@@ -2,12 +2,13 @@ import { useCallback, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ClipboardList, Info, RefreshCw } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
-import { inspectPlan, procurementPlanPath } from '../../../api/projects'
+import { inspectPlan, loadProcurementPlan, procurementPlanPath, teamHandlesPos } from '../../../api/projects'
 import { dateLabel } from '../../../utils/format'
 import { Action, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
 import { SuccessNotice } from '../SuccessNotice'
 import { PlanEditor } from './PlanEditor'
 import { PurchaseOrderCards } from './PurchaseOrderCards'
+import { IssuedPoList } from './IssuedPoList'
 import { OwnerPurchasing } from './OwnerPurchasing'
 import { planBlockerMessages } from './planBuilder'
 
@@ -27,18 +28,22 @@ export function PurchasingPlan({ reference, order }) {
 function PlanSection({ reference, order }) {
   const workspace = useWorkspace()
   const [viewRevision, setViewRevision] = useState('')
-  // The Owner also gets costs and issued PO documents.
-  const plan = useResource(procurementPlanPath(workspace.base, reference, order.orderId, viewRevision || undefined, { includeCosts: workspace.owner }))
+  const canEdit = workspace.canWrite('projects.edit')
+  // The Owner also gets costs and issued PO documents. People who can edit also get starting
+  // values in the same answer: the project's in-hands date and each supplier's main contact.
+  const plan = useResource(procurementPlanPath(workspace.base, reference, order.orderId, viewRevision || undefined,
+    { includeCosts: workspace.owner, includeSuggestions: canEdit }), { load: loadProcurementPlan })
   const [editing, setEditing] = useState(false)
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState(null)
   const [flash, setFlash] = useState('')
   const clearFlash = useCallback(() => setFlash(''), [])
-  const canEdit = workspace.canWrite('projects.edit')
 
   const saved = plan.data?.plan
   const attention = plan.data?.attention
   const showingOld = Boolean(viewRevision) && saved && saved.revision !== saved.currentRevision
+  const contacts = Object.fromEntries((plan.data?.suggestions?.suppliers || []).map(item => [item.supplierId, item]))
+  const issuedPOs = plan.data?.issuedPOs || []
 
   async function checkForChanges() {
     setChecking(true)
@@ -74,6 +79,7 @@ function PlanSection({ reference, order }) {
 
     {editing
       ? <PlanEditor reference={reference} order={order} savedPlan={plan.data?.plan && !showingOld ? plan.data.plan : null}
+          suggestions={plan.data?.suggestions}
           close={() => setEditing(false)}
           saved={message => { setEditing(false); setViewRevision(''); setFlash(message); plan.reload() }} />
       : plan.loading
@@ -94,10 +100,14 @@ function PlanSection({ reference, order }) {
                 </Field>}
               </div>
               {showingOld && <p className="muted">You are looking at an older version. Switch back to the current version to edit.</p>}
-              <PurchaseOrderCards drafts={saved.drafts} intent={saved.intent} review={saved.review} />
+              <PurchaseOrderCards drafts={saved.drafts} intent={saved.intent} review={saved.review} contacts={contacts} />
               {planBlockerMessages(saved.blockers).length > 0 && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
                 <div><p>To fix before ordering:</p><ul>{planBlockerMessages(saved.blockers).map(text => <li key={text}>{text}</li>)}</ul></div></div>}
               {workspace.owner && !showingOld && <OwnerPurchasing reference={reference} orderId={order.orderId} data={plan.data} reload={plan.reload} />}
+              {/* The team sees which POs exist, without prices or PDFs, and can take back one that was never sent. */}
+              {!workspace.owner && !showingOld && issuedPOs.length > 0 && <IssuedPoList reference={reference} orderId={order.orderId} plan={saved}
+                issuedPOs={issuedPOs} canEdit={canEdit && teamHandlesPos(workspace.base)}
+                changed={message => { setFlash(message); plan.reload() }} />}
             </>}
   </section>
 }

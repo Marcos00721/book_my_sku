@@ -2,15 +2,24 @@ import { useState } from 'react'
 import { Download, FileCheck2, XCircle } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useMutation } from '../../../hooks/useMutation'
-import { downloadPoPdf, planEnvelope, preparePoDocuments, readPoPrintViews, reviewProcurement, withdrawPosRequest } from '../../../api/projects'
+import {
+  downloadPoPdf, planEnvelope, posAreOwnerOnly, preparePoDocuments, readPoDocuments, readPoPrintViews, reviewProcurement, withdrawPosRequest,
+} from '../../../api/projects'
+import { ApiError } from '../../../services/api'
 import { dateLabel } from '../../../utils/format'
 import { Badge } from '../../common/Badge'
+import { DocumentEmailButton } from '../../mail/DocumentEmailButton'
 import { Action, Dialog, ErrorNotice, Field } from '../../workspace/Elements'
 import { formatMoney } from '../quote/money'
 
-/** Owner-only list of issued purchase orders with PDF download and withdraw. */
-export function IssuedPoList({ reference, orderId, plan, issuedPOs, canEdit, changed }) {
+/**
+ * Issued purchase orders. The Owner (`owner`) also gets the PDF and the email to the
+ * supplier: both show cost prices. The team sees which POs exist and can withdraw one
+ * that was never sent, when the server lets the team handle POs.
+ */
+export function IssuedPoList({ reference, orderId, plan, issuedPOs, canEdit, changed, owner = false }) {
   const [withdrawing, setWithdrawing] = useState(null)
+  const [ownerOnly, setOwnerOnly] = useState(false)
   if (!issuedPOs.length) return null
   return <div className="quote-step">
     <h4 className="quote-subheading">Issued purchase orders</h4>
@@ -22,15 +31,26 @@ export function IssuedPoList({ reference, orderId, plan, issuedPOs, canEdit, cha
           <span className="muted">{[po.document?.vendor?.name, `issued ${dateLabel(po.issuedAt)}`, totalText(po)].filter(Boolean).join(' · ')}</span>
         </div>
         <Badge tone={po.status === 'withdrawn' ? 'danger' : 'success'}>{po.status === 'withdrawn' ? 'Withdrawn' : 'Approved · not sent'}</Badge>
-        <PdfButton reference={reference} orderId={orderId} po={po} />
-        {canEdit && po.status !== 'withdrawn' && <Action variant="text-button" className="project-line-remove" onClick={() => setWithdrawing(po)}>
+        {owner && <PdfButton reference={reference} orderId={orderId} po={po} />}
+        {owner && po.status !== 'withdrawn' && <DocumentEmailButton project={{ reference }} label="Email to supplier"
+          request={emailRequest(po.id)} />}
+        {canEdit && !ownerOnly && po.status !== 'withdrawn' && <Action variant="text-button" className="project-line-remove" onClick={() => setWithdrawing(po)}>
           <XCircle size={15} aria-hidden="true" />Withdraw
         </Action>}
       </li>)}
     </ul>
-    {withdrawing && <WithdrawDialog reference={reference} orderId={orderId} plan={plan} po={withdrawing}
-      close={() => setWithdrawing(null)} done={() => { setWithdrawing(null); changed(`${withdrawing.documentNumber} withdrawn.`) }} />}
+    {ownerOnly && <p className="muted" role="status">Only the workspace owner can withdraw purchase orders in this workspace.</p>}
+    {withdrawing && <WithdrawDialog reference={reference} orderId={orderId} plan={plan} po={withdrawing} owner={owner}
+      close={() => setWithdrawing(null)} done={() => { setWithdrawing(null); changed(`${withdrawing.documentNumber} withdrawn.`) }}
+      refused={() => { setWithdrawing(null); setOwnerOnly(true) }} />}
   </div>
+}
+
+// One object per PO, kept the same between renders: the email button asks again when it changes.
+const emailRequests = new Map()
+function emailRequest(poId) {
+  if (!emailRequests.has(poId)) emailRequests.set(poId, { kind: 'purchase_order', poIds: [poId] })
+  return emailRequests.get(poId)
 }
 
 function totalText(po) {
@@ -39,22 +59,25 @@ function totalText(po) {
   return formatMoney(totals.reviewedCostTotal || totals.knownCostSubtotal)
 }
 
-// Make (or reuse) the PDF, then download it. Withdrawn POs get a "historical" copy.
+// Download the PDF. Issuing a PO prepares it, so it is usually there already: one request
+// finds it. Otherwise it is made (or finished) first. Withdrawn POs get a "historical" copy.
 function PdfButton({ reference, orderId, po }) {
   const workspace = useWorkspace()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const selection = po.status === 'withdrawn' ? 'historical' : 'current'
 
   async function download() {
     setBusy(true)
     setError(null)
     try {
+      const stored = await readPoDocuments(workspace.base, reference, orderId, [po.id]).catch(() => null)
+      const ready = (stored?.poDocuments || []).find(item => item.selection === selection && item.readiness === 'ready' && item.downloadPath)
+      if (ready) return saveFile(await downloadPoPdf(ready.downloadPath), ready.filename || `${po.documentNumber}.pdf`)
+
       const views = await readPoPrintViews(workspace.base, reference, orderId, [po.id])
       const view = views.documentViews[0]
-      const request = {
-        poId: po.id, expectedPayloadHash: view.payloadHash, expectedHtmlSha256: view.htmlSha256,
-        selection: po.status === 'withdrawn' ? 'historical' : 'current',
-      }
+      const request = { poId: po.id, expectedPayloadHash: view.payloadHash, expectedHtmlSha256: view.htmlSha256, selection }
       let manifest = (await preparePoDocuments(workspace.base, reference, orderId, [request])).documents[0]
       // An interrupted render can be retried once, explicitly naming the artifact.
       if (manifest.readiness !== 'ready' && manifest.retryAllowed) {
@@ -64,9 +87,9 @@ function PdfButton({ reference, orderId, po }) {
         manifest = (await preparePoDocuments(workspace.base, reference, orderId, [request])).documents[0]
       }
       if (manifest.readiness !== 'ready' || !manifest.downloadPath) throw new Error('The PDF isn’t ready yet. Please try again in a minute.')
-      saveFile(await downloadPoPdf(manifest.downloadPath), manifest.filename || `${po.documentNumber}.pdf`)
+      return saveFile(await downloadPoPdf(manifest.downloadPath), manifest.filename || `${po.documentNumber}.pdf`)
     } catch (problem) {
-      setError(problem)
+      return setError(problem)
     } finally {
       setBusy(false)
     }
@@ -80,7 +103,7 @@ function PdfButton({ reference, orderId, po }) {
   </>
 }
 
-function WithdrawDialog({ reference, orderId, plan, po, close, done }) {
+function WithdrawDialog({ reference, orderId, plan, po, owner, close, done, refused }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const [reason, setReason] = useState('')
@@ -101,6 +124,13 @@ function WithdrawDialog({ reference, orderId, plan, po, close, done }) {
     try {
       // Review first (read-only), then withdraw with the reviewed digest.
       const review = await reviewProcurement(workspace.base, reference, orderId, { ...planEnvelope(plan), withdrawal })
+        .catch(failure => {
+          // The server keeps POs with the Owner: say so once and take the button away.
+          if (owner || failure.status !== 403) throw failure
+          posAreOwnerOnly(workspace.base)
+          refused()
+          throw new ApiError('Only the workspace owner can withdraw purchase orders.', { status: 403, code: failure.code })
+        })
       setChecking(false)
       const response = await mutation.run(...withdrawPosRequest(workspace.base, reference, orderId,
         { expectedReviewDigest: review.withdrawal.reviewDigest, withdrawal }))

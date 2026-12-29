@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Building2, CalendarDays, Pencil, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Building2, CalendarDays, History, Info, Mail, Pencil, RefreshCw, X } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { readLeadActivity } from '../../services/leads'
@@ -32,8 +32,16 @@ function ProjectDetail({ reference }) {
   const workspace = useWorkspace()
   const location = useLocation()
   const navigate = useNavigate()
-  // "Steps" walks the project from products to invoice; it is where a new project opens too.
-  const [tab, setTab] = useState('steps')
+  // The steps are always on screen. Email, activity and details open in a side panel
+  // over them, so they can be reached from any step without leaving it.
+  const [panel, setPanel] = useState(null) // 'email' | 'activity' | 'details'
+  // Email stays open behind the scenes once used, so an email being written is never lost.
+  const [emailUsed, setEmailUsed] = useState(false)
+  const openPanel = useCallback(name => {
+    if (name === 'email') setEmailUsed(true)
+    setPanel(name)
+  }, [])
+  const closePanel = useCallback(() => setPanel(null), [])
   const [editing, setEditing] = useState(false)
   const [flash, setFlash] = useState(location.state?.createdProject ? 'Project created. Now add the products your client wants.' : '')
   const clearFlash = useCallback(() => {
@@ -52,44 +60,49 @@ function ProjectDetail({ reference }) {
   if (resource.loading) return <Loading variant="detail" label="Loading project…" />
   if (!project) return <>{back}<ErrorNotice error={resource.error} retry={resource.reload} /></>
 
+  const canMail = workspace.can('mail.view')
+  const panels = [
+    ...(canMail ? [{ key: 'email', label: 'Email', icon: Mail }] : []),
+    { key: 'activity', label: 'Activity', icon: History },
+    { key: 'details', label: 'Details', icon: Info },
+  ]
   const actions = <div className="project-header-actions">
+    <div className="project-panel-buttons" role="group" aria-label="More about this project">
+      {panels.map(({ key, label, icon: Icon }) => <Action key={key} variant="text-button" aria-haspopup="dialog" aria-expanded={panel === key}
+        onClick={() => openPanel(key)}><Icon size={16} aria-hidden="true" />{label}</Action>)}
+    </div>
     <Action variant="icon-button" onClick={resource.reload} aria-label="Refresh project" title="Refresh"><RefreshCw size={16} aria-hidden="true" /></Action>
     {canEdit && <Action variant="secondary" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" />Edit project</Action>}
   </div>
-
-  const tabs = {
-    label: 'Project sections', value: tab, onChange: setTab,
-    items: [
-      { value: 'steps', label: 'Steps' },
-      { value: 'details', label: 'Details' },
-      ...(workspace.can('mail.view') ? [{ value: 'email', label: 'Email' }] : []),
-      { value: 'activity', label: 'Activity' },
-    ],
-  }
 
   const inHands = project.requestedInHandsDate ? dateLabel(`${project.requestedInHandsDate}T12:00:00`) : null
   // The client's name comes with the project when the server sends its summary.
   const client = project.overview?.client
   const clientName = client?.availability === 'available' ? `${client.name}${client.status === 'archived' ? ' (archived)' : ''}` : ''
-  const description = <span className="project-meta">
-    <span>{project.reference}</span>
-    <span><Building2 size={14} aria-hidden="true" />{clientName
-      ? (workspace.can('clients.view') ? <TextLink to={`/app/clients/${project.clientId}`} className="project-client-name">{clientName}</TextLink> : clientName)
-      : <ProjectClient clientId={project.clientId} />}</span>
-    {inHands && <span><CalendarDays size={14} aria-hidden="true" />Delivery {inHands}</span>}
-    <span>Created {dateLabel(project.createdAt)}</span>
-  </span>
-
-  return <StickyPageChrome sticky={false} className="project-detail-page" before={back} title={project.name} description={description} actions={actions} tabs={tabs}>
-    <SuccessNotice message={flash} onClose={clearFlash} />
+  // One line under the name: who it is for, when it is due, and where it stands.
+  const summary = <div className="project-summary-line">
+    <span className="project-meta">
+      <span>{project.reference}</span>
+      <span><Building2 size={14} aria-hidden="true" />{clientName
+        ? (workspace.can('clients.view') ? <TextLink to={`/app/clients/${project.clientId}`} className="project-client-name">{clientName}</TextLink> : clientName)
+        : <ProjectClient clientId={project.clientId} />}</span>
+      {inHands && <span><CalendarDays size={14} aria-hidden="true" />Delivery {inHands}</span>}
+      <span>Created {dateLabel(project.createdAt)}</span>
+    </span>
     <ProjectStatus project={project} changed={message => { setFlash(message); resource.reload() }} />
+  </div>
+
+  return <StickyPageChrome sticky={false} className="project-detail-page" before={back} title={project.name} actions={actions} meta={summary}>
+    <SuccessNotice message={flash} onClose={clearFlash} />
     <ProjectFacts overview={project.overview} />
 
-    {/* Kept open behind the other tabs, so typed quantities are still there on return. */}
-    <div hidden={tab !== 'steps'}><ProjectJourney project={project} reloadProject={resource.reload} goToEmail={() => setTab('email')} /></div>
-    {tab === 'details' && <ProjectSummary project={project} owners={owners} canEdit={canEdit} onEdit={() => setEditing(true)} />}
-    {tab === 'email' && workspace.can('mail.view') && <ProjectEmail project={project} />}
-    {tab === 'activity' && <ProjectActivity key={project.revision} reference={project.reference} />}
+    <ProjectJourney project={project} reloadProject={resource.reload} goToEmail={canMail ? () => openPanel('email') : undefined} />
+
+    <SidePanel open={Boolean(panel)} title={panels.find(item => item.key === panel)?.label} close={closePanel}>
+      {emailUsed && canMail && <div hidden={panel !== 'email'}><ProjectEmail project={project} show={() => openPanel('email')} /></div>}
+      {panel === 'activity' && <ProjectActivity key={project.revision} reference={project.reference} />}
+      {panel === 'details' && <ProjectSummary project={project} owners={owners} canEdit={canEdit} onEdit={() => { closePanel(); setEditing(true) }} />}
+    </SidePanel>
 
     {editing && <ProjectForm project={project} close={() => setEditing(false)}
       saved={() => {
@@ -98,6 +111,44 @@ function ProjectDetail({ reference }) {
         resource.reload()
       }} />}
   </StickyPageChrome>
+}
+
+/**
+ * A panel that slides in from the right, over whichever step is on screen. Escape, the
+ * close button or a click beside it closes it, and the keyboard goes back to where it was.
+ * It stays in the page while closed, so what is inside keeps its place.
+ */
+function SidePanel({ open, title, close, children }) {
+  const closeButton = useRef(null)
+  const opener = useRef(null)
+
+  useEffect(() => {
+    if (!open) return undefined
+    opener.current = document.activeElement
+    closeButton.current?.focus()
+    const onKey = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // A window opened on top (a form, the email being written) closes first.
+      if (document.querySelector('dialog[open], .mail-composer')) return
+      close()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      if (opener.current?.isConnected) opener.current.focus()
+    }
+  }, [open, close])
+
+  return <div className="project-side" hidden={!open}>
+    <div className="project-side-scrim" aria-hidden="true" onClick={close} />
+    <aside className="project-side-panel" aria-label={title ? `${title} panel` : undefined}>
+      <header className="project-side-header">
+        <h2>{title}</h2>
+        <Action ref={closeButton} variant="icon-button" aria-label="Close panel" onClick={close}><X size={18} aria-hidden="true" /></Action>
+      </header>
+      <div className="project-side-body">{children}</div>
+    </aside>
+  </div>
 }
 
 const activityLabels = {

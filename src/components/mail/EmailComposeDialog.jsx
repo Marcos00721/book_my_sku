@@ -121,7 +121,8 @@ export function EmailComposeDialog({ project, draft, identities, quoteActive, co
               attachments: [],
               documentVersions: [],
             },
-            ...(quoteDocuments ? { quoteDocuments } : {}),
+            // A draft takes one kind of document. Invoice and PO PDFs came with the draft and stay on it.
+            ...(quoteDocuments ? { quoteDocuments } : keptDocuments(form.documents)),
           }
         } catch (error) {
           setPrepError(error)
@@ -185,12 +186,16 @@ export function EmailComposeDialog({ project, draft, identities, quoteActive, co
       </div>
       <textarea ref={(node) => { inputs.current.body = node }} className="mail-compose-body" aria-label="Message"
         maxLength={MAX_MESSAGE} value={form.body} onChange={update('body')} />
-      {form.attachQuote && <div className="mail-compose-attachments">
-        <span className="mail-attachment">
+      {(form.attachQuote || form.documents.length > 0) && <div className="mail-compose-attachments">
+        {form.attachQuote && <span className="mail-attachment">
           <FileText size={18} aria-hidden="true" />
           <span><strong>Quote PDF</strong><small>The current issued quote, attached when you save</small></span>
           <button type="button" aria-label="Remove the quote PDF" onClick={() => set('attachQuote', false)}><X size={14} /></button>
-        </span>
+        </span>}
+        {form.documents.map((item) => <span key={item.artifactId} className="mail-attachment is-fixed">
+          <FileText size={18} aria-hidden="true" />
+          <span><strong>{item.filename || item.documentNumber}</strong><small>{item.kind === 'frozen_po_pdf' ? 'Purchase order PDF' : 'Invoice PDF'}</small></span>
+        </span>)}
       </div>}
     </fieldset>
 
@@ -216,7 +221,7 @@ export function EmailComposeDialog({ project, draft, identities, quoteActive, co
         disabled={busy || noAccounts || (uncertain && intent !== 'save')} onClick={canSend ? () => void submit('save') : undefined}>
         {saveLabel}
       </button>
-      {(quoteActive || form.attachQuote) && <IconButton label="Attach the current quote PDF" pressed={form.attachQuote} disabled={locked}
+      {(quoteActive || form.attachQuote) && !form.documents.length && <IconButton label="Attach the current quote PDF" pressed={form.attachQuote} disabled={locked}
         onClick={() => set('attachQuote', !form.attachQuote)}><Paperclip size={17} /></IconButton>}
       <span className="mail-compose-spacer" />
       {form.body.length > MAX_MESSAGE * 0.8 && <small className="mail-compose-count">{form.body.length.toLocaleString()} / {MAX_MESSAGE.toLocaleString()}</small>}
@@ -246,6 +251,7 @@ function initialForm({ project, draft, identities, quoteActive, contact }) {
       subject: draft.subject || '',
       body: draft.text || '',
       attachQuote: (draft.attachments || []).some((item) => item.kind === 'frozen_quote_pdf'),
+      documents: (draft.attachments || []).filter((item) => ['frozen_po_pdf', 'frozen_invoice_pdf'].includes(item.kind)),
     }
   }
   const firstName = contact?.name?.trim().split(/\s+/)[0]
@@ -257,7 +263,19 @@ function initialForm({ project, draft, identities, quoteActive, contact }) {
     subject: quoteActive?.quoteNumber ? `Quote ${quoteActive.quoteNumber} – ${project.name}` : project.name,
     body: `Hi${firstName ? ` ${firstName}` : ''},\n\n${quoteActive ? 'Please find your quote attached.\n\n' : ''}`,
     attachQuote: Boolean(quoteActive),
+    documents: [],
   }
+}
+
+// Invoice and purchase order PDFs of a draft the server prepared: saving names them again
+// by ID, and the server attaches the exact stored files. `documents` are its attachments.
+function keptDocuments(documents) {
+  const orders = documents.filter((item) => item.kind === 'frozen_po_pdf')
+  if (orders.length) return { poDocuments: orders.map((item) => ({ orderId: item.orderId, poId: item.poId, artifactId: item.artifactId })) }
+  const invoices = documents.filter((item) => item.kind === 'frozen_invoice_pdf')
+  if (invoices.length)
+    return { invoiceDocuments: invoices.map((item) => ({ invoiceId: item.invoiceId, expectedDocumentHash: item.documentHash, artifactId: item.artifactId })) }
+  return {}
 }
 
 // The server attaches the exact issued quote PDF; the browser only names it.

@@ -449,18 +449,53 @@ test('moving and removing products', async ({ page }) => {
   const products = [tee(), mug()]
   const [first, second] = [lineFor(products[0], { 'Red / S': 10 }), lineFor(products[1], { 'Standard option': 30 })]
   const { requests } = await mockProject(page, { products, lines: [first, second] })
+  // Tall enough to show both cards: the mouse can only drag over what is on screen.
+  await page.setViewportSize({ width: 1280, height: 1400 })
   await openProject(page)
-  await page.getByRole('button', { name: 'Move Crew tee down' }).click()
+  // Products are put in order by dragging; there are no up and down buttons.
+  await expect(page.getByRole('button', { name: /^Move Crew tee (up|down)$/ })).toHaveCount(0)
+  const names = page.locator('.product-card h3')
+  const handle = name => page.getByRole('button', { name: new RegExp(`^Move ${name}\\. Drag it`) })
+  const teeBox = await handle('Crew tee').boundingBox()
+  const mugCard = await card(page, 'Coffee mug').boundingBox()
+  await page.mouse.move(teeBox.x + teeBox.width / 2, teeBox.y + teeBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(teeBox.x + 40, teeBox.y + 40, { steps: 4 })
+  // Not yet past the middle of the next card: nothing moves.
+  await page.mouse.move(teeBox.x + 40, mugCard.y + mugCard.height * 0.25, { steps: 6 })
+  await expect(names).toHaveText(['Crew tee', 'Coffee mug'])
+  await page.mouse.move(teeBox.x + 40, mugCard.y + mugCard.height * 0.8, { steps: 6 })
+  // The list shows the new order before the drop, and the dragged card marks where it lands.
+  await expect(names).toHaveText(['Coffee mug', 'Crew tee'])
+  await expect(card(page, 'Crew tee')).toHaveClass(/is-dragging/)
+  expect(requests.some(item => item.path === `${projectUrl}/lines/order`)).toBe(false)
+  await page.mouse.up()
   await expect.poll(() => lastRequest(requests, 'PUT', `${projectUrl}/lines/order`)?.body).toEqual({ expectedSetRevision: 4, lineIds: [second._id, first._id] })
+  await expect(names).toHaveText(['Coffee mug', 'Crew tee'])
+  await expect(card(page, 'Crew tee')).not.toHaveClass(/is-dragging/)
 
-  await expect(page.locator('.product-card h3')).toHaveText(['Coffee mug', 'Crew tee'])
+  // The keyboard way: the arrow keys on the handle, which keeps the keyboard.
+  await handle('Crew tee').focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(names).toHaveText(['Crew tee', 'Coffee mug'])
+  await expect.poll(() => lastRequest(requests, 'PUT', `${projectUrl}/lines/order`)?.body.lineIds).toEqual([first._id, second._id])
+  await expect(page.getByText('Crew tee moved to place 1 of 2.')).toBeAttached()
+  await expect(handle('Crew tee')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(names).toHaveText(['Coffee mug', 'Crew tee'])
+  await expect.poll(() => requests.filter(item => item.path === `${projectUrl}/lines/order`).length).toBe(3)
+  // Typing in a card or pressing its buttons never starts a drag.
+  await page.getByLabel('Quantity for Red / S').fill('12')
+  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('12')
+
   await page.getByRole('button', { name: 'Remove Coffee mug' }).click()
   await page.getByRole('dialog', { name: 'Remove product?' }).getByRole('button', { name: 'Cancel' }).click()
   expect(requests.some(item => item.method === 'DELETE')).toBe(false)
   await page.getByRole('button', { name: 'Remove Coffee mug' }).click()
   await page.getByRole('dialog', { name: 'Remove product?' }).getByRole('button', { name: 'Remove' }).click()
   await expect(notice(page, 'Product removed.')).toBeVisible()
-  expect(lastRequest(requests, 'DELETE', `${projectUrl}/lines/${second._id}`).body).toEqual({ expectedSetRevision: 5, expectedLineRevision: 1 })
+  // Three moves were saved before this (one drag, two arrow keys), each a new revision of the list.
+  expect(lastRequest(requests, 'DELETE', `${projectUrl}/lines/${second._id}`).body).toEqual({ expectedSetRevision: 7, expectedLineRevision: 1 })
   await expect(page.locator('.product-card h3')).toHaveText(['Crew tee'])
 })
 
@@ -594,13 +629,25 @@ test('a missing price is added from the product card', async ({ page }) => {
   expect(state.products[0].breaks).toEqual([[1, '3']])
 })
 
-test('typed quantities survive a look at another tab, and the quote step waits for the products', async ({ page }) => {
+test('typed quantities survive a look at the details, and the quote step waits for the products', async ({ page }) => {
   const product = tee()
   await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })] })
   await openProject(page)
   await page.getByLabel('Quantity for Red / S').fill('33')
-  await page.getByRole('tab', { name: 'Details' }).click()
-  await page.getByRole('tab', { name: 'Steps' }).click()
+  // Details, Activity and Email open in a panel over the step; the step stays as it was.
+  const details = page.getByRole('button', { name: 'Details', exact: true })
+  await details.click()
+  const panel = page.getByRole('complementary', { name: 'Details panel' })
+  await expect(panel.getByText('Delivery date')).toBeVisible()
+  await expect(details).toHaveAttribute('aria-expanded', 'true')
+  await expect(panel.getByRole('button', { name: 'Close panel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
+  await expect(details).toBeFocused()
+  await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('33')
+  await page.getByRole('button', { name: 'Activity', exact: true }).click()
+  await page.getByRole('complementary', { name: 'Activity panel' }).getByRole('button', { name: 'Close panel' }).click()
+  await expect(page.locator('.project-side')).toBeHidden()
   await expect(page.getByLabel('Quantity for Red / S')).toHaveValue('33')
   // The quote can't be opened from the step bar until the products are finished.
   await expect(page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Quote/ })).toBeDisabled()
