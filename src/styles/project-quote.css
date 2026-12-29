@@ -336,7 +336,6 @@
 .quote-charge-pill:focus-visible { outline: 2px solid rgb(var(--color-primary)); outline-offset: 2px; }
 .quote-charge-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-sm); }
 .quote-save-state { display: inline-flex; align-items: center; gap: var(--space-tiny); margin-right: auto; font-size: .8125rem; }
-.quote-shared .quote-client-link { margin-top: 0; }
 .quote-send { display: grid; gap: var(--space-md); }
 @media (max-width: 900px) {
   .quote-form-grid-three, .quote-charges { grid-template-columns: minmax(0, 1fr); }

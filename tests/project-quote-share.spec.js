@@ -174,17 +174,17 @@ test('a new quote is filled in for you, saves by itself and becomes final when i
   // The removed routes are never called.
   expect(requests.some(item => /issue-review$/.test(item.path) || (item.method === 'POST' && /issued-revisions$/.test(item.path)))).toBe(false)
 
-  // The shared quote: copying again asks for the same version, and the link can be turned off.
+  // The shared quote: copying again asks for the same version. The link itself is never shown on the page.
   const shared = page.getByRole('region', { name: 'Shared quote' })
   await expect(shared.getByRole('heading', { name: 'QTE-ABCD1234' })).toBeVisible()
   await expect(shared.getByText('With your client')).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Quote \(done\)/ })).toBeVisible()
   await shared.getByRole('button', { name: 'Copy client link' }).click()
-  await expect(shared.getByRole('textbox', { name: 'Client link' })).toHaveValue('https://app.example.com/quote-preview#secret')
+  await expect(shared.getByRole('button', { name: 'Link copied' })).toBeVisible()
   expect(lastRequest(requests, 'POST', `${quoteUrl}/customer-preview`).body).toEqual({ action: 'create', issuedRevisionId: state.issued.issuedRevisionId })
-  await shared.getByRole('button', { name: 'Turn off' }).click()
-  await expect(shared.getByText('The link is off.')).toBeVisible()
-  expect(lastRequest(requests, 'POST', `${quoteUrl}/customer-preview`).body).toEqual({ action: 'revoke', grantId: '507f1f77bcf86cd7994393b1', expectedRevision: 0 })
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://app.example.com/quote-preview#secret')
+  await expect(shared.getByRole('textbox', { name: 'Client link' })).toHaveCount(0)
+  await expect(shared.getByRole('button', { name: 'Turn off' })).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

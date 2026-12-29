@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { AlertTriangle, Check, Copy, Eye, FileText, Info, Link2, Link2Off, Mail, Pencil, RotateCcw, XCircle } from 'lucide-react'
+import { AlertTriangle, Check, Eye, FileText, Info, Link2, Mail, Pencil, RotateCcw, XCircle } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useMutation } from '../../../hooks/useMutation'
 import { useResource } from '../../../hooks/useResource'
@@ -7,9 +7,8 @@ import { ApiError } from '../../../services/api'
 import { mutate } from '../../../services/workspace'
 import {
   clientAddressesPath, clientContactsPath, clientPath, issuedQuotesPath, previewQuote, reopenQuoteRequest, saveQuotePreparationRequest,
-  shareQuoteLinkRequest, startQuoteRequest, turnOffClientLinkRequest, withdrawQuoteRequest,
+  shareQuoteLinkRequest, startQuoteRequest, withdrawQuoteRequest,
 } from '../../../api/projects'
-import { dateLabel } from '../../../utils/format'
 import { Badge } from '../../common/Badge'
 import { TextLink } from '../../common/TextLink'
 import { termsDueText } from '../../clients/clientText'
@@ -139,8 +138,9 @@ function SharedQuote({ reference, quote, issued, canEdit, canSend, waiting, chan
       </Action>}
     </div>
 
-    <ClientLinkRow link={link} />
-    {active && goToOrders && !link.url && <p className="muted quote-issued-hint">
+    {link.uncopied && <p className="muted quote-issued-hint" role="status">Your browser didn’t copy the link. Click “Copy client link” once more.</p>}
+    <ErrorNotice error={link.error} />
+    {active && goToOrders && <p className="muted quote-issued-hint">
       Your client can approve it with the link, by themselves. If they tell you “yes” another way, <button type="button" className="quote-so-far-link" onClick={goToOrders}>record their approval</button>.
     </p>}
     {status === 'withdrawn' && <p className="muted">This quote was withdrawn. Change it and share it again if your client still needs one.</p>}
@@ -165,53 +165,30 @@ function SharedQuote({ reference, quote, issued, canEdit, canSend, waiting, chan
 function useClientLink(reference) {
   const workspace = useWorkspace()
   const create = useMutation()
-  const turnOff = useMutation()
-  const [link, setLink] = useState(null)
+  const [link, setLink] = useState(null) // { key, data }: the last link the server gave
   const [copied, setCopied] = useState(false)
 
   async function share(target) {
+    // Some browsers only copy during the click itself, not after waiting for the server.
+    // So a link they refused is copied straight away on the next click.
+    const key = JSON.stringify(target)
+    if (link?.key === key && !copied) {
+      const done = await copyText(link.data.url)
+      setCopied(done)
+      return { ...link.data, copied: done }
+    }
     const result = await create.run(...shareQuoteLinkRequest(workspace.base, reference, target))
     if (!result) return null
-    setLink(result.data)
     const done = await copyText(result.data.url)
+    setLink({ key, data: result.data })
     setCopied(done)
     return { ...result.data, copied: done }
   }
 
-  async function stop() {
-    const result = await turnOff.run(...turnOffClientLinkRequest(workspace.base, reference, link))
-    if (!result) return
-    setLink({ ...link, ...result.data, url: null, revoked: true })
-    setCopied(false)
-  }
-
-  async function copyAgain() {
-    setCopied(await copyText(link.url))
-  }
-
   return {
-    share, stop, copyAgain, copied, creating: create.pending, busy: create.pending || turnOff.pending,
-    url: link && !link.revoked ? link.url : null, expiresAt: link?.expiresAt, revoked: Boolean(link?.revoked),
-    error: quoteLinkError(create.error || turnOff.error),
+    share, copied, creating: create.pending, busy: create.pending,
+    uncopied: Boolean(link) && !copied, error: quoteLinkError(create.error),
   }
-}
-
-function ClientLinkRow({ link }) {
-  return <>
-    {link.url && <div className="quote-client-link">
-      <div className="quote-client-link-row">
-        <Field className="quote-client-link-field" label="Client link" value={link.url} readOnly onFocus={event => event.target.select()} />
-        <Action variant="secondary" onClick={link.copyAgain}>{link.copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{link.copied ? 'Copied' : 'Copy'}</Action>
-        <Action variant="text-button" className="project-line-remove" disabled={link.busy} onClick={link.stop}><Link2Off size={16} aria-hidden="true" />Turn off</Action>
-      </div>
-      <p className="muted quote-client-link-note" role="status">
-        {link.copied ? 'Copied. Paste it in a message to your client. ' : 'Copy the link and send it to your client. '}
-        They approve with a code sent to their email, no login needed. Works until {dateLabel(link.expiresAt)}.
-      </p>
-    </div>}
-    {link.revoked && <p className="muted quote-client-link-note" role="status">The link is off. Your client can’t open it any more.</p>}
-    <ErrorNotice error={link.error} />
-  </>
 }
 
 async function copyText(text) {
