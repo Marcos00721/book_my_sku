@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { theme } from '@/crm-theme'
 
-export function PageHeader({ eyebrow, title, description, actions }) {
+/** `badge` sits beside the title, e.g. the status of the thing the page is about. */
+export function PageHeader({ eyebrow, title, description, actions, badge }) {
   useEffect(() => {
     document.title = `${title} | BookMySku`
   }, [title])
@@ -12,7 +13,14 @@ export function PageHeader({ eyebrow, title, description, actions }) {
         {eyebrow ? (
           <p className={theme.cx('eyebrow', theme.pageEyebrow)}>{eyebrow}</p>
         ) : null}
-        <h1 className={theme.pageTitle}>{title}</h1>
+        {badge ? (
+          <div className="page-title-row">
+            <h1 className={theme.pageTitle}>{title}</h1>
+            {badge}
+          </div>
+        ) : (
+          <h1 className={theme.pageTitle}>{title}</h1>
+        )}
         {description ? (
           <p className={theme.cx('muted', theme.pageDescription)}>{description}</p>
         ) : null}

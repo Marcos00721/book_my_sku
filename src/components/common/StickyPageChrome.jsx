@@ -13,6 +13,7 @@ export function StickyPageChrome({
   before,
   eyebrow,
   title,
+  badge,
   description,
   actions,
   meta,
@@ -44,6 +45,7 @@ export function StickyPageChrome({
           <PageHeader
             eyebrow={eyebrow}
             title={title}
+            badge={badge}
             description={description}
             actions={actions}
           />

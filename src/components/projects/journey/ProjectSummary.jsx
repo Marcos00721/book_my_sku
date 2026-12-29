@@ -67,6 +67,8 @@ export function ProjectSummary({ project, owners, canEdit, onEdit }) {
       </div>
     </div>
 
+    <p className="muted project-created">Created {dateLabel(project.createdAt)}</p>
+
     {canEdit && <div className="quote-step-actions">
       <Action variant="secondary" onClick={onEdit}><Pencil size={16} aria-hidden="true" />Edit project details</Action>
     </div>}

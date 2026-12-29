@@ -78,6 +78,12 @@
 .project-detail-page .sticky-page-chrome .page-heading, .project-detail-page .sticky-page-before .back-link { margin-bottom: 0; }
 .project-detail-page .sticky-page-chrome .page-heading { gap: var(--space-sm) var(--space-md); }
 .project-detail-page .sticky-page-chrome .page-heading > :first-child { min-width: 0; }
+/* Side by side (wider than the phone layout): when the name and the buttons don't fit, the buttons move below as one row. */
+@media (min-width: 801px) {
+  .project-detail-page .sticky-page-chrome .page-heading { flex-wrap: wrap; }
+  .project-detail-page .sticky-page-chrome .page-heading > :first-child { flex: 1 1 16rem; }
+}
+@media (min-width: 601px) { .project-header-actions { flex-wrap: nowrap; } }
 .project-detail-page .sticky-page-chrome h1 { font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
 .project-detail-page .sticky-page-meta { margin: 0; }
 .project-detail-page .sticky-page-body { padding-top: var(--space-md); }
@@ -145,10 +151,10 @@
 
 /* ---------- Detail page ---------- */
 .project-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-sm); }
-/* Email, Activity, Details: one quiet group, reachable from every step. */
-.project-panel-buttons { display: flex; align-items: center; gap: var(--space-micro); padding: var(--space-micro);
-  border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-control); background: rgb(var(--color-surface) / .7); }
-.project-panel-buttons > button { min-height: 2.125rem; gap: var(--space-xs); white-space: nowrap; }
+/* Email, Activity, Details and Refresh stay quiet, so "Edit project" is the one button that looks like one. */
+.project-panel-buttons { display: flex; align-items: center; gap: var(--space-micro); }
+.project-panel-buttons > button, .project-header-actions > .project-refresh { min-height: 2.25rem; padding-inline: var(--space-sm); gap: var(--space-xs); white-space: nowrap; }
+.project-header-actions > .project-refresh { width: 2.25rem; padding: 0; justify-content: center; color: rgb(var(--color-text-muted)); }
 .project-panel-buttons > button[aria-expanded="true"] { background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); }
 .project-detail-main { display: grid; gap: var(--space-md); }
 .project-next-step { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
@@ -218,10 +224,13 @@
   .project-qty-input { width: 5.5rem; }
 }
 
-/* ---------- Detail page header: client, delivery, created ---------- */
-.project-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-tiny) var(--space-md); }
-.project-meta > span { display: inline-flex; align-items: center; gap: var(--space-tiny); min-width: 0; }
-.project-meta > span > svg { flex-shrink: 0; }
+/* ---------- Detail page header: number, client, delivery ---------- */
+.project-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-tiny) 0; min-width: 0; }
+.project-meta > span { display: inline-flex; align-items: center; min-width: 0; }
+/* A small dot between facts, instead of icons and lines. */
+.project-meta > span + span::before, .project-summary-line > .project-meta + .project-stage::before {
+  content: ''; flex-shrink: 0; width: 3px; height: 3px; margin: 0 var(--space-sm); border-radius: 50%; background: currentColor; opacity: .55; }
+.project-created { margin: 0; font-size: var(--font-size-sm); }
 
 /* ---------- Product totals (step 2) ---------- */
 .project-products-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-sm);
@@ -242,23 +251,26 @@
   .project-create-section { padding: var(--space-sm) var(--space-md) var(--space-md); }
 }
 
-/* One line under the project name: reference, client and dates, then where it stands. */
-.project-summary-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); min-width: 0;
+/* One line under the project name: number, client, delivery date, then the team's work stage. */
+.project-summary-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tiny) 0; min-width: 0; min-height: 1.75rem;
   color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); }
-/* Quote status and work stage (project.business). */
-.project-status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); min-width: 0; }
-.project-summary-line > .project-status-bar { padding-left: var(--space-md); border-left: 1px solid rgb(var(--color-border-subtle)); }
-.project-status-item { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 1.875rem; font-size: var(--font-size-sm); }
-.project-status-item > strong { color: rgb(var(--color-text-base)); font-weight: 600; }
-.project-status-divider { width: 1px; height: 1rem; background: rgb(var(--color-border-subtle)); }
-/* The work stage reads as one small control: its name beside it, not above. */
+/* The work stage (project.business) reads as one more fact on the line: its name, then a small chip to change it. */
+.project-stage { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
+.project-stage-text > strong { color: rgb(var(--color-text-base)); font-weight: 600; }
 .project-stage-field { display: inline-flex; align-items: center; gap: var(--space-xs); max-width: 100%; margin: 0; }
 .project-stage-field > label { margin: 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); font-weight: 400; white-space: nowrap; }
-.project-stage-field button[aria-haspopup="listbox"] { width: auto; min-width: 8.5rem; height: 1.875rem; min-height: 1.875rem; padding: 0 var(--space-sm);
-  gap: var(--space-xs); font-size: var(--font-size-sm); }
-.project-status-bar .notice, .project-status-bar [role="alert"] { flex-basis: 100%; }
+.project-stage-field button[aria-haspopup="listbox"] { width: auto; min-width: 0; height: 1.75rem; min-height: 1.75rem; padding: 0 var(--space-xs) 0 var(--space-sm);
+  gap: var(--space-tiny); border-color: rgb(var(--color-border-subtle)); border-radius: var(--radius-pill); background: rgb(var(--color-surface) / .7);
+  box-shadow: none; color: rgb(var(--color-text-base)); font-size: var(--font-size-sm); font-weight: 500; }
+/* Room for letters that hang below the line (g, y), which the shared control cuts off at this height. */
+.project-stage-field button[aria-haspopup="listbox"] > span { line-height: 1.5; }
+.project-stage-field button[aria-haspopup="listbox"]:hover:not(:disabled) { border-color: rgb(var(--color-border-control)); background: rgb(var(--color-surface)); }
+.project-stage .notice, .project-stage [role="alert"] { flex-basis: 100%; }
+/* On a phone the facts wrap, so plain spacing replaces the dots (a line would start with one). */
 @media (max-width: 600px) {
-  .project-summary-line > .project-status-bar { flex-basis: 100%; padding-left: 0; border-left: 0; }
+  .project-meta { gap: var(--space-tiny) var(--space-md); }
+  .project-meta > span + span::before, .project-summary-line > .project-meta + .project-stage::before { display: none; }
+  .project-summary-line > .project-stage { flex-basis: 100%; }
 }
 
 /* ---------- Side panel: email, activity and details over any step ---------- */

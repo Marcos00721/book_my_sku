@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Building2, CalendarDays, History, Info, Mail, Pencil, RefreshCw, X } from 'lucide-react'
+import { ArrowLeft, History, Info, Mail, Pencil, RefreshCw, X } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { readLeadActivity } from '../../services/leads'
@@ -12,7 +12,7 @@ import { ProjectFacts } from '../../components/projects/ProjectFacts'
 import { ProjectForm } from '../../components/projects/ProjectForm'
 import { ProjectJourney } from '../../components/projects/journey/ProjectJourney'
 import { ProjectSummary } from '../../components/projects/journey/ProjectSummary'
-import { ProjectStatus } from '../../components/projects/ProjectStatus'
+import { ProjectStage, ProjectStatusBadge } from '../../components/projects/ProjectStatus'
 import { ProjectEmail } from '../../components/mail/ProjectEmail'
 import { SuccessNotice } from '../../components/projects/SuccessNotice'
 import { TextLink } from '../../components/common/TextLink'
@@ -71,7 +71,7 @@ function ProjectDetail({ reference }) {
       {panels.map(({ key, label, icon: Icon }) => <Action key={key} variant="text-button" aria-haspopup="dialog" aria-expanded={panel === key}
         onClick={() => openPanel(key)}><Icon size={16} aria-hidden="true" />{label}</Action>)}
     </div>
-    <Action variant="icon-button" onClick={resource.reload} aria-label="Refresh project" title="Refresh"><RefreshCw size={16} aria-hidden="true" /></Action>
+    <Action variant="text-button" className="project-refresh" onClick={resource.reload} aria-label="Refresh project" title="Refresh"><RefreshCw size={16} aria-hidden="true" /></Action>
     {canEdit && <Action variant="secondary" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" />Edit project</Action>}
   </div>
 
@@ -79,20 +79,21 @@ function ProjectDetail({ reference }) {
   // The client's name comes with the project when the server sends its summary.
   const client = project.overview?.client
   const clientName = client?.availability === 'available' ? `${client.name}${client.status === 'archived' ? ' (archived)' : ''}` : ''
-  // One line under the name: who it is for, when it is due, and where it stands.
+  // One quiet line under the name: its number, who it is for, when it is due, and the team's stage.
+  // Where the quote stands sits beside the name; the created date is under Details.
   const summary = <div className="project-summary-line">
     <span className="project-meta">
       <span>{project.reference}</span>
-      <span><Building2 size={14} aria-hidden="true" />{clientName
+      <span>{clientName
         ? (workspace.can('clients.view') ? <TextLink to={`/app/clients/${project.clientId}`} className="project-client-name">{clientName}</TextLink> : clientName)
         : <ProjectClient clientId={project.clientId} />}</span>
-      {inHands && <span><CalendarDays size={14} aria-hidden="true" />Delivery {inHands}</span>}
-      <span>Created {dateLabel(project.createdAt)}</span>
+      {inHands && <span>Delivery {inHands}</span>}
     </span>
-    <ProjectStatus project={project} changed={message => { setFlash(message); resource.reload() }} />
+    <ProjectStage project={project} changed={message => { setFlash(message); resource.reload() }} />
   </div>
+  const status = project.business?.commercialStatus ? <ProjectStatusBadge business={project.business} /> : null
 
-  return <StickyPageChrome sticky={false} className="project-detail-page" before={back} title={project.name} actions={actions} meta={summary}>
+  return <StickyPageChrome sticky={false} className="project-detail-page" before={back} title={project.name} badge={status} actions={actions} meta={summary}>
     <SuccessNotice message={flash} onClose={clearFlash} />
     <ProjectFacts overview={project.overview} />
 

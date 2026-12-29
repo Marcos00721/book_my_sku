@@ -38,16 +38,17 @@ export function WorkStage({ business }) {
 }
 
 /**
- * The quote status and the team's own work stage (planning, sourcing, production, delivery).
+ * The team's own work stage (planning, sourcing, production, delivery): a small picker for
+ * people who can set it, plain words for everyone else, nothing when there is no stage.
  * The stage is only a note: it doesn't approve, ship, bill or close anything.
  */
-export function ProjectStatus({ project, changed }) {
+export function ProjectStage({ project, changed }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const business = project.business
-  if (!business) return null
-  const stages = business.allowedActions?.operationalTracking || []
-  const current = business.operationalTracking?.value || ''
+  const stages = business?.allowedActions?.operationalTracking || []
+  const current = business?.operationalTracking?.value || ''
+  if (!stages.length && !workStages[current]) return null
 
   async function choose(stage) {
     if (!stage || stage === current) return
@@ -55,17 +56,12 @@ export function ProjectStatus({ project, changed }) {
     if (result) changed(`Work stage set to ${workStages[stage].toLowerCase()}.`)
   }
 
-  return <div className="project-status-bar">
-    <div className="project-status-item">
-      <span className="muted">Quote</span>
-      <ProjectStatusBadge business={business} />
-    </div>
-    {(stages.length > 0 || current) && <span className="project-status-divider" aria-hidden="true" />}
+  return <div className="project-stage">
     {stages.length > 0
       ? <SelectField className="project-stage-field" label="Work stage" value={current} placeholder="Not set" searchable={false} maxPanelHeight={260}
           disabled={mutation.pending} onChange={event => choose(event.target.value)}
           options={stages.filter(stage => workStages[stage]).map(stage => ({ value: stage, label: workStages[stage] }))} />
-      : current && <div className="project-status-item"><span className="muted">Work stage</span><strong>{workStages[current]}</strong></div>}
+      : <span className="project-stage-text">Work stage <strong>{workStages[current]}</strong></span>}
     <ErrorNotice error={mutation.error} />
   </div>
 }

@@ -204,8 +204,9 @@ test('the team sets the work stage from the project header', async ({ page }) =>
     quote: { ...quoteState, changesRequested: false, lastResponse: null },
     allowedActions: { ...businessBase.allowedActions, operationalTracking: ['planning', 'sourcing', 'production', 'delivery'] } } })
   await openOrders(page)
-  await expect(page.locator('.project-status-bar').getByText('Waiting for client')).toBeVisible()
-  await page.locator('.project-status-bar').getByRole('button', { name: /Work stage/ }).click()
+  // Where the quote stands sits beside the project name; the work stage is on the line under it.
+  await expect(page.locator('.page-title-row').getByText('Waiting for client')).toBeVisible()
+  await page.locator('.project-summary-line').getByRole('button', { name: /Work stage/ }).click()
   await page.getByRole('option', { name: 'Production' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Work stage set to production.' })).toBeVisible()
   const patch = requests.find(item => item.method === 'PATCH' && item.path === projectUrl)
