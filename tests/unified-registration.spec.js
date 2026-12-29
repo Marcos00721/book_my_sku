@@ -163,3 +163,21 @@ test('an application with an existing workspace keeps the workspace button', asy
   await page.goto('/register')
   await expect(page.getByRole('link', { name: 'Open an existing workspace' })).toBeVisible()
 })
+
+test('the terms link opens the Terms and Conditions page in a new tab and keeps the form', async ({ page, context }) => {
+  await page.goto('/register')
+  await page.getByLabel('First name').fill('Alex')
+  const link = page.getByRole('link', { name: 'Terms and Conditions', exact: true })
+  await expect(link).toHaveAttribute('target', '_blank')
+  const opened = context.waitForEvent('page')
+  await link.click()
+  const terms = await opened
+  await expect(terms).toHaveURL('/terms')
+  await expect(terms.getByRole('heading', { level: 1, name: 'Terms and Conditions', exact: true })).toBeVisible()
+  await expect(terms.getByText('Version v2')).toBeVisible()
+  await expect(terms).toHaveTitle('Terms and Conditions | BookMySku')
+  // The sign-up tab is untouched: same address, typed details kept, box not ticked by the link.
+  await expect(page).toHaveURL('/register')
+  await expect(page.getByLabel('First name')).toHaveValue('Alex')
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+})

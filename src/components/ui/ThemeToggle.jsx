@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { savedTheme, saveTheme } from '../../services/theme'
 
 /**
- * Dark / light mode toggle, for the workspace and admin screens only (sign-in
+ * Dark / light mode toggle, for the workspace, admin and terms screens only (sign-in
  * and onboarding are always light). Light is the default. A click saves the
  * choice and applies the .dark class to <html>; nothing is saved until the
  * user clicks, so the default can change without being frozen in.

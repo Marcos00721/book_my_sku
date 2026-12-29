@@ -13,6 +13,7 @@ import { AuthLayout } from '../components/auth/AuthLayout'
 import { AuthNotice } from '../components/auth/AuthNotice'
 import { AuthPageContent } from '../components/auth/AuthPageContent'
 import { RegistrationIdentity } from '../components/auth/RegistrationIdentity'
+import { TermsLink } from '../components/auth/TermsLink'
 import { UnifiedRegistration } from '../components/auth/UnifiedRegistration'
 import { Button } from '../components/common/Button'
 import { ButtonLink } from '../components/common/ButtonLink'
@@ -445,20 +446,7 @@ function RegistrationApplication({ session }) {
           />
           <div className="auth-terms">
             <FormCheckbox name="termsAccepted">
-              I accept the registration terms ({termsVersion}).
-              {import.meta.env.VITE_REGISTRATION_TERMS_URL && (
-                <>
-                  {' '}
-                  <a
-                    className="app-link"
-                    href={import.meta.env.VITE_REGISTRATION_TERMS_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Read terms
-                  </a>
-                </>
-              )}
+              I accept the <TermsLink /> ({termsVersion}).
             </FormCheckbox>
           </div>
           <FormSubmitButton pendingLabel="Submitting application…" showArrow={false}>

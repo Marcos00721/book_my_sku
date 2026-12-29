@@ -4,6 +4,7 @@ import { Building2, Globe, Mail, UserRound } from 'lucide-react'
 import { AuthLayout } from './AuthLayout'
 import { AuthNotice } from './AuthNotice'
 import { AuthPageContent } from './AuthPageContent'
+import { TermsLink } from './TermsLink'
 import { AppFormProvider } from '../forms/AppFormProvider'
 import { FormCheckbox } from '../forms/FormCheckbox'
 import { FormPasswordField } from '../forms/FormPasswordField'
@@ -175,10 +176,7 @@ export function UnifiedRegistration({ session }) {
             <FormPasswordField className="auth-signup-full" name="password" label="Password" autoComplete="new-password" hint="Use at least 8 characters." required />
             <div className="auth-signup-full auth-terms">
               <FormCheckbox name="termsAccepted">
-                I accept the registration terms ({termsVersion}).
-                {import.meta.env.VITE_REGISTRATION_TERMS_URL && (
-                  <> <a className="app-link whitespace-nowrap" href={import.meta.env.VITE_REGISTRATION_TERMS_URL} target="_blank" rel="noreferrer">Read terms</a></>
-                )}
+                I accept the <TermsLink />{termsVersion && ` (${termsVersion})`}.
               </FormCheckbox>
             </div>
             <div className="auth-signup-full">

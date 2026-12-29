@@ -33,6 +33,9 @@ const RegisterPage = lazy(() =>
     default: page.RegisterPage,
   })),
 );
+const TermsPage = lazy(() =>
+  import("./pages/TermsPage").then((page) => ({ default: page.TermsPage })),
+);
 const InquiryFormPage = lazy(() =>
   import("./pages/InquiryFormPage").then((page) => ({ default: page.InquiryFormPage })),
 );
@@ -169,6 +172,8 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        {/* The registration terms. Public; the sign-up form opens it in a new tab. */}
+        <Route path="/terms" element={<TermsPage />} />
         <Route path="/auth/callback" element={<AuthCallbackPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route

@@ -20,8 +20,8 @@
     />
 
     <!-- Light is the default theme. A saved dark choice is applied before paint,
-         in the workspace and admin console only: sign-in, onboarding and public
-         pages are always light. Keep this path list the same as
+         in the workspace, the admin console and the terms page only: sign-in,
+         onboarding and the other public pages are always light. Keep this path list the same as
          src/services/theme.js. -->
     <script>
       ;(function () {
@@ -31,7 +31,7 @@
         } catch {
           /* Storage may be unavailable. */
         }
-        var darkAllowed = /^\/(app|admin|organizations)(\/|$)/.test(location.pathname)
+        var darkAllowed = /^\/(app|admin|organizations|terms)(\/|$)/.test(location.pathname)
         if (t === 'dark' && darkAllowed) {
           document.documentElement.classList.add('dark')
         }

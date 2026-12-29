@@ -1,8 +1,8 @@
-// Light is the default. Dark is a choice for the workspace (and the admin
-// console) only: sign-in, onboarding and the public pages are always light.
-// index.html holds the same path list so the right theme is in place before
-// the first paint.
-const DARK_ALLOWED = /^\/(app|admin|organizations)(\/|$)/
+// Light is the default. Dark is a choice for the workspace, the admin console
+// and the terms page (it has its own switch): sign-in, onboarding and the other
+// public pages are always light. index.html holds the same path list so the
+// right theme is in place before the first paint.
+const DARK_ALLOWED = /^\/(app|admin|organizations|terms)(\/|$)/
 
 export function isLightOnly(pathname) {
   return !DARK_ALLOWED.test(pathname)
