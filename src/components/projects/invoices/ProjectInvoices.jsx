@@ -8,6 +8,7 @@ import {
   proposesInvoices, readInvoice, salesOrdersRootPath,
 } from '../../../api/projects'
 import { dateLabel } from '../../../utils/format'
+import { saveFile } from '../../../utils/saveFile'
 import { askConfirm } from '../../common/confirm'
 import { Badge } from '../../common/Badge'
 import { DocumentEmailButton } from '../../mail/DocumentEmailButton'
@@ -27,7 +28,7 @@ const requiredGrants = {
  * Step 8: bill the client for a confirmed order (Sales Order in the API).
  * `onChanged` runs when invoices change so the project steps can update.
  */
-export function ProjectInvoices({ project, goToOrders, onChanged }) {
+export function ProjectInvoices({ project, goToQuote, onChanged }) {
   const workspace = useWorkspace()
   const missing = Object.entries(requiredGrants).filter(([grant]) => !workspace.can(grant)).map(([, name]) => name)
   if (missing.length) {
@@ -35,10 +36,10 @@ export function ProjectInvoices({ project, goToOrders, onChanged }) {
       To see invoices you also need view access to: {missing.join(', ')}. Ask your workspace owner.
     </Empty>
   }
-  return <InvoicesWorkspace project={project} goToOrders={goToOrders} onChanged={onChanged} />
+  return <InvoicesWorkspace project={project} goToQuote={goToQuote} onChanged={onChanged} />
 }
 
-function InvoicesWorkspace({ project, goToOrders, onChanged }) {
+function InvoicesWorkspace({ project, goToQuote, onChanged }) {
   const workspace = useWorkspace()
   const reference = project.reference
   const invoices = useResource(invoiceListPath(workspace.base, reference), { load: loadAllBefore, retainDataOnError: true })
@@ -106,8 +107,8 @@ function InvoicesWorkspace({ project, goToOrders, onChanged }) {
 
       {loading ? <ListSkeleton variant="list" label="Loading invoices…" /> : <>
         {orderItems.length === 0 && !orders.error && <div className="quote-callout"><Info size={16} aria-hidden="true" />
-          <p>You can create an invoice once your client approves the quote. Record their approval first; that creates the order.</p>
-          <Action variant="text-button" onClick={goToOrders}>Go to approval</Action>
+          <p>You can create an invoice once your client approves the quote.</p>
+          <Action variant="text-button" onClick={goToQuote}>Go to quote</Action>
         </div>}
 
         {items.length > 0
@@ -313,15 +314,4 @@ function InvoicePdfButton({ reference, invoice }) {
 
 function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
-}
-
-function saveFile(blob, filename) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

@@ -18,7 +18,8 @@ function idFor(ids, key) {
 }
 
 // Rebuild the key -> UUID map from a saved plan so edits reuse the same IDs.
-export function idsFromSavedPlan(plan) {
+// `retired`: draft IDs of withdrawn orders. Their lines need new IDs to be ordered again.
+export function idsFromSavedPlan(plan, retired = new Set()) {
   const ids = {}
   if (!plan) return ids
   const stepKeys = {}
@@ -37,6 +38,7 @@ export function idsFromSavedPlan(plan) {
     if (stepKeys[shipment.fromStepId] && toKey) ids[shipmentKey(stepKeys[shipment.fromStepId], toKey)] = shipment.id
   }
   for (const draft of plan.drafts || []) {
+    if (retired.has(draft.id)) continue
     for (const line of draft.lines) ids[`line:${line.shipmentId}`] = line.id
   }
   return ids
@@ -167,11 +169,15 @@ export function buildIntent({ order, source, form, vendors, address, receiving, 
 /**
  * Turn the backend's suggested groups into purchase-order drafts.
  * Saved drafts keep their IDs and names; drafts that no longer match are sent empty
- * (the backend requires every saved draft to be sent back).
+ * (the backend requires every saved draft to be sent back). A withdrawn order (`retired`)
+ * can't be placed again, so its work moves to a new draft.
  */
-export function composeDrafts({ groups, savedDrafts = [], ids, vendorName }) {
+export function composeDrafts({ groups, savedDrafts = [], ids, vendorName, retired = new Set() }) {
   const savedDraftByShipment = {}
-  for (const draft of savedDrafts) for (const line of draft.lines) savedDraftByShipment[line.shipmentId] = draft
+  for (const draft of savedDrafts) {
+    if (retired.has(draft.id)) continue
+    for (const line of draft.lines) savedDraftByShipment[line.shipmentId] = draft
+  }
   const used = new Set()
 
   const drafts = groups.filter(group => group.lines?.length).map(group => {
@@ -180,7 +186,7 @@ export function composeDrafts({ groups, savedDrafts = [], ids, vendorName }) {
     used.add(id)
     return {
       id,
-      label: saved?.label || cleanLabel(`${vendorName(group.vendorId)} · ${group.role === 'goods' ? 'Products' : 'Decoration'}${group.date ? ` · ${group.date}` : ''}`),
+      label: saved?.label || cleanLabel(`${vendorName(group.vendorId)} · ${groupWork(group)}${group.date ? ` · ${group.date}` : ''}`),
       lines: group.lines.map(line => ({ id: idFor(ids, `line:${line.shipmentId}`), shipmentId: line.shipmentId, quantityEach: line.quantityEach })),
     }
   })
@@ -188,6 +194,25 @@ export function composeDrafts({ groups, savedDrafts = [], ids, vendorName }) {
     if (!used.has(draft.id)) drafts.push({ id: draft.id, label: draft.label, lines: [] })
   }
   return drafts
+}
+
+// What a group is for. Newer servers can put products and decoration on one order (`roles`).
+function groupWork(group) {
+  const roles = group.roles || [group.role]
+  if (roles.includes('goods') && roles.includes('decoration')) return 'Products and decoration'
+  return roles.includes('goods') ? 'Products' : 'Decoration'
+}
+
+/** The saved plan with a withdrawn order's lines moved to a new draft, so it can be placed again. */
+export function reorderEnvelope(envelope, draftId) {
+  const old = envelope.drafts.find(draft => draft.id === draftId)
+  return {
+    ...envelope,
+    drafts: [
+      ...envelope.drafts.map(draft => (draft.id === draftId ? { ...draft, lines: [] } : draft)),
+      { id: crypto.randomUUID(), label: old.label, lines: old.lines.map(line => ({ ...line, id: crypto.randomUUID() })) },
+    ],
+  }
 }
 
 function cleanLabel(text) {
@@ -213,6 +238,9 @@ const blockerText = {
   CATALOG_SOURCE_REVIEW_REQUIRED: 'A product or option is no longer available in the catalog.',
   PROCUREMENT_OVERALLOCATED: 'More is planned than the order allows.',
   PO_GROUP_INCOMPATIBLE: 'A purchase order mixes items that can’t go together.',
+  PO_GROUP_SPLIT: 'Items that belong on one purchase order are on two. Open the delivery details and save again.',
+  PO_GROUPING_EVIDENCE_REQUIRED: 'An item has no complete delivery details.',
+  RECEIVER_ADDRESS_REVIEW_REQUIRED: 'A delivery address is out of date. Choose it again.',
   EMPTY_GROUP: 'A purchase order is empty.',
 }
 

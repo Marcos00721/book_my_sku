@@ -5,7 +5,7 @@ import { useMutation } from '../../../hooks/useMutation'
 import { useResource } from '../../../hooks/useResource'
 import { clientContactsPath, recordAcceptanceRequest, reviewAcceptance } from '../../../api/projects'
 import { Action, Dialog, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
-import { QuoteDocument } from '../quote/QuoteDocument'
+import { formatMoney } from './money'
 
 const methods = [
   { value: 'email', label: 'Email', Icon: Mail },
@@ -14,11 +14,12 @@ const methods = [
 ]
 
 /**
- * Record that the client approved the finalized quote: who, how and when, then
- * check the exact quote and confirm. Confirming creates the confirmed order
- * (a Sales Order in the API), or updates it when this is a revised quote.
+ * Record that the client approved the quote: who, how and when. That creates the
+ * confirmed order (a Sales Order in the API), or updates it when this is a revised quote.
+ * One click: the server checks the exact quote first, and we only ask again when the
+ * quote turns out to have an order already.
  */
-export function AcceptanceDialog({ reference, clientId, contactId, issued, revised = false, close, done }) {
+export function AcceptanceDialog({ reference, clientId, contactId, quoteNumber, issued, revised = false, close, done }) {
   const workspace = useWorkspace()
   const canSeeContacts = workspace.can('contacts.view') && Boolean(contactId)
   const contacts = useResource(canSeeContacts ? clientContactsPath(workspace.base, clientId) : null)
@@ -27,10 +28,10 @@ export function AcceptanceDialog({ reference, clientId, contactId, issued, revis
     return <Dialog title="Record client approval" size="lg" close={close}><ListSkeleton variant="list" label="Loading contacts…" /></Dialog>
   }
   const contactName = (contacts.data?.items || []).find(item => item._id === contactId)?.name || ''
-  return <AcceptanceForm reference={reference} issued={issued} revised={revised} close={close} done={done} contactName={contactName} />
+  return <AcceptanceForm reference={reference} quoteNumber={quoteNumber} issued={issued} revised={revised} close={close} done={done} contactName={contactName} />
 }
 
-function AcceptanceForm({ reference, issued, revised, close, done, contactName }) {
+function AcceptanceForm({ reference, quoteNumber, issued, revised, close, done, contactName }) {
   const workspace = useWorkspace()
   const mutation = useMutation()
   const [form, setForm] = useState(() => ({ buyerName: contactName, method: 'email', approvedAt: localNow() }))
@@ -44,10 +45,17 @@ function AcceptanceForm({ reference, issued, revised, close, done, contactName }
   function update(field, value) {
     setForm(current => ({ ...current, [field]: value }))
     setErrors(current => ({ ...current, [field]: undefined }))
+    // Changed details are checked again.
+    setReview(null)
+    mutation.reset()
   }
 
-  async function check(event) {
+  const existing = !revised && review?.result.existingOrder
+
+  async function record(event) {
     event.preventDefault()
+    // An unclear answer: send exactly the same again, so nothing is recorded twice.
+    if (mutation.uncertain || (existing && !mutation.error)) return confirm(review)
     const problems = validate(form)
     if (Object.keys(problems).length) return setErrors(problems)
     // Exactly these three: the server refuses any other approval detail.
@@ -65,7 +73,11 @@ function AcceptanceForm({ reference, issued, revised, close, done, contactName }
     setChecking(true)
     setReviewError(null)
     try {
-      setReview({ body, result: await reviewAcceptance(workspace.base, reference, body) })
+      const checked = { body, result: await reviewAcceptance(workspace.base, reference, body) }
+      setReview(checked)
+      // Someone already recorded an order for this quote: say so before adding to it.
+      if (checked.result.existingOrder && !revised) return
+      await confirm(checked)
     } catch (error) {
       setReviewError(error)
     } finally {
@@ -73,37 +85,19 @@ function AcceptanceForm({ reference, issued, revised, close, done, contactName }
     }
   }
 
-  async function confirm() {
-    const response = await mutation.run(...recordAcceptanceRequest(workspace.base, reference, review.body, review.result.reviewDigest))
+  async function confirm({ body, result }) {
+    const response = await mutation.run(...recordAcceptanceRequest(workspace.base, reference, body, result.reviewDigest))
     if (response) done(response.data)
   }
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial)
   const hasErrors = Object.values(errors).some(Boolean)
-
-  if (review) {
-    return <Dialog title="Confirm client approval" size="xl" close={close} locked={mutation.pending || mutation.uncertain}
-      description={`${form.buyerName} approved this quote by ${methods.find(item => item.value === form.method).label.toLowerCase()}. Check it’s the right quote, then confirm.`}>
-      {review.result.existingOrder && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
-        <p>{revised
-          ? `This updates order ${review.result.existingOrder.orderNumber} to the revised quote.`
-          : `Order ${review.result.existingOrder.orderNumber} already exists for this quote. Confirming adds your record to that order.`}</p></div>}
-      <QuoteDocument document={review.result.document} />
-      <ErrorNotice error={mutation.error} />
-      <div className="dialog-footer">
-        <Action variant="secondary" onClick={() => setReview(null)} disabled={mutation.pending || mutation.uncertain}>Back</Action>
-        <Action onClick={confirm} disabled={mutation.pending}>
-          {mutation.pending ? 'Saving…' : mutation.uncertain ? 'Retry confirm' : revised ? 'Confirm and update order' : 'Confirm and create order'}
-        </Action>
-      </div>
-    </Dialog>
-  }
+  const total = issued.document?.quotedChargesTotal || issued.document?.knownQuotedCharges
+  const busy = checking || mutation.pending
 
   return <Dialog title="Record client approval" size="lg" close={close} locked={locked} hasUnsavedChanges={dirty}
-    description={revised
-      ? 'Write down who approved the revised quote and how. The order is updated to match. This is not a payment.'
-      : 'Write down who approved the quote and how. This creates the confirmed order. It is not a payment.'}>
-    <form onSubmit={check} className="project-line-form" noValidate>
+    description={`Quote ${quoteNumber}${total ? ` · ${formatMoney(total)}` : ''}. ${revised ? 'The order is updated to match.' : 'This confirms the order.'} It is not a payment.`}>
+    <form onSubmit={record} className="project-line-form" noValidate>
       <div className="quote-form-grid">
         <Field className="is-wide" label="Who approved it?" value={form.buyerName} required disabled={locked} placeholder="e.g. Jane Smith"
           error={errors.buyerName} onChange={event => update('buyerName', event.target.value)} />
@@ -121,10 +115,12 @@ function AcceptanceForm({ reference, issued, revised, close, done, contactName }
           onChange={event => update('approvedAt', event.target.value)} />
       </div>
       {hasErrors && <p className="field-error project-line-error" role="alert">Please fill in the highlighted fields.</p>}
-      <ErrorNotice error={reviewError} />
+      {existing && <div className="quote-callout is-warning" role="alert"><AlertTriangle size={16} aria-hidden="true" />
+        <p>Order {existing.orderNumber} already exists for this quote. Your record is added to that order.</p></div>}
+      <ErrorNotice error={reviewError || mutation.error} />
       <div className="dialog-footer">
         <Action variant="secondary" onClick={close} disabled={locked}>Cancel</Action>
-        <Action type="submit" disabled={locked}>{checking ? 'Checking…' : 'Review'}</Action>
+        <Action type="submit" disabled={busy}>{busy ? 'Saving…' : mutation.uncertain ? 'Try again' : existing ? 'Add to this order' : 'Save approval'}</Action>
       </div>
     </form>
   </Dialog>

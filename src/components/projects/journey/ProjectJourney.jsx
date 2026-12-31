@@ -6,21 +6,24 @@ import { useResource } from '../../../hooks/useResource'
 import { readData } from '../../../services/workspace'
 import {
   customerQuotePath, decorationPricingPaths, goodsPricingPaths, invoiceListPath, loadAllLines, projectLinesPath, quoteDraftPaths, revisingQuote,
-  salesOrdersPath, sharesQuoteDirectly, unlockQuoteRequest,
+  loadProcurementPlan, procurementPlanPath, salesOrdersPath, sharesQuoteDirectly, unlockQuoteRequest,
 } from '../../../api/projects'
 import { askConfirm } from '../../common/confirm'
 import { Action, Empty, ErrorNotice, ListSkeleton } from '../../workspace/Elements'
 import { SuccessNotice } from '../SuccessNotice'
 import { ProductsStep } from '../products/ProductsStep'
+import { AcceptanceDialog } from '../quote/AcceptanceDialog'
+import { ApprovedQuote } from '../quote/ApprovedQuote'
 import { CustomerQuoteStep } from '../quote/CustomerQuoteStep'
 import { QuoteStep } from '../quote/QuoteStep'
 import { ReasonDialog } from '../quote/ReasonDialog'
-import { ProjectOrders } from '../orders/ProjectOrders'
+import { PurchaseStep } from '../procurement/PurchaseStep'
 import { ProjectInvoices } from '../invoices/ProjectInvoices'
 import { JourneyStepper } from './JourneyStepper'
 import { JourneyGuardContext } from './journeyGuard'
 import { STEP_KEYS, journeyStatus, stepFromAddress } from './journeySteps'
 import '../../../styles/project-quote.css'
+import '../../../styles/project-purchase.css'
 import '../../../styles/project-journey.css'
 
 // Read access prices and quotes need, with friendly names for the "access needed" message.
@@ -39,6 +42,7 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
   const [refreshing, setRefreshing] = useState(false)
   const [changingQuote, setChangingQuote] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
+  const [recording, setRecording] = useState(false)
   const clearFlash = useCallback(() => setFlash(''), [])
   const dirty = useRef(false)
   const markDirty = useCallback(value => { dirty.current = value }, [])
@@ -47,6 +51,9 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
   const access = { quote: missingGrants.length === 0 }
   access.invoices = access.quote && workspace.can('invoices.view')
   const canEdit = workspace.canWrite('projects.edit')
+  access.purchase = access.quote && workspace.can('suppliers.view') && workspace.can('projects.edit')
+  // Placing an order shows cost prices, so only the owner does it.
+  access.issue = workspace.owner
   // An approved quote that was opened for changes: products, prices and the quote can change
   // again, and the order stays as approved until the client approves the new version.
   const revising = revisingQuote(project)
@@ -66,11 +73,22 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
   // Orders only exist once a quote is final; invoices only once there is an order.
   const orders = useResource(access.quote && quote.data?.issued ? salesOrdersPath(workspace.base, reference) : null)
   const invoices = useResource(access.invoices && orders.data?.items?.length ? invoiceListPath(workspace.base, reference) : null)
+  const order = orders.data?.items?.[0]
+  // The owner also gets costs and PO documents; people who can edit also get starting values.
+  const purchasing = useResource(access.purchase && order ? procurementPlanPath(workspace.base, reference, order._id, undefined,
+    { includeCosts: workspace.owner, includeSuggestions: canEdit }) : null, { load: loadProcurementPlan, retainDataOnError: true })
+
+  // Where the client's answer stands (project.business); older servers don't say, so fall back.
+  const business = project.business
+  const accepted = business?.acceptedBasis
+  const issued = quote.data?.issued
+  const revisedWaiting = Boolean(accepted?.active && issued && issued.issuedRevisionId !== accepted.issuedRevisionId)
 
   const core = access.quote ? [lines, goods, decoration, draft, quote] : [lines]
   const status = journeyStatus({
     lines: lines.data, goods: goods.data, decoration: decoration.data, draft: draft.data,
     quote: quote.data, orders: orders.data, invoices: invoices.data,
+    purchasing: purchasing.data || (purchasing.error ? { failed: true } : null), revising, beingChanged: revising && !revisedWaiting,
   }, access)
 
   const requested = stepFromAddress(params.get('step'))
@@ -135,6 +153,7 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
     } finally {
       orders.reload()
       invoices.reload()
+      purchasing.reload()
     }
   }
 
@@ -197,17 +216,36 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
   const prevKey = STEP_KEYS[index - 1]
   const stepByKey = key => status.steps.find(step => step.key === key)
   const finished = status.allDone && current === 'invoice'
-  const order = orders.data?.items?.[0]
   const lockedByOrder = Boolean(order) && !revising
+
+  const unlockOrder = business?.allowedActions?.unlockQuote ? () => { pin(); setUnlocking(true) } : null
+  // Recording a "yes": the server decides when it knows this version of the quote.
+  const serverKnows = business?.quote && business.quote.issuedRevisionId === issued?.issuedRevisionId
+  const approval = {
+    canRecord: Boolean(issued) && quote.data.quote.status === 'active' && !lockedByOrder && (!revising || revisedWaiting)
+      && (serverKnows ? Boolean(business.allowedActions?.recordApproval) : canEdit),
+    record: () => setRecording(true),
+    askedForChanges: business?.commercialStatus === 'changes_requested' && serverKnows,
+    response: business?.quote?.lastResponse,
+  }
+  // The shared quote changed: the project itself knows who may do what next.
+  const quoteChanged = async message => {
+    reloadProject?.()
+    await saved(message)
+  }
+  const lateError = [orders, invoices].find(resource => resource.error && !resource.data)
 
   let content
   // A waiting step is only here for a moment, until the step before it has loaded.
-  if (!contentReady || currentStep.state === 'locked') content = <section className="panel"><ListSkeleton variant="list" label="Loading this step…" /></section>
+  if (!contentReady && lateError) content = <section className="panel"><ErrorNotice error={lateError.error} retry={lateError.reload} /></section>
+  else if (!contentReady || currentStep.state === 'locked') content = <section className="panel"><ListSkeleton variant="list" label="Loading this step…" /></section>
   else if (currentStep.state === 'no-access') {
     content = <Empty title="You need more access for this step" icon={<ShieldAlert size={27} aria-hidden="true" />}>
       {current === 'invoice' && access.quote
         ? 'Ask your workspace owner for view access to Invoices.'
-        : `Ask your workspace owner for view access to: ${missingGrants.join(', ')}.`}
+        : current === 'purchase' && access.quote
+          ? 'Ask your workspace owner for view access to Suppliers and edit access to Projects.'
+          : `Ask your workspace owner for view access to: ${missingGrants.join(', ')}.`}
     </Empty>
   } else {
     content = {
@@ -216,26 +254,26 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
         lock={productsLock({
           quote: quote.data, orders: orders.data, order: lockedByOrder ? order : null, changing: changingQuote || revising,
           unlock: () => { pin(); setChangingQuote(true) },
-          unlockOrder: project.business?.allowedActions?.unlockQuote ? () => { pin(); setUnlocking(true) } : null,
+          unlockOrder,
         })}
         refresh={refreshAll} keepStep={pin} notify={setFlash}
         openQuote={message => { setFlash(message); openStep('quote') }} />,
       quote: () => <section className="panel journey-body">
         {/* After approval the quote is only shown: a new version would create a second order. */}
-        {sharesQuoteDirectly(quote.data)
-          ? <QuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
-              quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit && !lockedByOrder} ordered={lockedByOrder}
-              revising={revising} saved={saved} quoteSaved={quoteSaved} refreshQuote={refreshQuote}
-              goToProducts={() => go('products')} goToOrders={lockedByOrder ? null : () => go('approval')} />
-          // A server that still finalizes quotes in a separate step.
-          : <CustomerQuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
-          quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit && !lockedByOrder} ordered={lockedByOrder}
-          revising={revising}
-          saved={saved} refreshQuote={refreshQuote} goToProducts={() => go('products')} goToOrders={lockedByOrder ? null : () => go('approval')} goToEmail={goToEmail} />}
+        {lockedByOrder
+          ? <ApprovedQuote reference={reference} order={order} quoteData={quote.data} unlock={unlockOrder}
+              cancelled={business?.commercialStatus === 'agreement_cancelled'} />
+          : sharesQuoteDirectly(quote.data)
+            ? <QuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
+                quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit} approval={approval}
+                revising={revising} saved={quoteChanged} quoteSaved={quoteSaved} refreshQuote={refreshQuote} goToProducts={() => go('products')} />
+            // A server that still finalizes quotes in a separate step.
+            : <CustomerQuoteStep reference={reference} project={project} lines={lines.data} goods={goods.data} decoration={decoration.data} draft={draft.data}
+                quoteData={quote.data} draftReady={stepByKey('products').state === 'done'} canEdit={canEdit} approval={approval}
+                revising={revising} saved={quoteChanged} refreshQuote={refreshQuote} goToProducts={() => go('products')} goToEmail={goToEmail} />}
       </section>,
-      approval: () => <ProjectOrders project={project} goToQuote={() => go('quote')} goToInvoices={() => go('invoice')}
-        onChanged={() => { pin(); quote.reload(); orders.reload(); reloadProject?.() }} />,
-      invoice: () => <ProjectInvoices project={project} goToOrders={() => go('approval')}
+      purchase: () => <PurchaseStep reference={reference} order={order} purchasing={purchasing} onChanged={pin} />,
+      invoice: () => <ProjectInvoices project={project} goToQuote={() => go('quote')}
         onChanged={() => { pin(); invoices.reload() }} />,
     }[current]()
   }
@@ -250,14 +288,14 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
             {finished ? 'All done! This project is quoted, approved and invoiced.' : currentStep.title}
           </h2>
           <p className="journey-hint">
-            {finished ? 'You can still create more invoices, download PDFs or order from suppliers.' : currentStep.hint}
+            {finished ? 'You can still create more invoices, download PDFs and follow your supplier orders.' : currentStep.hint}
           </p>
           {currentStep.state === 'attention' && currentStep.detail && <p className="journey-detail is-attention">{currentStep.detail}</p>}
         </div>
       </section>
 
       <SuccessNotice message={flash} onClose={clearFlash} />
-      {revising && current !== 'approval' && current !== 'invoice' && <div className="quote-callout is-warning journey-revising">
+      {revising && current !== 'purchase' && current !== 'invoice' && <div className="quote-callout is-warning journey-revising">
         <ShieldAlert size={16} aria-hidden="true" />
         <p>You’re changing the approved quote. Order {order?.orderNumber || ''} stays as approved until your client approves the new version.</p>
       </div>}
@@ -272,11 +310,20 @@ export function ProjectJourney({ project, reloadProject, goToEmail }) {
           reloadProject?.()
         }} />}
 
+      {recording && issued && <AcceptanceDialog reference={reference} clientId={project.clientId} contactId={project.contactId}
+        quoteNumber={quote.data.quote.quoteNumber} issued={issued} revised={revisedWaiting} close={() => setRecording(false)}
+        done={receipt => {
+          setRecording(false)
+          quoteChanged(revisedWaiting
+            ? `Order ${receipt.orderNumber || accepted.orderNumber} is updated to the new quote.`
+            : `Approved! Order ${receipt.orderNumber} is confirmed.`)
+        }} />}
+
       {prevKey && <nav className="journey-footer" aria-label="Step navigation">
         <Action variant="text-button" onClick={() => go(prevKey)}>
           <ArrowLeft size={16} aria-hidden="true" />Back to {stepByKey(prevKey).label.toLowerCase()}
         </Action>
-        {nextKey && currentStep.state === 'done' && <Action onClick={() => go(nextKey)}>
+        {nextKey && (currentStep.state === 'done' || (current === 'purchase' && stepByKey('invoice').state !== 'locked')) && <Action variant={currentStep.state === 'done' ? '' : 'secondary'} onClick={() => go(nextKey)}>
           Continue to {stepByKey(nextKey).label.toLowerCase()}<ArrowRight size={16} aria-hidden="true" />
         </Action>}
       </nav>}

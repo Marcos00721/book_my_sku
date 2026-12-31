@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Save } from 'lucide-react'
+import { AlertTriangle, ArrowRight, MapPin, Package, Paintbrush } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useResource } from '../../../hooks/useResource'
 import { clientAddressesPath, clientPath, readSupplier, readSupplierReceivingAddresses, reviewProcurement, savePlan } from '../../../api/projects'
@@ -7,12 +7,13 @@ import { Action, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elemen
 import { buildIntent, composeDrafts, decoratorIds, formFromSavedPlan, idsFromSavedPlan, vendorIds } from './planBuilder'
 
 /**
- * Simple purchasing planner for one Sales Order:
- * deliver to one client address, with one supplier ship date and one decorator ship date.
- * One button saves it; the saved plan then shows its purchase orders and what is still missing.
+ * The few things suppliers need to know: where the goods go and when. Saving splits the
+ * order into one purchase order per supplier; nothing is ordered yet.
  *   suggestions  starting values from the server for a new plan (the project's in-hands date)
+ *   retired      planned orders that were withdrawn: their items go on new purchase orders
+ *   close        leaves the form (null when there is no plan to go back to)
  */
-export function PlanEditor({ reference, order, savedPlan, suggestions, close, saved }) {
+export function DeliveryForm({ reference, order, savedPlan, suggestions, retired, close, saved }) {
   const workspace = useWorkspace()
   const [planning, setPlanning] = useState(null) // { source, vendors, receiving }
   const [loadError, setLoadError] = useState(null)
@@ -27,7 +28,7 @@ export function PlanEditor({ reference, order, savedPlan, suggestions, close, sa
     }
   })
   // key -> UUID map; kept for the whole editing session so IDs stay the same between saves.
-  const [ids] = useState(() => idsFromSavedPlan(savedPlan))
+  const [ids] = useState(() => idsFromSavedPlan(savedPlan, retired))
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(null)
   // After an unclear answer the very same plan is sent again, so it is never saved twice.
@@ -102,13 +103,13 @@ export function PlanEditor({ reference, order, savedPlan, suggestions, close, sa
       if (!envelope) {
         // The server says how the work splits into purchase orders; the plan is saved with those.
         const route = await reviewProcurement(workspace.base, reference, order.orderId, intent)
-        const drafts = composeDrafts({ groups: route.groups, savedDrafts: savedPlan?.drafts, ids, vendorName: id => vendors[id]?.name || 'Supplier' })
+        const drafts = composeDrafts({ groups: route.groups, savedDrafts: savedPlan?.drafts, ids, retired, vendorName: id => vendors[id]?.name || 'Supplier' })
         envelope = { intent, expectedPlanRevision: savedPlan?.revision ?? 0, drafts }
       }
       unconfirmed.current = envelope
       await savePlan(workspace.base, reference, order.orderId, envelope)
       unconfirmed.current = null
-      saved('Purchasing plan saved.')
+      saved(savedPlan ? 'Delivery details saved.' : 'Your purchase orders are ready. Now place each order.')
     } catch (error) {
       // No answer, or a server fault: the plan may have been saved. Anything else is a clear "no".
       const unclear = Boolean(unconfirmed.current) && (!error.status || error.status >= 500 || error.status === 429)
@@ -119,41 +120,33 @@ export function PlanEditor({ reference, order, savedPlan, suggestions, close, sa
     }
   }
 
-  return <div className="quote-step">
-    <div className="quote-table-wrap">
-      <table className="quote-table">
-        <thead><tr><th scope="col">Product</th><th scope="col">Supplier</th><th scope="col">Decoration</th><th scope="col" className="is-number">Qty</th></tr></thead>
-        <tbody>{source.selections.map(selection => {
-          const placements = source.placements.filter(placement => placement.selectionIds.includes(selection.selectionId))
-          return <tr key={selection.selectionId}>
-            <td><strong>{selection.description}</strong><small>{(selection.attributes || []).map(item => item.value).join(' / ')}</small></td>
-            <td>{vendors[selection.supplier.id]?.name || selection.supplier.name}</td>
-            <td>{placements.length ? placements.map(placement => `${placement.decorator.name} (${placement.location.label})`).join(', ') : <span className="muted">None</span>}</td>
-            <td className="is-number">{selection.quantityEach.toLocaleString()}</td>
-          </tr>
-        })}</tbody>
-      </table>
-    </div>
+  const goodsSuppliers = [...new Set(source.selections.map(selection => vendors[selection.supplier.id]?.name || selection.supplier.name))]
+  // Asked only when there is something to choose.
+  const askReceiving = decorators.filter(id => receiving[id].items.length > 1 || (receiving[id].items.length === 1 && !receivingFor(id)))
 
-    <div className="quote-form-grid">
-      <Field label="Deliver to" value={addressId} required disabled={locked} onChange={event => update('addressId', event.target.value)}>
+  return <form className="quote-step po-delivery" noValidate onSubmit={event => { event.preventDefault(); save() }}>
+    <ol className="po-route" aria-label="How the goods travel">
+      <li><Package size={16} aria-hidden="true" />{goodsSuppliers.join(', ')}</li>
+      {decorators.map(id => <li key={id}><ArrowRight size={14} aria-hidden="true" /><Paintbrush size={16} aria-hidden="true" />{vendors[id]?.name || 'Decorator'}</li>)}
+      <li><ArrowRight size={14} aria-hidden="true" /><MapPin size={16} aria-hidden="true" />{client.data?.name || 'Your client'}</li>
+    </ol>
+    <div className="po-delivery-grid">
+      <Field className="is-address" label="Deliver to" value={addressId} required disabled={locked} onChange={event => update('addressId', event.target.value)}>
         <option value="">Choose a client address</option>
         {shippingOptions.map(address => <option key={address.id} value={address.id}>{addressText(address)}</option>)}
       </Field>
-      <Field label="In-hands date" type="date" value={form.arrivalDate} disabled={locked}
-        hint={suggested && form.arrivalDate === suggested.arrivalDate ? 'From the project: when the client asked for the goods.' : 'Optional · When the client needs the goods.'}
-        onChange={event => update('arrivalDate', event.target.value)} />
       <Field label="Supplier ships on" type="date" value={form.supplierShipDate} required disabled={locked}
         onChange={event => update('supplierShipDate', event.target.value)} />
       {decorators.length > 0 && <Field label="Decorator ships on" type="date" value={form.decoratorShipDate} required disabled={locked}
         onChange={event => update('decoratorShipDate', event.target.value)} />}
-      {decorators.map(id => <Field key={id} label={`${vendors[id]?.name || 'Decorator'} receives goods at`} value={receivingFor(id)} required
+      <Field label="Client needs it by" type="date" value={form.arrivalDate} disabled={locked}
+        hint={suggested && form.arrivalDate === suggested.arrivalDate ? 'From the project.' : 'Optional'}
+        onChange={event => update('arrivalDate', event.target.value)} />
+      {askReceiving.map(id => <Field key={id} className="is-address" label={`${vendors[id]?.name || 'Decorator'} receives goods at`} value={receivingFor(id)} required
         disabled={locked} onChange={event => updateReceiving(id, event.target.value)}>
         <option value="">Choose an address</option>
         {receiving[id].items.map(item => <option key={item._id} value={item._id}>{[item.label, item.address?.line1, item.address?.city].filter(Boolean).join(', ')}</option>)}
       </Field>)}
-      <Field label="Time zone" value={form.timezone} disabled={locked} hint="All dates use this time zone."
-        onChange={event => update('timezone', event.target.value)} />
     </div>
 
     {!shippingOptions.length && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
@@ -161,16 +154,21 @@ export function PlanEditor({ reference, order, savedPlan, suggestions, close, sa
     {decorators.some(id => !receiving[id].items.length) && <div className="quote-callout is-warning"><AlertTriangle size={16} aria-hidden="true" />
       <p>A decorator has no receiving address. Add one on the supplier page first.</p></div>}
     {problem && <p className="field-error project-line-error" role="alert">{problem}</p>}
-    {uncertain && <p className="notice">We couldn’t confirm that the plan was saved. Retry: it’s safe, and it won’t be saved twice.</p>}
+    {uncertain && <p className="notice">We couldn’t confirm that this was saved. Try again: it’s safe, and nothing is saved twice.</p>}
     <ErrorNotice error={saveError} />
 
     <div className="quote-step-actions">
-      <Action variant="secondary" onClick={close} disabled={saving}>Cancel</Action>
-      <Action onClick={save} disabled={saving}>
-        <Save size={16} aria-hidden="true" />{saving ? 'Saving…' : uncertain ? 'Retry save' : 'Save plan'}
+      <Action type="submit" disabled={saving}>
+        {saving ? 'Saving…' : uncertain ? 'Try again' : savedPlan ? 'Save changes' : 'Create purchase orders'}
       </Action>
+      {close && <Action variant="secondary" onClick={close} disabled={saving}>Cancel</Action>}
+      <details className="po-timezone">
+        <summary>Time zone: {form.timezone}</summary>
+        <Field label="Time zone" value={form.timezone} disabled={locked} hint="All dates use this time zone."
+          onChange={event => update('timezone', event.target.value)} />
+      </details>
     </div>
-  </div>
+  </form>
 }
 
 async function loadPlanningData(base, reference, order) {

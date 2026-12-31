@@ -1,15 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { AlertTriangle, Check, Eye, FileText, Info, Link2, Mail, Pencil, RotateCcw, XCircle } from 'lucide-react'
+import { AlertTriangle, Check, Eye, Info, Link2, Mail } from 'lucide-react'
 import { useWorkspace } from '../../../hooks/WorkspaceContext'
 import { useMutation } from '../../../hooks/useMutation'
 import { useResource } from '../../../hooks/useResource'
 import { ApiError } from '../../../services/api'
 import { mutate } from '../../../services/workspace'
 import {
-  clientAddressesPath, clientContactsPath, clientPath, issuedQuotesPath, previewQuote, reopenQuoteRequest, saveQuotePreparationRequest,
-  shareQuoteLinkRequest, startQuoteRequest, withdrawQuoteRequest,
+  clientAddressesPath, clientContactsPath, clientPath, issuedQuotesPath, previewQuote, saveQuotePreparationRequest,
+  shareQuoteLinkRequest, startQuoteRequest,
 } from '../../../api/projects'
-import { Badge } from '../../common/Badge'
 import { TextLink } from '../../common/TextLink'
 import { termsDueText } from '../../clients/clientText'
 import { Action, Dialog, ErrorNotice, Field, ListSkeleton } from '../../workspace/Elements'
@@ -17,38 +16,37 @@ import { useUnsavedChanges } from '../journey/journeyGuard'
 import { quoteIsOutdated } from '../journey/journeySteps'
 import { QuoteSummary } from './CustomerQuoteStep'
 import { HistoryPanel } from './HistoryPanel'
-import { PdfButton } from './IssuedQuoteCard'
+import { QuoteCard } from './QuoteCard'
 import { QuoteDocument } from './QuoteDocument'
-import { ReasonDialog } from './ReasonDialog'
 import { SendQuoteDialog } from './SendQuoteDialog'
 import { quoteLinkError } from './clientLink'
-import { formatMoney } from './money'
 import {
-  EXEMPT_NOTE, buildPreparation, checkFormFields, formFromPreparation, issuerVersions, preparationPins, quoteBlockerMessages, statusTone,
-  validityLabel, withClientDefaults,
+  EXEMPT_NOTE, buildPreparation, checkFormFields, formFromPreparation, issuerVersions, preparationPins, quoteBlockerMessages,
+  withClientDefaults,
 } from './quoteForm'
 
 const AUTOSAVE_MS = 900
 const DEFAULT_VALID_DAYS = 30
-const statusWords = { unissued: 'Draft', active: 'With your client', expired: 'Expired', withdrawn: 'Withdrawn' }
 
 /**
  * The quote: client details, tax, delivery and terms. It saves by itself while you type.
  * Sharing it (copying the client link or sending it by email) is what makes it final:
  * it gets its number and the client can approve it. There is no separate "finalize".
+ *   approval           the client's answer (see QuoteCard)
  *   saved(message)     the quote changed for everyone: say so and reload the steps
  *   quoteSaved(data)   a save answered: keep its new revisions without reading again
  */
 export function QuoteStep({
-  reference, project, lines, goods, decoration, draft, draftReady, quoteData, canEdit, ordered, revising = false,
-  saved, quoteSaved, refreshQuote, goToProducts, goToOrders,
+  reference, project, lines, goods, decoration, draft, draftReady, quoteData, canEdit, revising = false, approval,
+  saved, quoteSaved, refreshQuote, goToProducts,
 }) {
   const workspace = useWorkspace()
   const { quote, issued } = quoteData
-  const outdated = !ordered && quoteIsOutdated(quoteData, draft)
+  const outdated = quoteIsOutdated(quoteData, draft)
   // Saved changes the client doesn't have yet: they keep the shared version until the next share.
   const waiting = Boolean(issued && quote.changedSinceIssue)
   const [editing, setEditing] = useState(!issued || outdated || waiting)
+  const link = useClientLink(reference)
   const [sending, setSending] = useState(null) // { target, recipient } for "Send by email"
   const canSend = canEdit && workspace.can('mail.view') && workspace.canWrite('mail.add')
 
@@ -61,15 +59,22 @@ export function QuoteStep({
   }
 
   return <section className="quote-step" aria-label="Customer quote">
-    {issued && <SharedQuote reference={reference} quote={quote} issued={issued} canEdit={canEdit} canSend={canSend} waiting={waiting}
-      changed={saved} goToOrders={goToOrders}
-      send={() => setSending({ target: { issuedRevisionId: issued.issuedRevisionId }, recipient: issued.document.customer?.contact })} />}
+    {issued && <QuoteCard reference={reference} quote={quote} issued={issued} canEdit={canEdit} waiting={waiting} approval={approval} changed={saved}
+      change={canEdit && !editing ? () => setEditing(true) : null}
+      send={canEdit && <>
+        <Action variant="secondary" disabled={link.busy} onClick={() => link.share({ issuedRevisionId: issued.issuedRevisionId })}>
+          {link.copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
+          {link.creating ? 'Getting the link…' : link.copied ? 'Link copied' : 'Copy client link'}
+        </Action>
+        {canSend && <Action variant="secondary" onClick={() => setSending({ target: { issuedRevisionId: issued.issuedRevisionId }, recipient: issued.document.customer?.contact })}>
+          <Mail size={16} aria-hidden="true" />Send by email
+        </Action>}
+      </>}>
+      {link.uncopied && <p className="muted quote-issued-hint" role="status">Your browser didn’t copy the link. Click “Copy client link” once more.</p>}
+      <ErrorNotice error={link.error} />
+    </QuoteCard>}
 
-    {issued && !editing && canEdit && <div className="quote-step-actions">
-      <Action variant="text-button" onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" />Change the quote</Action>
-    </div>}
-
-    {!draftReady && !ordered && editing && <div className="quote-callout is-warning">
+    {!draftReady && editing && <div className="quote-callout is-warning">
       <AlertTriangle size={16} aria-hidden="true" />
       <p>Your products or prices changed. Go to Products and click “See the quote” to update the total.</p>
       <Action variant="text-button" onClick={goToProducts}>Go to products</Action>
@@ -87,76 +92,7 @@ export function QuoteStep({
   </section>
 }
 
-// ---------- The shared quote ----------
-
-/** The version the client has: its number, total, link, PDF and email. */
-function SharedQuote({ reference, quote, issued, canEdit, canSend, waiting, changed, goToOrders, send }) {
-  const workspace = useWorkspace()
-  const link = useClientLink(reference)
-  const [dialog, setDialog] = useState(null) // 'withdraw' | 'reopen'
-  const [showDocument, setShowDocument] = useState(false)
-  const status = quote.status
-  const active = status === 'active'
-  const document = issued.document
-
-  return <section className="quote-issued quote-shared" aria-label="Shared quote">
-    <div className="quote-issued-head">
-      <div>
-        <span className="muted">Quote · version {document.issuedRevision}</span>
-        <h3>{quote.quoteNumber}</h3>
-      </div>
-      <Badge tone={statusTone(status)}>{statusWords[status] || status}</Badge>
-    </div>
-
-    <dl className="quote-summary-grid">
-      <div><dt>{document.quotedChargesTotal ? 'Quote total' : 'Quoted charges'}</dt>
-        <dd>{formatMoney(document.quotedChargesTotal || document.knownQuotedCharges)}</dd></div>
-      <div><dt>Valid until</dt><dd>{validityLabel(issued.effectiveValidity || document.validity)}</dd></div>
-      <div><dt>Client</dt><dd>{document.customer?.name}</dd></div>
-    </dl>
-
-    {waiting && active && <div className="quote-callout is-warning">
-      <AlertTriangle size={16} aria-hidden="true" />
-      <p>You changed this quote after sharing it. Your client still has version {document.issuedRevision}. Share it again below to send them the new one.</p>
-    </div>}
-
-    <div className="quote-step-actions">
-      {active && canEdit && <Action disabled={link.busy} onClick={() => link.share({ issuedRevisionId: issued.issuedRevisionId })}>
-        {link.copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
-        {link.creating ? 'Getting the link…' : link.copied ? 'Link copied' : 'Copy client link'}
-      </Action>}
-      {active && canSend && <Action variant="secondary" onClick={send}><Mail size={16} aria-hidden="true" />Send by email</Action>}
-      {active && <PdfButton reference={reference} issued={issued} variant="secondary" />}
-      <Action variant="text-button" onClick={() => setShowDocument(value => !value)} aria-expanded={showDocument}>
-        <FileText size={16} aria-hidden="true" />{showDocument ? 'Hide quote' : 'View quote'}
-      </Action>
-      {canEdit && status === 'expired' && <Action variant="secondary" onClick={() => setDialog('reopen')}>
-        <RotateCcw size={16} aria-hidden="true" />Reopen quote
-      </Action>}
-      {canEdit && (active || status === 'expired') && <Action variant="text-button" className="project-line-remove" onClick={() => setDialog('withdraw')}>
-        <XCircle size={16} aria-hidden="true" />Withdraw
-      </Action>}
-    </div>
-
-    {link.uncopied && <p className="muted quote-issued-hint" role="status">Your browser didn’t copy the link. Click “Copy client link” once more.</p>}
-    <ErrorNotice error={link.error} />
-    {active && goToOrders && <p className="muted quote-issued-hint">
-      Your client can approve it with the link, by themselves. If they tell you “yes” another way, <button type="button" className="quote-so-far-link" onClick={goToOrders}>record their approval</button>.
-    </p>}
-    {status === 'withdrawn' && <p className="muted">This quote was withdrawn. Change it and share it again if your client still needs one.</p>}
-    {status === 'expired' && <p className="muted">This quote has expired. Reopen it with a new date, or change it and share it again.</p>}
-    {showDocument && <QuoteDocument document={document} validity={issued.effectiveValidity} />}
-
-    {dialog === 'withdraw' && <ReasonDialog title="Withdraw quote?" actionLabel="Withdraw quote"
-      description={`${quote.quoteNumber} will no longer be valid for the client.`}
-      buildRequest={reason => withdrawQuoteRequest(workspace.base, reference, quote.quoteRevision, issued.issuedRevisionId, reason)}
-      close={() => setDialog(null)} done={() => { setDialog(null); changed('Quote withdrawn.') }} />}
-    {dialog === 'reopen' && <ReasonDialog title="Reopen quote" actionLabel="Reopen quote" askForDate
-      description="Same quote number and prices, with a new valid-until date."
-      buildRequest={(reason, validity) => reopenQuoteRequest(workspace.base, reference, quote.quoteRevision, issued.issuedRevisionId, reason, validity)}
-      close={() => setDialog(null)} done={() => { setDialog(null); changed('Quote reopened.') }} />}
-  </section>
-}
+// ---------- The client's link ----------
 
 /**
  * The client's private link: they see the quote, approve it with a code sent to their email,
@@ -581,7 +517,7 @@ const shareMessages = {
   QUOTE_SOURCE_CHANGED: 'A price changed since the total was worked out. Go to Products and click “See the quote”, then try again.',
   QUOTE_VALIDITY_EXPIRED: 'The valid-until date has passed. Choose a later date.',
   QUOTE_CUSTOMER_PREVIEW_DISABLED: 'Client links aren’t switched on for this server yet. Send the quote by email instead.',
-  PROJECT_COMMERCIAL_LOCKED: 'This quote is approved. Open it for changes first (on the Products step).',
+  PROJECT_COMMERCIAL_LOCKED: 'This quote is approved. Choose “Change approved quote” first.',
 }
 
 function shareProblem(error) {

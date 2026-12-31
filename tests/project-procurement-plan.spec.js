@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { openProjectStep } from './helpers/projectSteps'
 import { clientAddress, decoratorAddress, decoratorId, mockProcurementApi, orderUrl, placementId, redSel, reference, supplierId } from './helpers/procurementMock'
 
-// Purchasing plan inside a Sales Order (simple planner), against a mocked API.
+// Purchase orders step: the delivery details, and one row per supplier order. Against a mocked API.
 
 function trackConsoleErrors(page) {
   const errors = []
@@ -11,41 +11,44 @@ function trackConsoleErrors(page) {
   return errors
 }
 
-async function openOrder(page) {
-  await openProjectStep(page, reference, 'Approval')
-  await page.getByRole('button', { name: /SO-ZX81QW55/ }).click()
-  await expect(page.getByRole('heading', { name: 'Purchasing plan' })).toBeVisible()
+async function openStep(page) {
+  await openProjectStep(page, reference, 'Purchase orders')
+  await expect(page.getByRole('heading', { name: 'Order from your suppliers' })).toBeVisible()
 }
 
 async function fillDates(page) {
   await page.getByLabel('Supplier ships on').fill('2026-12-10')
   await page.getByLabel('Decorator ships on').fill('2026-12-14')
-  await page.getByLabel('In-hands date').fill('2026-12-18')
+  await page.getByLabel('Client needs it by').fill('2026-12-18')
+  await page.getByText(/^Time zone: /).click()
   await page.getByRole('textbox', { name: 'Time zone' }).fill('America/Chicago')
 }
+
+const created = page => expect(page.getByRole('status').filter({ hasText: 'Your purchase orders are ready.' })).toBeVisible()
+const row = (page, supplier) => page.locator('.po-row').filter({ hasText: supplier })
 
 const lastPost = (requests, path, predicate = () => true) => requests.filter(item => item.method === 'POST' && item.path === path && predicate(item.body)).at(-1)
 
 test('creating a purchasing plan builds the route, groups it into POs and saves it with one button', async ({ page }) => {
   const errors = trackConsoleErrors(page)
   const { requests } = await mockProcurementApi(page)
-  await openOrder(page)
-  await expect(page.getByText('No purchasing plan yet.')).toBeVisible()
-  await page.getByRole('button', { name: 'Create plan' }).click()
+  await openStep(page)
 
   // Defaults are filled in: the client's default shipping address and the decorator's receiving dock.
   await expect(page.getByRole('button', { name: 'Deliver to', exact: true })).toContainText('Warehouse, 1 Main St')
-  await expect(page.getByRole('button', { name: 'Print Partner receives goods at' })).toContainText('Dock, 9 Dock Rd')
+  // Only one receiving address: nothing to choose, so it isn't asked.
+  await expect(page.getByRole('button', { name: 'Print Partner receives goods at' })).toHaveCount(0)
   await fillDates(page)
-  // One button: no review step first, and no second request to check the plan.
-  await expect(page.getByRole('button', { name: 'Review plan' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Purchasing plan saved.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create purchase orders' }).click()
+  await created(page)
 
   // Two purchase orders: products from Shirt Co, decoration from Print Partner.
-  await expect(page.locator('.po-card')).toHaveCount(2)
-  await expect(page.locator('.po-card').filter({ hasText: 'Shirt Co' })).toContainText('Ships 2026-12-10')
-  await expect(page.locator('.po-card').filter({ hasText: 'Print Partner' })).toContainText('Screen print · Front')
+  await expect(page.locator('.po-row')).toHaveCount(2)
+  await expect(row(page, 'Shirt Co')).toContainText('Crew tee · 150 pcs')
+  await expect(row(page, 'Shirt Co')).toContainText(/Ships (Dec 10, 2026|10 Dec 2026) to client, Austin/)
+  await expect(row(page, 'Shirt Co')).toContainText('Not ordered yet')
+  await page.getByRole('button', { name: 'Show items from Print Partner' }).click()
+  await expect(row(page, 'Print Partner')).toContainText('Red · Screen print, front')
 
   const apply = lastPost(requests, `${orderUrl}/procurement-plan`)
   const intent = apply.body.intent
@@ -69,25 +72,23 @@ test('creating a purchasing plan builds the route, groups it into POs and saves 
   expect(reviews.filter(body => body.steps)).toHaveLength(1)
   expect(reviews.some(body => body.intent)).toBe(false)
   expect(apply.key).toMatch(/^[0-9a-f-]{36}$/)
-  await expect(page.getByText('Up to date')).toBeVisible()
-  await expect(page.getByText('Version 1')).toBeVisible()
+  await expect(page.getByText(/^Client needs it by (Dec 18, 2026|18 Dec 2026)$/)).toBeVisible()
   expect(errors).toEqual([])
 })
 
 test('editing a saved plan keeps every ID and sends the saved revision', async ({ page }) => {
   const { requests, state } = await mockProcurementApi(page)
-  await openOrder(page)
-  await page.getByRole('button', { name: 'Create plan' }).click()
+  await openStep(page)
   await fillDates(page)
-  await page.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Purchasing plan saved.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create purchase orders' }).click()
+  await created(page)
   const savedPlan = structuredClone(state.plan)
 
-  await page.getByRole('button', { name: 'Edit plan' }).click()
+  await page.getByRole('button', { name: 'Change delivery' }).click()
   await expect(page.getByLabel('Decorator ships on')).toHaveValue('2026-12-14')
   await page.getByLabel('Decorator ships on').fill('2026-12-15')
-  await page.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.locator('.po-card').filter({ hasText: 'Print Partner' })).toContainText('Ships 2026-12-15')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(row(page, 'Print Partner')).toContainText(/Ships (Dec 15, 2026|15 Dec 2026)/)
 
   const envelope = lastPost(requests, `${orderUrl}/procurement-plan`, body => body.action === 'apply').body
   expect(envelope.expectedPlanRevision).toBe(1)
@@ -101,26 +102,21 @@ test('editing a saved plan keeps every ID and sends the saved revision', async (
   expect(envelope.drafts.find(draft => draft.id === savedDecorationDraft.id)?.label).toBe(savedDecorationDraft.label)
 })
 
-test('check for changes records an inspection and reports the result', async ({ page }) => {
-  const { requests } = await mockProcurementApi(page)
-  await openOrder(page)
-  await page.getByRole('button', { name: 'Create plan' }).click()
+test('a supplier or address that changed since is pointed out by itself', async ({ page }) => {
+  const { state } = await mockProcurementApi(page)
+  await openStep(page)
   await fillDates(page)
-  await page.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.getByText('Up to date')).toBeVisible()
-  await page.getByRole('button', { name: 'Check for changes' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Something changed. Review the plan.' })).toBeVisible()
-  await expect(page.getByText('Something changed since this plan was saved.')).toBeVisible()
-  const inspect = lastPost(requests, `${orderUrl}/procurement-plan`, body => body.action === 'inspect')
-  expect(inspect.body).toEqual({ action: 'inspect', expectedPlanRevision: 1 })
-  expect(inspect.key).toMatch(/^[0-9a-f-]{36}$/)
+  await page.getByRole('button', { name: 'Create purchase orders' }).click()
+  await created(page)
+  state.attention = { state: 'review_needed', blockers: [] }
+  await page.reload()
+  await expect(page.getByText('A supplier, address or product changed since this was saved.')).toBeVisible()
 })
 
 test('the planner explains missing dates before asking the server', async ({ page }) => {
   const { requests } = await mockProcurementApi(page)
-  await openOrder(page)
-  await page.getByRole('button', { name: 'Create plan' }).click()
-  await page.getByRole('button', { name: 'Save plan' }).click()
+  await openStep(page)
+  await page.getByRole('button', { name: 'Create purchase orders' }).click()
   await expect(page.getByText('Please add the supplier ship date, the decorator ship date.')).toBeVisible()
   expect(requests.some(item => item.path === `${orderUrl}/procurement-review` && item.body?.steps)).toBe(false)
   expect(requests.some(item => item.path === `${orderUrl}/procurement-plan` && item.method === 'POST')).toBe(false)
@@ -134,31 +130,31 @@ test('a new plan starts with the date the client asked for, and shows who each o
       { supplierId: decoratorId, contact: null, reasonCode: 'SUPPLIER_PRIMARY_CONTACT_REQUIRED' },
     ],
   } })
-  await openOrder(page)
+  await openStep(page)
   // Wait until the plan has loaded before counting its requests.
-  await expect(page.getByRole('button', { name: 'Create plan' })).toBeVisible()
+  await expect(page.getByLabel('Client needs it by')).toBeVisible()
   // The starting values come with the plan itself: one request, asked for by name.
   expect(requests.filter(item => item.method === 'GET' && item.path === `${orderUrl}/procurement-plan`).map(item => item.query.get('includeSuggestions'))).toEqual(['true'])
-  await page.getByRole('button', { name: 'Create plan' }).click()
-  await expect(page.getByLabel('In-hands date')).toHaveValue('2026-12-20')
-  await expect(page.getByText('From the project: when the client asked for the goods.')).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Time zone' })).toHaveValue('America/New_York')
+  await expect(page.getByLabel('Client needs it by')).toHaveValue('2026-12-20')
+  await expect(page.getByText('From the project.')).toBeVisible()
+  await expect(page.getByText('Time zone: America/New_York')).toBeVisible()
   await page.getByLabel('Supplier ships on').fill('2026-12-10')
   await page.getByLabel('Decorator ships on').fill('2026-12-14')
-  await page.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.locator('.po-card').filter({ hasText: 'Shirt Co' })).toContainText('Order contact: Order desk · orders@shirtco.test')
-  await expect(page.locator('.po-card').filter({ hasText: 'Print Partner' })).toContainText('No main contact with an email yet.')
+  await page.getByRole('button', { name: 'Create purchase orders' }).click()
+  await page.getByRole('button', { name: 'Show items from Shirt Co' }).click()
+  await page.getByRole('button', { name: 'Show items from Print Partner' }).click()
+  await expect(row(page, 'Shirt Co')).toContainText('Order contact: Order desk · orders@shirtco.test')
+  await expect(row(page, 'Print Partner')).toContainText('No main contact with an email yet.')
   expect(lastPost(requests, `${orderUrl}/procurement-plan`).body.intent.allocations[0]).toMatchObject({ arrivalDate: '2026-12-20', arrivalTimezone: 'America/New_York' })
 })
 
 test('a server from before starting values and one-step saving still works', async ({ page }) => {
   const { requests } = await mockProcurementApi(page, { olderServer: true })
-  await openOrder(page)
-  await page.getByRole('button', { name: 'Create plan' }).click()
+  await openStep(page)
   await fillDates(page)
-  await page.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Purchasing plan saved.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create purchase orders' }).click()
+  await created(page)
   // It refused the short way once, was asked for a review, and then saved with that review.
   expect(lastPost(requests, `${orderUrl}/procurement-plan`).body).toMatchObject({ action: 'apply', expectedReviewDigest: 'r'.repeat(64) })
-  await expect(page.locator('.po-card')).toHaveCount(2)
+  await expect(page.locator('.po-row')).toHaveCount(2)
 })

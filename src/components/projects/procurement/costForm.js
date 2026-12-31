@@ -5,12 +5,6 @@
 
 import { normalizeAmount } from '../quote/quoteForm'
 
-export const costChoices = [
-  { value: 'unknown', label: 'Not known yet' },
-  { value: 'supplied_amount', label: 'Amount' },
-  { value: 'explicitly_excluded', label: 'Not charged' },
-]
-
 /** Drafts that still have lines (empty drafts carry no cost). */
 export function activeDrafts(plan) {
   return plan.drafts.filter(draft => draft.lines.length)
@@ -27,14 +21,6 @@ export function setupOccurrences(plan) {
   }
   return Object.entries(map).map(([occurrenceId, draftIds]) => ({ occurrenceId, draftIds }))
 }
-
-// How the owner says a PO is paid for, so the team can issue it (backend docs project-ux-api.md).
-// Saving costs alone never approves this; it is its own choice per purchase order.
-export const fundingApprovalChoices = [
-  { value: '', label: 'Not approved yet' },
-  { value: 'credit_terms_reviewed', label: 'On credit terms (reviewed)' },
-  { value: 'payment_requirement_resolved', label: 'Payment arranged' },
-]
 
 // Form state: { lines: {lineId: '12.50'}, charges: {draftId: {tax: charge, freight: charge}}, setups: {occurrenceId: '50'},
 // funding: {draftId: { kind, reference }} } where charge = { kind, amount, note }.
@@ -54,6 +40,22 @@ export function costFormFromSaved(plan, savedInput) {
     form.setups[setup.occurrenceId] = setup.total?.kind === 'supplied_amount' ? setup.total.amount : ''
   }
   return form
+}
+
+/**
+ * The saved costs, for one purchase order. A withdrawn order that is placed again (`carry`)
+ * has a new ID and new line IDs, but costs the same.
+ */
+export function savedCostsFor(savedInput, draftId, carry) {
+  if (!savedInput || !carry) return savedInput
+  const old = savedInput.drafts?.find(draft => draft.draftId === carry.from)
+  if (!old) return savedInput
+  const lineCosts = Object.entries(carry.lines)
+    .map(([lineId, oldId]) => ({ lineId, charge: old.lineCosts?.find(item => item.lineId === oldId)?.charge }))
+    .filter(item => item.charge)
+  // How the old order was paid for doesn't carry over: that is asked again.
+  const moved = { draftId, lineCosts, tax: old.tax, freight: old.freight }
+  return { ...savedInput, drafts: [...savedInput.drafts.filter(draft => draft.draftId !== draftId), moved] }
 }
 
 function chargeToForm(charge) {
@@ -108,48 +110,17 @@ export function buildCostReview(plan, form) {
   return { currency: 'USD', drafts, ...(setups.length ? { setups } : {}) }
 }
 
-/** Problems we can catch before calling the API. */
-export function checkCostForm(plan, form) {
-  const problems = []
-  const amount = /^\d+(\.\d{1,2})?$/
-  for (const draft of activeDrafts(plan)) {
-    if (draft.lines.some(line => String(form.lines[line.id] || '').trim() && !amount.test(String(form.lines[line.id]).trim()))) {
-      problems.push(`${draft.label}: enter amounts like 120 or 120.50.`)
-    }
-    for (const [name, value] of Object.entries(form.charges[draft.id])) {
-      if (value.kind === 'supplied_amount' && !amount.test(String(value.amount).trim())) problems.push(`${draft.label}: enter the ${name} amount.`)
-      if (value.kind === 'explicitly_excluded' && !value.note.trim()) problems.push(`${draft.label}: add a short note for ${name}.`)
-    }
-    const funding = form.funding?.[draft.id]
-    if (funding?.kind === 'payment_requirement_resolved' && !funding.reference.trim()) problems.push(`${draft.label}: add a payment note.`)
-    if (/[<>]/.test(funding?.reference || '')) problems.push(`${draft.label}: please don’t use < or > in the payment note.`)
-  }
-  return [...new Set(problems)]
-}
-
-const costBlockerText = {
-  COST_AMOUNT_REQUIRED: 'Some amounts are still “not known yet”.',
-  COST_SETUP_REQUIRED: 'A setup cost is missing.',
-  COST_SETUP_TOTAL_MISMATCH: 'Setup amounts don’t add up.',
-  COST_EMPTY_DRAFT: 'A purchase order has no lines.',
-  COST_DRAFT_REQUIRED: 'Every purchase order needs costs.',
-}
-
-export function costBlockerMessages(blockers = []) {
-  return [...new Set(blockers.map(blocker => costBlockerText[blocker.code] || blocker.code.replaceAll('_', ' ').toLowerCase()))]
-}
-
 // Issue blockers (missing information before a PO can be issued).
 const issueBlockerText = {
   PO_VENDOR_BUSINESS_ADDRESS_REQUIRED: 'The supplier’s business address is incomplete.',
   PO_FUNDING_UNRESOLVED: 'Choose how this order is paid for.',
   PO_SUPPLIER_DEFAULTS_CONFIRMATION_REQUIRED: 'Confirm the supplier’s saved details for this order.',
-  PO_SUPPLIER_APPROVAL_CHANGED: 'The supplier’s saved details changed. Check the plan for changes, then try again.',
-  PO_OWNER_FUNDING_APPROVAL_REQUIRED: 'The workspace owner needs to approve how this order is paid for, in the costs.',
-  PO_FUNDING_APPROVAL_CHANGED: 'The payment note doesn’t match the one the owner approved in the costs.',
+  PO_SUPPLIER_APPROVAL_CHANGED: 'The supplier’s saved details changed. Save the delivery details again, then try once more.',
+  PO_OWNER_FUNDING_APPROVAL_REQUIRED: 'The workspace owner needs to say how this order is paid for.',
+  PO_FUNDING_APPROVAL_CHANGED: 'The payment note doesn’t match the one the owner approved.',
   PO_PROOF_UNRESOLVED: 'Choose the artwork proof status (decorated items need a proof decision).',
   PO_SUPPLIER_HOLD_UNSUPPORTED: 'This supplier doesn’t support holding production for a proof.',
-  PO_COST_UNRESOLVED: 'A line cost is still unknown. Save the costs first.',
+  PO_COST_UNRESOLVED: 'A cost is still missing.',
   PO_SETUP_COST_UNRESOLVED: 'A setup cost is still unknown.',
   PO_TAX_UNRESOLVED: 'Tax is still “not known yet”.',
   PO_FREIGHT_UNRESOLVED: 'Freight is still “not known yet”.',

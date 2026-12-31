@@ -21,9 +21,9 @@ test('an approved project with nothing invoiced points at the invoice', () => {
   const approved = invoices => ({ overview: { invoices, nextActions: [action('sales_orders', 'Open accepted Sales Order'), action('invoices', 'Review invoice eligibility')] } })
   assert.deepEqual(nextStep(approved(available({ issuedCount: 0, openDraftCount: 0 }))), { label: 'Send the invoice', step: 'invoice', tone: '' })
   assert.deepEqual(nextStep(approved(available({ issuedCount: 0, openDraftCount: 1 }))), { label: 'Finish the invoice', step: 'invoice', tone: '' })
-  assert.deepEqual(nextStep(approved(available({ issuedCount: 1, openDraftCount: 0 }))), { label: 'See the order', tone: '', step: 'approval' })
+  assert.deepEqual(nextStep(approved(available({ issuedCount: 1, openDraftCount: 0 }))), { label: 'See the order', tone: '', step: 'quote' })
   // Invoices this person may not see are never guessed at.
-  assert.deepEqual(nextStep(approved({ availability: 'restricted' })), { label: 'See the order', tone: '', step: 'approval' })
+  assert.deepEqual(nextStep(approved({ availability: 'restricted' })), { label: 'See the order', tone: '', step: 'quote' })
 })
 
 test('the amount is the approved order, else the shared quote, and never a guess', () => {

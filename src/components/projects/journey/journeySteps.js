@@ -6,10 +6,11 @@
 import { formatMoney } from '../quote/money.js'
 import { draftUsesCurrentPrices, isBlankDraft } from '../quote/quoteHelpers.js'
 
-export const STEP_KEYS = ['products', 'quote', 'approval', 'invoice']
+export const STEP_KEYS = ['products', 'quote', 'purchase', 'invoice']
 
-// Links from before products, prices, logos and charging became one screen.
-const oldSteps = { project: 'products', prices: 'products', customize: 'products', charging: 'products' }
+// Links from before products, prices, logos and charging became one screen, and from when
+// the client's approval was a step of its own: it is part of the quote now.
+const oldSteps = { project: 'products', prices: 'products', customize: 'products', charging: 'products', approval: 'quote' }
 
 // The step asked for in the address (?step=quote), or null.
 export function stepFromAddress(value) {
@@ -28,10 +29,10 @@ export const stepCopy = {
     title: 'Make the quote',
     hint: 'Check the client’s details, tax and delivery. Then preview the quote before you finalize it.',
   },
-  approval: {
-    label: 'Approval',
-    title: 'Did your client say yes?',
-    hint: 'Record who approved the quote and how. We’ll create the order for you.',
+  purchase: {
+    label: 'Purchase orders',
+    title: 'Order from your suppliers',
+    hint: 'One purchase order per supplier. Press “Order”, add what it costs, done.',
   },
   invoice: {
     label: 'Invoice',
@@ -55,8 +56,10 @@ function plural(count, word) {
  * Where each step stands.
  *
  * data: API payloads, `undefined`/`null` while not loaded
- *   { lines, goods, decoration, draft, quote, orders, invoices }
- * access: { quote: boolean, invoices: boolean }
+ *   { lines, goods, decoration, draft, quote, orders, invoices, purchasing }
+ *   purchasing: the purchasing plan's answer, or { failed: true } when it couldn't be read
+ *   revising: an approved quote is open for changes; beingChanged: its new version isn't shared yet
+ * access: { quote: boolean, invoices: boolean, purchase: boolean, issue: boolean (may place orders) }
  *
  * Each step gets:
  *   state: 'done' | 'todo' | 'attention' | 'locked' | 'no-access' | 'loading'
@@ -65,15 +68,13 @@ function plural(count, word) {
  *   blockedBy: key of the step to finish first (only when locked)
  */
 export function journeyStatus(data, access) {
-  const { draft, quote, orders, invoices } = data
+  const { draft, quote, orders, invoices, revising = false, beingChanged = false } = data
   const result = { products: productsStatus(data, access) }
   const set = (key, value) => { result[key] = { key, ...value } }
   const firstOpen = keys => keys.find(key => result[key].state !== 'done')
 
   if (!access.quote) {
-    for (const key of ['quote', 'approval']) {
-      set(key, { state: 'no-access', short: 'Access needed', detail: 'You need more access to see this step.' })
-    }
+    set('quote', { state: 'no-access', short: 'Access needed', detail: 'You need more access to see this step.' })
   } else {
     const customerQuote = quote?.quote
     const issued = quote?.issued
@@ -84,13 +85,17 @@ export function journeyStatus(data, access) {
 
     // Quote
     if (quote === undefined || quote === null) set('quote', { state: 'loading' })
-    else if (issued && hasOrder) set('quote', { state: 'done', short: customerQuote.quoteNumber, detail: `Quote ${customerQuote.quoteNumber} is approved.` })
+    // Without the orders we can't tell "waiting" from "approved".
+    else if (issued && (orders === undefined || orders === null)) set('quote', { state: 'loading' })
+    else if (issued && hasOrder && !revising) set('quote', { state: 'done', short: 'Approved', detail: `Quote ${customerQuote.quoteNumber} is approved.` })
     else if (issued && status === 'active' && result.products.state === 'done' && quoteIsOutdated(quote, draft)) {
       set('quote', { state: 'attention', short: 'New version needed', detail: `You changed the products after quote ${customerQuote.quoteNumber}. Finalize a new version and send it to your client.` })
     } else if (issued && status === 'active' && customerQuote.changedSinceIssue) {
       set('quote', { state: 'attention', short: 'Share again', detail: `You changed quote ${customerQuote.quoteNumber} after sharing it. Share it again so your client gets the new version.` })
+    } else if (issued && status === 'active' && beingChanged) {
+      set('quote', { state: 'todo', short: 'Being changed', detail: 'Change the quote, then share the new version with your client.' })
     } else if (issued && status === 'active') {
-      set('quote', { state: 'done', short: customerQuote.quoteNumber, detail: `Quote ${customerQuote.quoteNumber} is ${direct ? 'with your client' : 'final'}.` })
+      set('quote', { state: 'todo', short: 'With client', detail: `Quote ${customerQuote.quoteNumber} is waiting for your client’s answer.` })
     } else if (issued && status === 'expired') {
       set('quote', { state: 'attention', short: 'Expired', detail: `Quote ${customerQuote.quoteNumber} has expired. Reopen it or make a new version.` })
     } else if (result.products.state === 'loading') set('quote', { state: 'loading' })
@@ -102,29 +107,27 @@ export function journeyStatus(data, access) {
     }
     if (direct) {
       result.quote.title = 'Share the quote'
-      result.quote.hint = 'Check the details. Then copy the client link or send it by email: your client can approve it online.'
+      result.quote.hint = 'Check the details, then send it. Your client can approve it online.'
       if (result.quote.state === 'attention' && status === 'expired') result.quote.detail = `Quote ${customerQuote.quoteNumber} has expired. Reopen it, or change it and share it again.`
     }
-
-    // Approval (sales order)
-    const quoteFinal = Boolean(issued && status === 'active')
-    if (issued && (orders === undefined || orders === null)) set('approval', { state: 'loading' })
-    else if (hasOrder) {
-      const order = orders.items[0]
-      set('approval', { state: 'done', short: order.orderNumber, detail: `Order ${order.orderNumber} confirmed.` })
-    } else if (!quoteFinal) {
-      set('approval', { state: 'locked', short: 'Waiting', blockedBy: firstOpen(['products', 'quote']) || 'quote' })
-    } else {
-      set('approval', { state: 'todo', short: 'With client', detail: `Quote ${customerQuote.quoteNumber} is waiting for your client’s answer.` })
+    // The client's answer is part of this step: it is only done when they said yes.
+    if (result.quote.short === 'With client') {
+      result.quote.title = 'Waiting for your client'
+      result.quote.hint = 'They can approve online with the link. If they say yes by email, phone or in person, record it here.'
+    } else if (result.quote.state === 'done') {
+      result.quote.title = 'Quote approved'
+      result.quote.hint = 'Next, order from your suppliers and send the invoice.'
     }
   }
 
   // Invoice
   const hasOrder = Boolean(orders?.items?.length)
+  const waitsForOrder = { state: result.quote.state === 'loading' ? 'loading' : 'locked', short: 'Waiting', blockedBy: firstOpen(['products', 'quote']) || 'quote' }
+  result.purchase = purchaseStatus({ ...data, hasOrder, waitsForOrder }, access)
   if (!access.invoices) {
     set('invoice', { state: 'no-access', short: 'Access needed', detail: 'You need invoice access to see this step.' })
   } else if (!hasOrder) {
-    set('invoice', { state: result.approval.state === 'loading' ? 'loading' : 'locked', short: 'Waiting', blockedBy: firstOpen(['products', 'quote', 'approval']) || 'approval' })
+    set('invoice', waitsForOrder)
   } else if (invoices === undefined || invoices === null) {
     set('invoice', { state: 'loading' })
   } else {
@@ -146,8 +149,10 @@ export function journeyStatus(data, access) {
 
   const steps = STEP_KEYS.map((key, index) => ({ ...stepCopy[key], ...result[key], number: index + 1 }))
   const loading = steps.some(step => step.state === 'loading')
-  const open = steps.find(step => step.state === 'todo' || step.state === 'attention')
-  const allDone = steps.every(step => step.state === 'done')
+  // Ordering from suppliers never holds up the invoice: a project can be finished without it,
+  // and it isn't suggested to someone who can only wait for the owner.
+  const allDone = steps.every(step => step.key === 'purchase' || step.state === 'done')
+  const open = !allDone && steps.find(step => !step.waiting && (step.state === 'todo' || step.state === 'attention'))
   // The step we suggest next: the first one that still needs work.
   // With nothing left to do, the last step the user can see.
   const recommended = open?.key
@@ -189,6 +194,21 @@ function productsStatus({ lines, goods, decoration, draft, quote, orders }, acce
   }
   if (!decoration.latestRevisionId) return { key, state: 'todo', short: 'Almost ready', detail: 'Add logos if you need them, then click “See the quote”.' }
   return { key, state: 'todo', short: 'Almost ready', detail: 'Click “See the quote” to continue.' }
+}
+
+// Purchase orders: how many of the suppliers' orders are placed.
+function purchaseStatus({ purchasing, hasOrder, waitsForOrder }, access) {
+  const key = 'purchase'
+  if (!access.purchase) return { key, state: 'no-access', short: 'Access needed', detail: 'You need more access to see this step.' }
+  if (!hasOrder) return { key, ...waitsForOrder }
+  if (!purchasing) return { key, state: 'loading' }
+  if (purchasing.failed) return { key, state: 'todo', short: 'Open to check' }
+  const drafts = (purchasing.plan?.drafts || []).filter(item => item.lines.length)
+  if (!drafts.length) return { key, state: 'todo', short: 'Not started' }
+  const placed = new Set((purchasing.issuedPOs || []).filter(po => po.status !== 'withdrawn').map(po => po.draftId))
+  const count = drafts.filter(item => placed.has(item.id)).length
+  if (count === drafts.length) return { key, state: 'done', short: `${count} ordered` }
+  return { key, state: 'todo', short: `${count} of ${drafts.length} ordered`, waiting: access.issue === false }
 }
 
 // The final quote was made from an older version of the products and prices.

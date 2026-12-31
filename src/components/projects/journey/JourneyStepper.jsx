@@ -2,7 +2,7 @@ import { AlertTriangle, Check } from 'lucide-react'
 import { stateLabel } from './journeySteps'
 
 /**
- * The step bar at the top of a project: Products → Quote → Approval → Invoice.
+ * The step bar at the top of a project: Products → Quote → Purchase orders → Invoice.
  * Done steps show a check, the step on screen is highlighted, and the step we
  * suggest next gets a soft "next" ring. A step that waits for an earlier one
  * can't be clicked: it would only open a screen that sends the user back.

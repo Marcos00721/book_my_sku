@@ -178,7 +178,7 @@ test('a new quote is filled in for you, saves by itself and becomes final when i
   const shared = page.getByRole('region', { name: 'Shared quote' })
   await expect(shared.getByRole('heading', { name: 'QTE-ABCD1234' })).toBeVisible()
   await expect(shared.getByText('With your client')).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Quote \(done\)/ })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Quote/ })).toContainText('With client')
   await shared.getByRole('button', { name: 'Copy client link' }).click()
   await expect(shared.getByRole('button', { name: 'Link copied' })).toBeVisible()
   expect(lastRequest(requests, 'POST', `${quoteUrl}/customer-preview`).body).toEqual({ action: 'create', issuedRevisionId: state.issued.issuedRevisionId })
@@ -260,7 +260,8 @@ test('changing a shared quote keeps the client’s version until it is shared ag
   await page.getByRole('button', { name: 'Copy client link' }).click()
   await expect(notice(page, 'Quote QTE-ABCD1234 is ready')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Change the quote' }).click()
+  await page.getByRole('region', { name: 'Shared quote' }).getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Change the quote' }).click()
   await page.getByRole('textbox', { name: 'Tax amount (USD)' }).fill('30')
   await expect(page.getByText(/Your client still has version 1/)).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Project progress' }).getByRole('button', { name: /Step 2: Quote \(needs update\)/ })).toBeVisible()

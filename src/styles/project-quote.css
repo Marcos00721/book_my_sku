@@ -59,7 +59,20 @@
 .quote-placement-list li > div { min-width: 0; display: grid; }
 
 /* ---------- Issued quote card ---------- */
-.quote-issued { display: grid; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border: 1px solid rgb(var(--color-success) / .4); border-radius: var(--radius-lg); background: rgb(var(--color-success-muted) / .3); }
+.quote-issued { display: grid; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border: 1px solid rgb(var(--color-primary) / .35); border-radius: var(--radius-lg); background: rgb(var(--color-primary-soft) / .25); }
+.quote-issued.is-approved { border-color: rgb(var(--color-success) / .4); background: rgb(var(--color-success-muted) / .3); }
+.quote-issued.is-closed { border-color: rgb(var(--color-border-subtle)); background: rgb(var(--color-surface-muted) / .3); }
+.quote-issued > p { margin: 0; }
+.quote-facts { display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-xl); margin: 0; }
+.quote-facts dt { color: rgb(var(--color-text-muted)); font-size: .8125rem; }
+.quote-facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.quote-facts > div:first-child dd { font-size: 1.125rem; }
+.quote-facts > div { align-self: end; }
+.quote-approved { display: flex; align-items: center; gap: var(--space-sm); }
+.quote-approved > svg { flex-shrink: 0; color: rgb(var(--color-success)); }
+.is-closed .quote-approved > svg { color: rgb(var(--color-text-muted)); }
+.quote-approved h3 { margin: 0; font-size: 1.125rem; }
+.quote-approved p { margin: 0; font-size: .875rem; }
 .quote-issued-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); align-items: center; }
 .quote-issued-head h3 { margin: 0; font-size: 1.25rem; letter-spacing: .02em; }
 .quote-document { display: grid; gap: var(--space-md); }
@@ -117,33 +130,6 @@
 .order-row[aria-expanded="true"] .order-row-chevron { transform: rotate(180deg); }
 .order-detail { display: grid; gap: var(--space-md); padding: var(--space-md); border-top: 1px solid rgb(var(--color-border-subtle)); }
 @media (prefers-reduced-motion: reduce) { .order-list > li { animation: none; } }
-
-/* ---------- Purchasing plan ---------- */
-.purchasing-plan { display: grid; gap: var(--space-md); padding-top: var(--space-md); border-top: 1px solid rgb(var(--color-border-subtle)); }
-.po-plan-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); }
-.po-plan-status .app-field, .po-plan-status .field { min-width: 12rem; }
-.po-card-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: var(--space-md); margin: 0; padding: 0; list-style: none; }
-.po-card { display: grid; gap: var(--space-sm); align-content: start; padding: var(--space-md); border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-lg);
-  background: rgb(var(--color-surface-muted) / .25); animation: project-slide-in var(--duration-normal) var(--ease-decelerate); }
-.po-card-head { display: flex; align-items: center; gap: var(--space-sm); }
-.po-card-title { flex: 1; min-width: 0; display: grid; }
-.po-card-title strong, .po-card-title span { overflow-wrap: anywhere; }
-.po-card-title .muted { font-size: .8125rem; }
-.po-card-ship { display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; font-size: .8125rem; color: rgb(var(--color-text-muted)); overflow-wrap: anywhere; }
-.po-card-ship > svg { flex-shrink: 0; margin-top: .1rem; }
-.po-card-ship.is-missing { color: rgb(var(--color-warning-ink, var(--color-text-base))); }
-@media (prefers-reduced-motion: reduce) { .po-card { animation: none; } }
-
-/* ---------- Owner: costs and purchase orders ---------- */
-.owner-purchasing { display: grid; gap: var(--space-md); padding: var(--space-md); border: 1px dashed rgb(var(--color-warning) / .45); border-radius: var(--radius-lg); }
-.owner-purchasing .quote-subheading { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
-.issued-po { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); padding: var(--space-sm) var(--space-md); }
-.issued-po > svg:first-child { color: rgb(var(--color-primary-ink)); flex-shrink: 0; }
-.issued-po .order-row-main { flex: 1 1 14rem; }
-
-/* ---------- Next-step prompt inside a tab ---------- */
-.project-quote > .panel.project-next-step { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
-.project-quote > .panel.project-next-step h2 { margin: 0 0 var(--space-tiny); font-size: 1.125rem; }
 
 /* ---------- Invoices (Invoice tab) ---------- */
 .invoice-row-amount { display: grid; justify-items: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -257,13 +243,6 @@
 .quote-summary-card > p { margin: 0; font-size: .8125rem; }
 .quote-issued-hint { margin: 0; font-size: .875rem; }
 
-/* Step 7: waiting for the client, and how they approved */
-.approval-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
-.approval-waiting > div { flex: 1 1 18rem; min-width: 0; }
-.approval-waiting h2 { margin: 0 0 var(--space-tiny); font-size: 1.125rem; }
-.approval-waiting p { margin: 0; }
-.approval-waiting-icon { display: grid; flex-shrink: 0; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--radius-pill);
-  background: rgb(var(--color-warning-muted) / .8); color: rgb(var(--color-text-base)); }
 .choice-chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 .choice-chip { position: relative; display: inline-flex; align-items: center; gap: var(--space-xs); padding: .45rem .9rem;
   border: 1px solid rgb(var(--color-border-control)); border-radius: var(--radius-pill); color: rgb(var(--color-text-muted)); font-size: .875rem; cursor: pointer;
@@ -312,12 +291,6 @@
 .quote-profit-row { display: flex; justify-content: space-between; gap: var(--space-sm); font-size: var(--font-size-sm); }
 .quote-profit-row .is-loss { color: rgb(var(--color-danger)); }
 .quote-profit p { margin: 0; font-size: var(--font-size-xs, 0.75rem); }
-
-/* PO dialog: the supplier's saved buying details, confirmed by issuing. */
-.po-saved-details { display: grid; gap: var(--space-sm); margin-bottom: var(--space-md); padding: var(--space-md); border-radius: var(--radius-md); background: rgb(var(--color-surface-muted) / 0.5); }
-.po-saved-details h4 { margin: 0; font-size: var(--font-size-sm); }
-.po-saved-details p { margin: 0; font-size: var(--font-size-sm); }
-.po-saved-terms { white-space: pre-line; }
 
 /* Quote step where sharing makes the quote final */
 .quote-section > legend { font-size: 1rem; }

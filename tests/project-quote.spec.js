@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { addressId, clientId, lastRequest, lineFor, mockProject, projectUrl, reference, tee, trackConsoleErrors } from './helpers/projectWorkspace'
+import { addressId, allGrants, clientId, lastRequest, lineFor, mockProject, projectUrl, reference, tee, trackConsoleErrors } from './helpers/projectWorkspace'
 
 // From the products to the final quote, and what is locked afterwards.
 const steps = page => page.getByRole('navigation', { name: 'Project progress' })
@@ -75,14 +75,16 @@ test('the quote sends the exact contract bodies and downloads the PDF', async ({
   await expect(page.getByRole('heading', { name: 'QTE-ABCD1234' })).toBeVisible()
 
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Download PDF' }).click()
+  await page.getByRole('region', { name: 'Shared quote' }).getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Download PDF' }).click()
   expect((await downloadPromise).suggestedFilename()).toBe('QTE-ABCD1234-R1.pdf')
   expect(lastRequest(requests, 'POST', `${projectUrl}/quote/pdf-artifacts`).body).toEqual({
     issuedRevisionId: '507f1f77bcf86cd7994391d1', expectedDocumentHash: '8'.repeat(64), validityOperationId: '507f1f77bcf86cd7994391d2', selection: 'current',
   })
 
   // Withdraw needs a reason.
-  await page.getByRole('button', { name: 'Withdraw' }).click()
+  await page.getByRole('region', { name: 'Shared quote' }).getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Withdraw quote' }).click()
   const withdraw = page.getByRole('dialog', { name: 'Withdraw quote?' })
   await withdraw.getByRole('textbox', { name: 'Reason' }).fill('Client cancelled the event')
   await withdraw.getByRole('button', { name: 'Withdraw quote' }).click()
@@ -214,10 +216,10 @@ test('missing read access explains which permissions are needed', async ({ page 
 
 test('later steps can’t be clicked until the one before is done, and old links still work', async ({ page }) => {
   const product = tee()
-  await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })] })
+  await mockProject(page, { products: [product], lines: [lineFor(product, { 'Red / S': 10 })], grants: [...allGrants, 'suppliers.view'] })
   await page.goto(`/app/projects/${reference}?step=charging`)
   await expect(page.getByRole('heading', { name: 'What does your client need?' })).toBeVisible()
-  for (const name of [/Step 2: Quote/, /Step 3: Approval/, /Step 4: Invoice/]) {
+  for (const name of [/Step 2: Quote/, /Step 3: Purchase orders/, /Step 4: Invoice/]) {
     await expect(steps(page).getByRole('button', { name })).toBeDisabled()
   }
   // A link to a step that has to wait opens the step to finish first.

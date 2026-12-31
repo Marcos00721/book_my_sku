@@ -12,7 +12,8 @@ import { mutate, readData } from './workspace'
 const ORGANIZATION_KEY = 'bms.stripe.organizationId'
 const PAYMENT_KEY = 'bms.invoice-payment'
 const OBJECT_ID = /^[a-f0-9]{24}$/i
-const PROJECT_REFERENCE = /^PRJ-[0-9A-HJKMNP-TV-Z]{8}$/
+// "1001" for new projects, "PRJ-7K9M2X4A" for older ones.
+const PROJECT_REFERENCE = /^(?:[1-9]\d{0,14}|PRJ-[0-9A-HJKMNP-TV-Z]{8})$/
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{1,64}$/
 
 export const stripeCallbackPath = '/app/integrations/stripe/callback'

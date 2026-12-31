@@ -250,7 +250,7 @@ test('once the order is confirmed the steps open on the invoice', async ({ page 
   // The first page load on a fresh dev server can take a while.
   await expect(page.getByRole('heading', { name: 'Send the invoice' })).toBeVisible({ timeout: 20000 })
   await expect(steps.getByRole('button', { name: 'Step 2: Quote (done)' })).toBeVisible()
-  await expect(steps.getByRole('button', { name: 'Step 3: Approval (done)' })).toBeVisible()
+  await expect(steps.getByRole('button', { name: 'Step 2: Quote (done)' })).toBeVisible()
   await expect(steps.getByRole('button', { name: /^Step 4: Invoice \(/ })).toHaveAttribute('aria-current', 'step')
   await expect(page.getByRole('heading', { name: 'No invoices yet' })).toBeVisible()
   await page.getByRole('button', { name: 'Create invoice' }).click()

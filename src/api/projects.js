@@ -520,11 +520,6 @@ export async function savePlan(base, reference, orderId, envelope) {
   return mutate('post', path, { ...envelope, action: 'apply', expectedReviewDigest: review.reviewDigest })
 }
 
-// Records a "check for changes" against the current suppliers, addresses and products.
-export function inspectPlan(base, reference, orderId, expectedPlanRevision) {
-  return mutate('post', `${procurementPath(base, reference, orderId)}/procurement-plan`, { action: 'inspect', expectedPlanRevision })
-}
-
 // ---------- Suppliers (for the purchasing plan) ----------
 
 export function readSupplier(base, supplierId) {
@@ -570,6 +565,12 @@ export function issuePosRequest(base, reference, orderId, body) {
 
 export function withdrawPosRequest(base, reference, orderId, body) {
   return ['post', planCommandPath(base, reference, orderId), { action: 'withdraw_pos', ...body }]
+}
+
+// What the supplier or the warehouse said about issued POs (confirmed, shipped, received).
+// The digest is only needed after the server asked for a review.
+export function recordProgressRequest(base, reference, orderId, progress, digest) {
+  return ['post', planCommandPath(base, reference, orderId), { action: 'record_progress', progress, ...(digest ? { expectedReviewDigest: digest } : {}) }]
 }
 
 // Team members who may issue a PO may also withdraw one that was never sent, when the

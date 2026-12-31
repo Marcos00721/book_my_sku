@@ -36,7 +36,7 @@ export function ProjectsPage() {
     onClick={() => setCreating(true)}><Plus size={17} aria-hidden="true" />Start a project</Action>
 
   return <div className="projects-page">
-    <PageHeader title="Projects" description="Each project guides you step by step: add products, send the quote, record the client’s approval and invoice." actions={addAction} />
+    <PageHeader title="Projects" description="Each project guides you step by step: add products, get the quote approved, order from suppliers and invoice." actions={addAction} />
     <SuccessNotice message={flash} onClose={clearFlash} />
     <ProjectsDirectory key={listVersion} addAction={addAction} onEdit={canEdit ? setEditingReference : null} />
 
@@ -133,7 +133,7 @@ function ProjectsDirectory({ addAction, onEdit }) {
   return <section className="panel projects-directory" aria-label="Project list">
     <div className="project-filterbar" role="search" aria-label="Filter projects">
       <Field className="project-search" label="Search projects" type="search" icon={<Search size={17} aria-hidden="true" />}
-        placeholder="Project name or PRJ reference…" value={draft} maxLength={80}
+        placeholder="Project name or number…" value={draft} maxLength={80}
         onChange={event => changeFilter(setDraft, event.target.value)} />
       {workspace.can('clients.view') && <ReferenceSelect path={`${workspace.base}/clients`} label="Client filter" compact
         value={clientId} emptyLabel="All clients" onChange={value => changeFilter(setClientId, value)} query={{ state: 'all' }}

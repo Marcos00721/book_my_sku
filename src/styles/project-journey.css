@@ -77,7 +77,7 @@
 @media (max-width: 760px) {
   .journey-stepper { padding: var(--space-sm) var(--space-xs); }
   .journey-step-short { display: none; }
-  .journey-step-label { font-size: .75rem; }
+  .journey-step-label { font-size: .75rem; line-height: 1.25; white-space: normal; }
   .journey-step button { padding-inline: 0; }
   .journey-dot { width: 1.875rem; height: 1.875rem; font-size: .8125rem; }
   .journey-step:not(:last-child)::after { top: calc(var(--space-xs) + .9375rem - 1px); left: calc(50% + 1.125rem); right: calc(-50% + 1.125rem); }

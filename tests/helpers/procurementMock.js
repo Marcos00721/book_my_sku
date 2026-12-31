@@ -70,6 +70,19 @@ function enrichDrafts(drafts, intent) {
   }))
 }
 
+// Where every line of the issued orders stands, from the events recorded so far.
+function progressOf(state) {
+  const total = (lineId, kind) => (state.events || []).filter(event => event.lineId === lineId && event.kind === kind).reduce((sum, event) => sum + Number(event.quantityEach), 0)
+  return {
+    versions: state.issuedPOs.map(po => ({ poId: po.id, revision: String((state.events || []).length) })),
+    entries: state.issuedPOs.flatMap(po => (state.plan.drafts.find(draft => draft.id === po.draftId)?.lines || []).map(line => ({
+      poId: po.id, lineId: line.id, quantityEach: String(line.quantityEach), destination: { method: 'ship' },
+      shippedEach: String(total(line.id, 'shipment')), outstandingUsableEach: String(line.quantityEach - total(line.id, 'receipt')),
+      supplierResponses: total(line.id, 'acknowledgement') ? [{ response: 'accepted' }] : [],
+    }))),
+  }
+}
+
 /**
  * Options:
  *   owner        the signed-in person is the workspace Owner (default true)
@@ -77,11 +90,12 @@ function enrichDrafts(drafts, intent) {
  *   olderServer  a server from before one-step saves, starting values and stored PO PDFs
  *   teamPos      the team may withdraw purchase orders (PROJECT_PO_HANDLERS_ENABLED)
  *   pdfState     how far the PDF got when the PO was issued: ready | pending | unavailable
+ *   tracking     the server tells who may do what and follows each order (confirmed, shipped, received)
  *   mailAccount  the person has an email account to send from
  */
-export async function mockProcurementApi(page, { owner = true, suggestions = null, olderServer = false, teamPos = false, pdfState = 'ready', mailAccount = false } = {}) {
+export async function mockProcurementApi(page, { owner = true, suggestions = null, olderServer = false, teamPos = false, pdfState = 'ready', mailAccount = false, tracking = false } = {}) {
   const requests = []
-  const state = { plan: null, attention: null, costDraft: null, issuedPOs: [], mailDraft: null }
+  const state = { plan: null, attention: null, unusual: false, costDraft: null, issuedPOs: [], mailDraft: null }
   await mockSignedIn(page)
   if (mailAccount) await page.addInitScript(({ key, value }) => localStorage.setItem(key, value),
     { key: `bms.mail.senders.${orgId}`, value: JSON.stringify({ [connectionId]: [senderId] }) })
@@ -154,13 +168,25 @@ export async function mockProcurementApi(page, { owner = true, suggestions = nul
     }
     if (path === `${orderUrl}/procurement-plan` && method === 'POST' && body.action === 'issue_pos') {
       const po = { id: poId, draftId: body.issue.approvals[0].draftId, documentNumber: 'PO-0123456789ABCDEF', status: 'approved_not_sent',
-        issuedAt: '2026-12-05T09:00:00.000Z', quantities: [], document: { vendor: { name: 'Shirt Co' }, totals: { reviewedCostTotal: '215.00' } } }
+        issuedAt: '2026-12-05T09:00:00.000Z', quantities: [], ...(tracking ? { displayStatus: 'issued', supplierEmail: { state: 'provider_accepted' }, allowedActions: {
+          withdraw: { permission: 'allowed', writeAccess: 'allowed', readiness: 'blocked', mode: 'review_confirm' },
+          recordProgress: { permission: 'allowed', writeAccess: 'allowed', readiness: 'ready', mode: 'direct_or_review' },
+        } } : {}), document: { vendor: { name: 'Shirt Co' }, totals: { reviewedCostTotal: '215.00' } } }
       state.issuedPOs.push(po)
       return reply({ issuedPOs: [po], ...(olderServer ? {} : { documents: [{ poId, state: pdfState, code: pdfState === 'ready' ? null : 'PO_PDF_NOT_READY' }] }) })
     }
     if (path === `${orderUrl}/procurement-plan` && method === 'POST' && body.action === 'withdraw_pos') {
       state.issuedPOs = state.issuedPOs.map(po => body.withdrawal.poIds.includes(po.id) ? { ...po, status: 'withdrawn' } : po)
       return reply({ withdrawnPOs: [] })
+    }
+    if (path === `${orderUrl}/procurement-review` && body.progress) return reply({ progress: { reviewDigest: 'g'.repeat(64) } })
+    if (path === `${orderUrl}/procurement-plan` && method === 'POST' && body.action === 'record_progress') {
+      if (state.unusual && !body.expectedReviewDigest) return refuse(409, 'PO_PROGRESS_REVIEW_REQUIRED')
+      const { kind } = body.progress.changes[0].event
+      const next = { acknowledgement: 'supplier_confirmed', shipment: 'shipped', receipt: 'received' }[kind]
+      state.issuedPOs = state.issuedPOs.map(po => ({ ...po, displayStatus: next }))
+      state.events = [...(state.events || []), ...body.progress.changes.map(change => change.event)]
+      return reply({ effect: 'operational_evidence_only', events: [] })
     }
     if (path === `${orderUrl}/procurement-plan` && method === 'POST' && body.action === 'prepare_po_documents') return reply({ documents: [{
       artifactId, readiness: 'ready', retryAllowed: false, filename: 'PO-0123456789ABCDEF.pdf',
@@ -190,11 +216,7 @@ export async function mockProcurementApi(page, { owner = true, suggestions = nul
       if (body.steps) return reply(flatReview(body))
       return reply({ source, blockers: [], groups: [] })
     }
-    if (path === `${orderUrl}/procurement-plan` && method === 'POST' && ['apply', 'inspect'].includes(body.action)) {
-      if (body.action === 'inspect') {
-        state.attention = { state: 'review_needed', blockers: [] }
-        return reply({ planId: 'plan1', revision: state.plan.revision, attention: state.attention })
-      }
+    if (path === `${orderUrl}/procurement-plan` && method === 'POST' && body.action === 'apply') {
       if (olderServer && !body.expectedReviewDigest) return refuse(400, 'VALIDATION_ERROR')
       const revision = (state.plan?.revision ?? 0) + 1
       state.plan = { id: 'plan1', revision, currentRevision: revision, intent: body.intent, drafts: enrichDrafts(body.drafts, body.intent), review: flatReview(body.intent), blockers: [], savedAt: '2026-12-04T12:30:00.000Z' }
@@ -208,6 +230,7 @@ export async function mockProcurementApi(page, { owner = true, suggestions = nul
       // Cost prices are the Owner's; the team still sees which purchase orders exist.
       const issuedPOs = owner ? state.issuedPOs : state.issuedPOs.map(po => ({ ...po, document: { vendor: po.document.vendor } }))
       return reply({ plan: state.plan, attention: state.attention, costDraft: owner ? state.costDraft : null, issuedPOs, purchaseAuthorized: false,
+        ...(tracking ? { operationalProgress: progressOf(state) } : {}),
         ...(wantsSuggestions && suggestions ? { suggestions } : {}) })
     }
 

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { openProjectStep } from './helpers/projectSteps'
 import { mailDraftId, mockProcurementApi, orderUrl, orgId, poId, reference } from './helpers/procurementMock'
 
-// Costs, issuing, PDF, email and withdrawing purchase orders, against a mocked API.
+// Placing, sending, following and withdrawing purchase orders, against a mocked API.
 
 const poNumber = 'PO-0123456789ABCDEF'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -14,55 +14,41 @@ function trackConsoleErrors(page) {
   return errors
 }
 
-// Open the order and save a simple plan (two POs: products and decoration).
-async function savePlan(page) {
-  await openProjectStep(page, reference, 'Approval')
-  await page.getByRole('button', { name: /SO-ZX81QW55/ }).click()
-  await page.getByRole('button', { name: 'Create plan' }).click()
+// Open the step and split the order into its two purchase orders (products and decoration).
+async function createOrders(page) {
+  await openProjectStep(page, reference, 'Purchase orders')
   await page.getByLabel('Supplier ships on').fill('2026-12-10')
   await page.getByLabel('Decorator ships on').fill('2026-12-14')
-  await page.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Purchasing plan saved.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create purchase orders' }).click()
+  await expect(page.locator('.po-row').first()).toBeVisible()
 }
 
-// One total per line; on the first PO tax is not charged and freight is 15.
-async function fillCosts(page) {
-  await expect(page.getByRole('heading', { name: /Costs & purchase orders/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Add costs' }).click()
-  const amounts = page.getByRole('textbox', { name: /^Line total for/ })
-  await expect(amounts).toHaveCount(4)
-  for (const [index, value] of ['200', '100', '60.5', '30'].entries()) await amounts.nth(index).fill(value)
-  const firstPo = page.locator('.owner-purchasing .po-card').first()
-  await firstPo.getByRole('button', { name: 'Tax choice' }).click()
-  await page.getByRole('option', { name: 'Not charged' }).click()
-  await firstPo.getByRole('textbox', { name: 'Tax note' }).fill('Tax exempt')
-  await firstPo.getByRole('button', { name: 'Freight choice' }).click()
-  await page.getByRole('option', { name: 'Amount' }).click()
-  await firstPo.getByRole('textbox', { name: 'Freight amount (USD)' }).fill('15')
-  return firstPo
+const row = (page, text) => page.locator('.po-row').filter({ hasText: text })
+
+// What the products cost: two lines, freight 15 and no tax.
+async function openOrder(page, { payment = true } = {}) {
+  await page.getByRole('button', { name: 'Order from Shirt Co' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Order from Shirt Co' })
+  await expect(dialog.getByText('Supplier address: 1 Supplier St, Los Angeles')).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Cost of Crew tee Red' }).fill('200')
+  await dialog.getByRole('textbox', { name: 'Cost of Crew tee Blue' }).fill('100')
+  await dialog.getByRole('textbox', { name: 'Freight' }).fill('15')
+  await expect(dialog.locator('.po-order-total')).toContainText('$315.00')
+  await dialog.getByLabel('Supplier terms').click()
+  await page.getByRole('option', { name: 'Net 30' }).click()
+  if (payment) await dialog.getByText('On credit terms').click()
+  return dialog
 }
 
-async function saveCosts(page) {
-  await fillCosts(page)
-  await page.getByRole('button', { name: 'Save costs' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Costs saved.' })).toBeVisible()
+async function placeOrder(page, options) {
+  const dialog = await openOrder(page, options)
+  await dialog.getByRole('button', { name: 'Place order' }).click()
+  await expect(page.getByRole('status').filter({ hasText: `${poNumber} is ready. Now send it to Shirt Co.` })).toBeVisible()
 }
 
-// Issue the products PO. `funding` is asked only when the costs hold no payment approval.
-async function issuePo(page, { funding = true } = {}) {
-  await page.getByRole('button', { name: 'Issue PO' }).first().click()
-  const dialog = page.getByRole('dialog', { name: /Issue purchase order/ })
-  await expect(dialog.getByRole('textbox', { name: 'Address line 1' })).toHaveValue('1 Supplier St')
-  await dialog.getByRole('textbox', { name: 'Supplier terms' }).fill('Net 30')
-  if (funding) {
-    await dialog.getByRole('button', { name: 'Funding', exact: true }).click()
-    await page.getByRole('option', { name: 'On credit terms (reviewed)' }).click()
-    await dialog.getByRole('textbox', { name: 'Payment note' }).fill('Credit account reviewed')
-  }
-  await dialog.getByRole('button', { name: 'Review', exact: true }).click()
-  await expect(dialog.getByText('$215.00')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Issue PO' }).click()
-  await expect(page.getByRole('status').filter({ hasText: `Purchase order ${poNumber} issued.` })).toBeVisible()
+async function openWithdraw(page) {
+  await row(page, poNumber).getByRole('button', { name: /^More/ }).click()
+  await page.getByRole('menuitem', { name: 'Withdraw order' }).click()
 }
 
 const lastPost = (requests, predicate) => requests.filter(item => item.method === 'POST' && item.path.startsWith(orderUrl) && predicate(item.body || {})).at(-1)
@@ -71,35 +57,30 @@ const issuedPo = {
   document: { vendor: { name: 'Shirt Co' }, totals: { reviewedCostTotal: '215.00' } },
 }
 
-test('the owner adds costs, issues a PO, downloads its PDF and withdraws it', async ({ page }) => {
+test('the owner places an order in one go, downloads its PDF and withdraws it', async ({ page }) => {
   const errors = trackConsoleErrors(page)
   const { requests } = await mockProcurementApi(page)
-  await savePlan(page)
+  await createOrders(page)
+  await placeOrder(page)
 
-  // Costs: one click saves them. Nothing is reviewed first.
-  await saveCosts(page)
-  expect(requests.some(item => item.body?.costReview && item.path.endsWith('/procurement-review'))).toBe(false)
-  const saved = lastPost(requests, body => body.action === 'save_costs').body
-  expect(saved).toMatchObject({ expectedPlanRevision: 1, expectedCostRevision: 0 })
-  expect(saved).not.toHaveProperty('expectedReviewDigest')
-  const firstDraft = saved.costReview.drafts[0]
-  expect(firstDraft.lineCosts.map(item => item.charge)).toEqual([{ kind: 'supplied_amount', amount: '200.00' }, { kind: 'supplied_amount', amount: '100.00' }])
-  expect(firstDraft.tax).toEqual({ kind: 'explicitly_excluded', explanation: 'Tax exempt' })
-  expect(firstDraft.freight).toEqual({ kind: 'supplied_amount', amount: '15.00' })
-  expect(firstDraft).not.toHaveProperty('fundingApproval')
-  expect(saved.costReview.drafts[1].lineCosts[0].charge).toEqual({ kind: 'supplied_amount', amount: '60.50' })
-
-  // Issue the products PO; the supplier address is pre-filled from its ordering address.
-  await issuePo(page)
-  // Issuing made the PDF too, and the message says so.
-  await expect(page.getByRole('status').filter({ hasText: 'Its PDF is ready to download.' })).toBeVisible()
+  // One click saved the costs, checked the order and placed it.
+  const saves = requests.filter(item => item.body?.action === 'save_costs').map(item => item.body)
+  expect(saves).toHaveLength(1)
+  expect(saves[0]).toMatchObject({ expectedPlanRevision: 1, expectedCostRevision: 0 })
+  expect(saves[0]).not.toHaveProperty('expectedReviewDigest')
+  const [products, decoration] = saves[0].costReview.drafts
+  expect(products.lineCosts.map(item => item.charge)).toEqual([{ kind: 'supplied_amount', amount: '200.00' }, { kind: 'supplied_amount', amount: '100.00' }])
+  expect(products.tax).toEqual({ kind: 'explicitly_excluded', explanation: 'Not charged on this order' })
+  expect(products.freight).toEqual({ kind: 'supplied_amount', amount: '15.00' })
+  // The other supplier's order is still open: its costs stay unknown.
+  expect(decoration.tax).toEqual({ kind: 'unknown' })
   const issue = lastPost(requests, body => body.action === 'issue_pos').body
   expect(issue).toMatchObject({ expectedPlanRevision: 1, expectedReviewDigest: 'i'.repeat(64), issue: { expectedCostRevision: 1 } })
-  expect(issue.issue.approvals[0]).toMatchObject({
+  expect(issue.issue.approvals).toEqual([{
+    draftId: products.draftId, supplierTerms: 'Net 30', funding: 'credit_terms_reviewed', proof: 'not_applicable', supplierSupportsHold: false,
     vendorBusinessAddress: { line1: '1 Supplier St', city: 'Los Angeles', region: 'California', stateCode: 'US-CA', postalCode: '90001', country: 'US' },
-    supplierTerms: 'Net 30', funding: 'credit_terms_reviewed', fundingReference: 'Credit account reviewed', proof: 'not_applicable', supplierSupportsHold: false,
-  })
-  expect(issue.issue.approvals[0].vendorBusinessAddress).not.toHaveProperty('line2')
+  }])
+  await expect(page.getByRole('navigation', { name: 'Project progress' })).toContainText('1 of 2 ordered')
 
   // PDF: it exists already, so one read finds it and the file downloads. Nothing is made again.
   const downloadPromise = page.waitForEvent('download')
@@ -107,14 +88,12 @@ test('the owner adds costs, issues a PO, downloads its PDF and withdraws it', as
   expect((await downloadPromise).suggestedFilename()).toBe(`${poNumber}.pdf`)
   const pdfRead = requests.find(item => item.method === 'GET' && item.query.get('includePoDocuments'))
   expect(pdfRead.query.getAll('documentIds')).toEqual([poId])
-  expect(requests.some(item => item.query?.get('documentView'))).toBe(false)
   expect(lastPost(requests, body => body.action === 'prepare_po_documents')).toBeUndefined()
-
   // No email account on this person: no email button.
   await expect(page.getByRole('button', { name: 'Email to supplier' })).toHaveCount(0)
 
   // Withdraw needs a reason and confirmation that nothing was sent.
-  await page.getByRole('button', { name: 'Withdraw' }).click()
+  await openWithdraw(page)
   const withdraw = page.getByRole('dialog', { name: `Withdraw ${poNumber}?` })
   await withdraw.getByRole('textbox', { name: 'Reason' }).fill('Supplier can’t meet the date')
   await withdraw.getByRole('button', { name: 'Withdraw PO' }).click()
@@ -127,55 +106,71 @@ test('the owner adds costs, issues a PO, downloads its PDF and withdraws it', as
     withdrawal: { poIds: [poId], reason: 'Supplier can’t meet the date', noExternalSubmission: true },
   })
   await expect(page.getByText('Withdrawn', { exact: true })).toBeVisible()
+
+  // Ordering again moves the items to a new purchase order and keeps the costs.
+  await page.getByRole('button', { name: 'Order again' }).click()
+  const again = page.getByRole('dialog', { name: 'Order from Shirt Co' })
+  await expect(again.getByRole('textbox', { name: 'Cost of Crew tee Red' })).toHaveValue('200.00')
+  await expect(again.getByRole('textbox', { name: 'Freight' })).toHaveValue('15.00')
+  const plan = lastPost(requests, body => body.action === 'apply').body
+  expect(plan.expectedPlanRevision).toBe(1)
+  expect(plan.drafts.find(draft => draft.id === products.draftId).lines).toEqual([])
+  const moved = plan.drafts.at(-1)
+  expect(moved.id).not.toBe(products.draftId)
+  expect(moved.lines).toHaveLength(2)
+  expect(moved.lines.some(line => products.lineCosts.some(cost => cost.lineId === line.id))).toBe(false)
+  await expect(page.getByText('Withdrawn orders (1)')).toBeVisible()
   expect(errors).toEqual([])
 })
 
-test('a payment approval is checked once with the costs, and issuing does not ask again', async ({ page }) => {
+test('the order form says what is missing next to each field, before asking the server', async ({ page }) => {
   const { requests } = await mockProcurementApi(page)
-  await savePlan(page)
-  const firstPo = await fillCosts(page)
-  await firstPo.getByRole('button', { name: /^Payment approval/ }).click()
-  await page.getByRole('option', { name: 'On credit terms (reviewed)' }).click()
-  await firstPo.getByRole('textbox', { name: 'Payment note' }).fill('Credit account reviewed')
+  await createOrders(page)
+  await page.getByRole('button', { name: 'Order from Print Partner' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Order from Print Partner' })
+  await dialog.getByRole('button', { name: 'Place order' }).click()
+  await expect(dialog.getByText('Add the cost. Use 0 if it’s free.')).toHaveCount(2)
+  await expect(dialog.getByText('Choose how this order is paid for.')).toBeVisible()
+  await expect(dialog.getByText('Choose where the artwork proof stands.')).toBeVisible()
+  await expect(dialog.getByText('Choose the supplier’s payment terms.')).toBeVisible()
+  // Terms that are not in the list can be typed.
+  await dialog.getByLabel('Supplier terms').click()
+  await page.getByRole('option', { name: 'Other terms…' }).click()
+  await dialog.getByRole('button', { name: 'Place order' }).click()
+  await expect(dialog.getByText('Type the supplier’s payment terms.')).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Other terms' }).fill('50% deposit')
+  await expect(dialog.getByText('Type the supplier’s payment terms.')).toBeHidden()
+  expect(requests.some(item => item.body?.costReview || item.body?.issue)).toBe(false)
+})
 
-  // The first click is refused for the approval alone: it is shown to check, then saved.
-  await page.getByRole('button', { name: 'Save costs' }).click()
-  await expect(page.getByText('Check the payment approval, then save.')).toBeVisible()
-  await expect(page.locator('.quote-callout').filter({ hasText: 'Check the payment approval' })).toContainText('On credit terms (reviewed) · Credit account reviewed')
-  await expect(page.getByText('Known cost of all purchase orders')).toBeVisible()
-  await page.getByRole('button', { name: 'Approve and save' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Costs saved.' })).toBeVisible()
-  const saves = requests.filter(item => item.body?.action === 'save_costs').map(item => item.body)
-  expect(saves).toHaveLength(2)
-  expect(saves[0]).not.toHaveProperty('expectedReviewDigest')
-  expect(saves[1].expectedReviewDigest).toBe('c'.repeat(64))
-  expect(saves[1].costReview).toEqual(saves[0].costReview)
-  expect(saves[1].costReview.drafts[0].fundingApproval).toEqual({ kind: 'credit_terms_reviewed', reference: 'Credit account reviewed' })
-
-  // Issuing shows the saved approval and sends no payment choice of its own.
-  await page.getByRole('button', { name: 'Issue PO' }).first().click()
-  const dialog = page.getByRole('dialog', { name: /Issue purchase order/ })
-  const approved = dialog.getByRole('region', { name: 'Payment approved in the costs' })
-  await expect(approved).toContainText('On credit terms (reviewed)')
-  await expect(approved).toContainText('Credit account reviewed')
-  await expect(dialog.getByRole('button', { name: 'Funding', exact: true })).toHaveCount(0)
-  await expect(dialog.getByRole('textbox', { name: 'Payment note' })).toHaveCount(0)
-  await dialog.getByRole('textbox', { name: 'Supplier terms' }).fill('Net 30')
-  await dialog.getByRole('button', { name: 'Review', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Issue PO' }).click()
-  await expect(page.getByRole('status').filter({ hasText: `Purchase order ${poNumber} issued.` })).toBeVisible()
-  const approval = lastPost(requests, body => body.action === 'issue_pos').body.issue.approvals[0]
-  expect(approval).not.toHaveProperty('funding')
-  expect(approval).not.toHaveProperty('fundingReference')
+test('an unclear answer is repeated exactly, so nothing is ordered twice', async ({ page }) => {
+  const { requests } = await mockProcurementApi(page)
+  await createOrders(page)
+  let lost = 1
+  await page.route(`**${orderUrl}/procurement-plan`, route => {
+    if (route.request().method() === 'POST' && route.request().postDataJSON().action === 'issue_pos' && lost) {
+      lost -= 1
+      requests.push({ method: 'POST', path: orderUrl, body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] })
+      return route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Try later' } } })
+    }
+    return route.fallback()
+  })
+  const dialog = await openOrder(page)
+  await dialog.getByRole('button', { name: 'Place order' }).click()
+  await expect(dialog.getByText('nothing is ordered twice')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('status').filter({ hasText: `${poNumber} is ready.` })).toBeVisible()
+  const issues = requests.filter(item => item.body?.action === 'issue_pos')
+  expect(issues).toHaveLength(2)
+  expect(issues[1].body).toEqual(issues[0].body)
+  expect(issues[1].key).toBe(issues[0].key)
+  expect(requests.filter(item => item.body?.action === 'save_costs')).toHaveLength(1)
 })
 
 test('a PDF that was not finished when the PO was issued is finished on download', async ({ page }) => {
   const { requests } = await mockProcurementApi(page, { pdfState: 'pending' })
-  await savePlan(page)
-  await saveCosts(page)
-  await issuePo(page)
-  await expect(page.getByRole('status').filter({ hasText: 'Its PDF isn’t finished yet: press “PDF” to finish it.' })).toBeVisible()
-
+  await createOrders(page)
+  await placeOrder(page)
   // Print view hashes → prepare → authenticated download.
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: `Download PDF for ${poNumber}` }).click()
@@ -185,32 +180,59 @@ test('a PDF that was not finished when the PO was issued is finished on download
   }])
 })
 
-test('a server from before one-step saving still saves costs and makes the PDF', async ({ page }) => {
+test('a server from before one-step saving still places the order with one click', async ({ page }) => {
   const { requests } = await mockProcurementApi(page, { olderServer: true })
-  await savePlan(page)
-  await fillCosts(page)
-  // It wants a check first: the totals show, and the same button then saves.
-  await page.getByRole('button', { name: 'Save costs' }).click()
-  await expect(page.getByText('Known cost of all purchase orders')).toBeVisible()
-  await expect(page.getByText('Check the payment approval')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Save costs' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Costs saved.' })).toBeVisible()
+  await createOrders(page)
+  await placeOrder(page)
+  // It wants a check before saving costs: we ask for it and save again, without bothering the user.
   expect(lastPost(requests, body => body.action === 'save_costs').body.expectedReviewDigest).toBe('c'.repeat(64))
-
-  await issuePo(page)
-  await expect(page.getByRole('status').filter({ hasText: 'Its PDF' })).toHaveCount(0)
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: `Download PDF for ${poNumber}` }).click()
   expect((await downloadPromise).suggestedFilename()).toBe(`${poNumber}.pdf`)
-  expect(lastPost(requests, body => body.action === 'prepare_po_documents').body.documents).toHaveLength(1)
+})
+
+test('an order is followed from confirmed to received, one button at a time', async ({ page }) => {
+  const { requests, state } = await mockProcurementApi(page, { tracking: true })
+  await createOrders(page)
+  await placeOrder(page)
+  const order = row(page, poNumber)
+  await order.getByRole('button', { name: 'Mark as confirmed' }).click()
+  const confirmed = page.getByRole('dialog', { name: `Supplier confirmed · ${poNumber}` })
+  await expect(confirmed.getByRole('textbox', { name: 'Who confirmed?' })).toHaveValue('Shirt Co')
+  await confirmed.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(confirmed.getByText('Add a short note.')).toBeVisible()
+  await confirmed.getByRole('textbox', { name: 'How do you know?' }).fill('Email from Sam')
+  await confirmed.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(order).toContainText('Confirmed')
+  const progress = lastPost(requests, body => body.action === 'record_progress').body
+  expect(progress).not.toHaveProperty('expectedReviewDigest')
+  expect(progress.progress.expectedVersions).toEqual([{ poId, revision: '0' }])
+  expect(progress.progress.changes[0]).toMatchObject({ mode: 'record', event: { poId, kind: 'acknowledgement', response: 'accepted', quantityEach: '100', party: 'Shirt Co', reference: 'Email from Sam' } })
+
+  // Unusual news (late, partial) is looked at twice.
+  state.unusual = true
+  await order.getByRole('button', { name: 'Mark as shipped' }).click()
+  const shipped = page.getByRole('dialog', { name: `Goods shipped · ${poNumber}` })
+  await shipped.getByRole('textbox', { name: 'How do you know?' }).fill('Shipping email')
+  await shipped.getByRole('textbox', { name: 'Tracking number' }).fill('1Z999')
+  await shipped.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(shipped.getByText('This is unusual')).toBeVisible()
+  await shipped.getByRole('button', { name: 'Continue' }).click()
+  await shipped.getByRole('button', { name: 'Save anyway' }).click()
+  await expect(order).toContainText('Shipped')
+  expect(lastPost(requests, body => body.action === 'record_progress').body).toMatchObject({ expectedReviewDigest: 'g'.repeat(64),
+    progress: { changes: [{ event: { kind: 'shipment', tracking: '1Z999' } }, { event: { kind: 'shipment' } }] } })
+  await expect(order.getByRole('button', { name: 'Mark as received' })).toBeVisible()
+  // The server says this one can't be withdrawn: it isn't offered.
+  await order.getByRole('button', { name: /^More/ }).click()
+  await expect(page.getByRole('menuitem', { name: 'Withdraw order' })).toHaveCount(0)
 })
 
 test('the owner emails an issued PO to the supplier from a ready draft', async ({ page }) => {
   const errors = trackConsoleErrors(page)
   const { requests } = await mockProcurementApi(page, { mailAccount: true })
-  await savePlan(page)
-  await saveCosts(page)
-  await issuePo(page)
+  await createOrders(page)
+  await placeOrder(page)
 
   // One request fills the email: who it goes to, the text and the PDF.
   await page.getByRole('button', { name: 'Email to supplier' }).click()
@@ -237,45 +259,46 @@ test('the owner emails an issued PO to the supplier from a ready draft', async (
   expect(errors).toEqual([])
 })
 
-test('people who are not the Owner never see costs or purchase orders', async ({ page }) => {
+test('people who are not the Owner see the orders without costs, and can’t place them', async ({ page }) => {
   const { requests } = await mockProcurementApi(page, { owner: false })
-  await savePlan(page)
-  await expect(page.locator('.po-card')).toHaveCount(2)
-  await expect(page.getByRole('heading', { name: /Costs & purchase orders/ })).toHaveCount(0)
+  await createOrders(page)
+  await expect(page.locator('.po-row')).toHaveCount(2)
+  await expect(page.getByText('The workspace owner places these orders')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Order from/ })).toHaveCount(0)
   expect(requests.some(item => item.query?.get('includeCosts'))).toBe(false)
 })
 
 test('the team can withdraw a PO that was never sent, without prices, PDF or email', async ({ page }) => {
   const { requests, state } = await mockProcurementApi(page, { owner: false, teamPos: true, mailAccount: true })
   state.issuedPOs.push(issuedPo)
-  await savePlan(page)
-  const row = page.locator('.issued-po').filter({ hasText: poNumber })
-  await expect(row).toContainText('Shirt Co')
-  await expect(row).not.toContainText('$')
-  await expect(row.getByRole('button', { name: `Download PDF for ${poNumber}` })).toHaveCount(0)
-  await expect(row.getByRole('button', { name: 'Email to supplier' })).toHaveCount(0)
+  await createOrders(page)
+  const order = row(page, poNumber)
+  await expect(order).toContainText('Shirt Co')
+  await expect(order).not.toContainText('$')
+  await expect(order.getByRole('button', { name: `Download PDF for ${poNumber}` })).toHaveCount(0)
+  await expect(order.getByRole('button', { name: 'Email to supplier' })).toHaveCount(0)
 
-  await row.getByRole('button', { name: 'Withdraw' }).click()
+  await openWithdraw(page)
   const withdraw = page.getByRole('dialog', { name: `Withdraw ${poNumber}?` })
   await withdraw.getByRole('textbox', { name: 'Reason' }).fill('Ordered by mistake')
   await withdraw.getByRole('checkbox').check()
   await withdraw.getByRole('button', { name: 'Withdraw PO' }).click()
   await expect(page.getByRole('status').filter({ hasText: `${poNumber} withdrawn.` })).toBeVisible()
   expect(lastPost(requests, body => body.action === 'withdraw_pos').body.withdrawal).toEqual({ poIds: [poId], reason: 'Ordered by mistake', noExternalSubmission: true })
-  await expect(page.getByText('Withdrawn', { exact: true })).toBeVisible()
+  await expect(page.getByText('Withdrawn orders (1)')).toBeVisible()
 })
 
 test('where only the Owner handles POs, the team is told so and the button goes away', async ({ page }) => {
   const { requests, state } = await mockProcurementApi(page, { owner: false })
   state.issuedPOs.push(issuedPo)
-  await savePlan(page)
-  await page.getByRole('button', { name: 'Withdraw' }).click()
+  await createOrders(page)
+  await openWithdraw(page)
   const withdraw = page.getByRole('dialog', { name: `Withdraw ${poNumber}?` })
   await withdraw.getByRole('textbox', { name: 'Reason' }).fill('Ordered by mistake')
   await withdraw.getByRole('checkbox').check()
   await withdraw.getByRole('button', { name: 'Withdraw PO' }).click()
   await expect(page.getByText('Only the workspace owner can withdraw purchase orders in this workspace.')).toBeVisible()
   await expect(withdraw).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Withdraw' })).toHaveCount(0)
+  await expect(row(page, poNumber).getByRole('button', { name: /^More/ })).toHaveCount(0)
   expect(requests.some(item => item.body?.action === 'withdraw_pos')).toBe(false)
 })

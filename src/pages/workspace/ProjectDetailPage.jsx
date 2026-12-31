@@ -19,7 +19,8 @@ import { TextLink } from '../../components/common/TextLink'
 import { Action, CursorPager, Empty, ErrorNotice, ListSkeleton, Loading, PermissionDenied, StickyPageChrome } from '../../components/workspace/Elements'
 import '../../styles/projects.css'
 
-const PROJECT_REFERENCE = /^PRJ-[0-9A-HJKMNP-TV-Z]{8}$/
+// "1001" for new projects, "PRJ-7K9M2X4A" for older ones.
+const PROJECT_REFERENCE = /^(?:[1-9]\d{0,14}|PRJ-[0-9A-HJKMNP-TV-Z]{8})$/
 
 export function ProjectDetailPage() {
   const workspace = useWorkspace()

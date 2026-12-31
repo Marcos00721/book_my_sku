@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Eye, FileCheck2, Info, Save } from "lucide-react";
+import { AlertTriangle, Eye, FileCheck2, Info, Mail, Save } from "lucide-react";
 import { useWorkspace } from "../../../hooks/WorkspaceContext";
 import { useMutation } from "../../../hooks/useMutation";
 import { useResource } from "../../../hooks/useResource";
@@ -25,7 +25,8 @@ import { useUnsavedChanges } from "../journey/journeyGuard";
 import { quoteIsOutdated } from "../journey/journeySteps";
 import { draftDecoration, isBlankDraft } from "./quoteHelpers";
 import { HistoryPanel } from "./HistoryPanel";
-import { IssuedQuoteCard } from "./IssuedQuoteCard";
+import { ApprovalLink } from "./ApprovalLink";
+import { QuoteCard } from "./QuoteCard";
 import { QuoteDocument } from "./QuoteDocument";
 import { formatMoney, sumMoney } from "./money";
 import {
@@ -46,7 +47,7 @@ const DEFAULT_VALID_DAYS = 30;
 /**
  * Client details, tax, delivery and terms; then preview and finalize ("issue") the quote.
  * After that the quote can be downloaded as a PDF or emailed to the client.
- * `ordered`: the client approved it, so the quote is only shown.
+ * `approval`: the client's answer (see QuoteCard).
  */
 export function CustomerQuoteStep({
   reference,
@@ -58,11 +59,10 @@ export function CustomerQuoteStep({
   draftReady,
   quoteData,
   canEdit,
-  ordered,
+  approval,
   saved,
   refreshQuote,
   goToProducts,
-  goToOrders,
   goToEmail,
   revising = false,
 }) {
@@ -71,21 +71,34 @@ export function CustomerQuoteStep({
   const issued = quoteData.issued;
   // After finalizing, the form is hidden until the user chooses to make a new version.
   // It opens by itself when the products changed after the quote was made.
-  const outdated = !ordered && quoteIsOutdated(quoteData, draft);
+  const outdated = quoteIsOutdated(quoteData, draft);
   const [showForm, setShowForm] = useState(!issued || outdated);
 
   return (
     <section className="quote-step" aria-label="Customer quote">
       {issued && (
-        <IssuedQuoteCard
+        <QuoteCard
           reference={reference}
           quote={quote}
           issued={issued}
           canEdit={canEdit}
+          approval={approval}
           changed={saved}
-          goToOrders={goToOrders}
-          goToEmail={goToEmail}
-        />
+          change={canEdit && !showForm ? () => setShowForm(true) : null}
+          send={
+            goToEmail &&
+            workspace.can("mail.view") && (
+              <Action variant="secondary" onClick={goToEmail}>
+                <Mail size={16} aria-hidden="true" />
+                Email to client
+              </Action>
+            )
+          }
+        >
+          {quote.status === "active" && canEdit && !showForm && (
+            <ApprovalLink reference={reference} issued={issued} />
+          )}
+        </QuoteCard>
       )}
       {issued && outdated && draftReady && showForm && (
         <div className="quote-callout is-warning">
@@ -97,15 +110,7 @@ export function CustomerQuoteStep({
           </p>
         </div>
       )}
-      {issued && !showForm && canEdit && (
-        <div className="quote-step-actions">
-          <Action variant="secondary" onClick={() => setShowForm(true)}>
-            Make a new version
-          </Action>
-        </div>
-      )}
-
-      {!draftReady && !ordered && (showForm || !issued) && (
+      {!draftReady && (showForm || !issued) && (
         <div className="quote-callout is-warning">
           <AlertTriangle size={16} aria-hidden="true" />
           <p>

@@ -3,7 +3,7 @@
 // Everything here only describes and links: what a person may do is decided by the step itself.
 
 // Server section -> the step of the project that shows it.
-const stepOf = { products: 'products', draft: 'products', quotes: 'quote', sales_orders: 'approval', procurement: 'approval', invoices: 'invoice' }
+const stepOf = { products: 'products', draft: 'products', quotes: 'quote', sales_orders: 'quote', procurement: 'purchase', invoices: 'invoice' }
 
 // The server's reason codes in plain words. `tone` colors the link: 'warning' needs
 // the user, 'info' waits for someone else, '' is simply what comes next.
