@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Inbox, KeyRound, Mail, RefreshCw, Server, ShieldCheck, Unplug, UserPlus } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Inbox, KeyRound, Mail, RefreshCw, Server, ShieldCheck, Unplug, UserPlus } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
@@ -108,7 +108,6 @@ export function MailAccounts() {
   }
 
   return <div className="mail-page">
-    <Link className="app-link mail-back" to="/app/integrations"><ArrowLeft size={16} aria-hidden="true" />All integrations</Link>
     <SuccessNotice message={flash} onClose={clearFlash} />
     {handle && <OutlookConfirmDialog handle={handle} close={() => finishCompletion(null)} connected={finishCompletion} />}
     {returnedWithoutHandle && <p className="notice">There’s no Microsoft sign-in to finish. If you were connecting Outlook, start again below.</p>}

@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Check, CheckCircle2, CreditCard, ExternalLink, Info, Unplug } from 'lucide-react'
+import { Check, CheckCircle2, ExternalLink, Info, Unplug } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
@@ -13,6 +12,7 @@ import {
   startStripeConnection,
   stripeConnectionPath,
 } from '../../services/stripe'
+import { ProviderLogo } from './ProviderLogo'
 import '../../styles/sage.css'
 import '../../styles/stripe.css'
 
@@ -68,7 +68,6 @@ export function StripeConnection() {
   const setupIncomplete = connected && (data.chargesEnabled === false || data.payoutsEnabled === false)
 
   return <div className="sage-stack sage-connection-page">
-    <Link className="app-link sage-integrations-back" to="/app/integrations">All integrations</Link>
     <ErrorNotice error={resource.error} retry={resource.reload} />
     <ErrorNotice error={startError} />
     <ErrorNotice error={disconnect.error} />
@@ -77,10 +76,10 @@ export function StripeConnection() {
       {connected ? <>
         <div className="sage-account-summary">
           <div className="sage-account-heading">
-            <span className="sage-connected-icon"><CheckCircle2 size={24} aria-hidden="true" /></span>
+            <ProviderLogo provider="stripe" />
             <div>
-              <h2>Stripe is connected</h2>
-              <p>Card and ACH payments on this workspace’s invoices go to this Stripe account.</p>
+              <h2>Stripe is connected<CheckCircle2 size={20} aria-hidden="true" /></h2>
+              <p>Invoice payments go to this Stripe account.</p>
             </div>
           </div>
           <dl className="sage-account-facts stripe-account-facts">
@@ -97,7 +96,7 @@ export function StripeConnection() {
           {setupIncomplete && (
             <p className="stripe-setup-hint">
               <Info size={16} aria-hidden="true" />
-              <span>Stripe turns these on once it has everything it needs for this account. Finish any open steps in your Stripe Dashboard.</span>
+              <span>Stripe turns these on once it has everything it needs for this account. Finish any open steps in your <a className="app-link" href="https://dashboard.stripe.com/" target="_blank" rel="noreferrer">Stripe Dashboard</a>.</span>
             </p>
           )}
         </div>
@@ -107,15 +106,15 @@ export function StripeConnection() {
             <Unplug size={16} aria-hidden="true" />Disconnect
           </Action>
         </div>
-      </> : <>
-        <div className="sage-account-heading">
-          <span className="sage-setup-icon"><CreditCard size={24} aria-hidden="true" /></span>
-          <div>
-            <h2>Connect Stripe</h2>
-            <p>Connect the Stripe account that should receive card and ACH payments for this workspace’s invoices.</p>
+      </> : <div className="sage-connect-layout">
+        <div className="sage-connect-main">
+          <div className="sage-account-heading">
+            <ProviderLogo provider="stripe" />
+            <div>
+              <h2>Connect Stripe</h2>
+              <p>Let clients pay your invoices online. It takes three steps.</p>
+            </div>
           </div>
-        </div>
-        <div className="sage-connect-layout">
           <div className="stripe-connect-main">
             <ol className="stripe-steps">
               <li><strong>Sign in to Stripe</strong><span>Use an existing Stripe account or create a new one.</span></li>
@@ -129,13 +128,13 @@ export function StripeConnection() {
               </Action>
             </div>
           </div>
-          <aside className="sage-setup-help">
-            <h3>Good to know</h3>
-            <p>Clients pay on Stripe’s secure checkout page, by card or bank transfer (ACH).</p>
-            <p>Payments go to the connected Stripe account. You can disconnect at any time.</p>
-          </aside>
         </div>
-      </>}
+        <aside className="sage-setup-help">
+          <h3>Good to know</h3>
+          <p>Clients pay on Stripe’s secure checkout page, by card or bank transfer (ACH).</p>
+          <p>The money goes to your own Stripe account. You can disconnect at any time.</p>
+        </aside>
+      </div>}
     </section>
   </div>
 }
