@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AtSign, Check, Eye, EyeOff, Info, LockKeyhole, Mail, Reply, Server, ShieldCheck, Tag, UserRound } from 'lucide-react'
+import { AtSign, Check, Eye, EyeOff, Info, LockKeyhole, Reply, Server, ShieldCheck, Tag, UserRound } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useMutation } from '../../hooks/useMutation'
 import {
@@ -14,6 +14,7 @@ import {
   replaceSmtpRequest,
   smtpProfileIds,
 } from '../../services/mail'
+import { MicrosoftMark } from './MicrosoftMark'
 import { Action, Dialog, ErrorNotice, Field, Loading } from '../workspace/Elements'
 
 function MutationProblems({ mutation }) {
@@ -196,7 +197,7 @@ export function OutlookConfirmDialog({ handle, close, connected }) {
     {preview.error && <div className="dialog-footer"><Action onClick={dismiss}>Close</Action></div>}
     {mailbox && <div className="mail-form">
       <div className="mail-mailbox-preview">
-        <span className="mail-provider-icon is-outlook"><Mail size={22} aria-hidden="true" /></span>
+        <span className="mail-provider-icon"><MicrosoftMark /></span>
         <div>
           <strong>{mailbox.displayName || mailbox.address}</strong>
           <span>{mailbox.address}</span>

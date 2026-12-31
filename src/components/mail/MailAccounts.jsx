@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { CheckCircle2, Inbox, Mail, Plus, RefreshCw, Server, Unplug, UserPlus, KeyRound } from 'lucide-react'
+import { ArrowLeft, Inbox, KeyRound, Mail, RefreshCw, Server, ShieldCheck, Unplug, UserPlus } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
 import { useMutation } from '../../hooks/useMutation'
@@ -22,7 +22,8 @@ import { askConfirm } from '../common/confirm'
 import { Badge } from '../common/Badge'
 import { SuccessNotice } from '../projects/SuccessNotice'
 import { OutlookConfirmDialog, SenderDialog, SmtpAccountDialog } from './MailAccountDialogs'
-import { Action, Empty, ErrorNotice, ListSkeleton } from '../workspace/Elements'
+import { MicrosoftMark } from './MicrosoftMark'
+import { Action, ErrorNotice, ListSkeleton } from '../workspace/Elements'
 import '../../styles/projects.css'
 import '../../styles/mail.css'
 
@@ -49,6 +50,7 @@ export function MailAccounts() {
   const clearFlash = useCallback(() => setFlash(''), [])
 
   const items = resource.data?.items || []
+  const empty = Boolean(resource.data) && !items.length
   const canAdd = workspace.canWrite('mail.add')
   const canEdit = workspace.canWrite('mail.edit')
   const canDelete = workspace.canWrite('mail.delete')
@@ -106,70 +108,70 @@ export function MailAccounts() {
   }
 
   return <div className="mail-page">
-    <Link className="app-link sage-integrations-back" to="/app/integrations">All integrations</Link>
+    <Link className="app-link mail-back" to="/app/integrations"><ArrowLeft size={16} aria-hidden="true" />All integrations</Link>
     <SuccessNotice message={flash} onClose={clearFlash} />
     {handle && <OutlookConfirmDialog handle={handle} close={() => finishCompletion(null)} connected={finishCompletion} />}
     {returnedWithoutHandle && <p className="notice">There’s no Microsoft sign-in to finish. If you were connecting Outlook, start again below.</p>}
+    <ErrorNotice error={mailError(resource.error)} retry={resource.reload} />
     <ErrorNotice error={mailError(startError)} />
     <ErrorNotice error={mailError(disconnect.error)} />
     <ErrorNotice error={mailError(stopReplies.error)} />
 
-    <section className="mail-provider-grid" aria-label="Add an email account">
-      <article className="panel mail-provider-card">
-        <span className="mail-provider-icon is-outlook"><Mail size={22} aria-hidden="true" /></span>
-        <div>
-          <h2>Outlook (Microsoft 365)</h2>
-          <p className="muted">{graphPersonalProfileId
-            ? 'Sign in with your Microsoft work or school account.'
-            : 'Sign in with your Microsoft work or school account. Personal Outlook.com accounts aren’t supported yet.'}</p>
-        </div>
-        {canAdd && <Action disabled={Boolean(starting)} onClick={() => connectOutlook(null)}>
-          <Plus size={16} aria-hidden="true" />{starting === 'new' ? 'Opening Microsoft…' : 'Connect Outlook'}
-        </Action>}
-      </article>
-      {graphPersonalProfileId && <article className="panel mail-provider-card">
-        <span className="mail-provider-icon is-outlook"><Mail size={22} aria-hidden="true" /></span>
-        <div>
-          <h2>Personal Outlook</h2>
-          <p className="muted">Sign in with an Outlook.com, Hotmail or Live address.</p>
-        </div>
-        {canAdd && <Action variant="secondary" disabled={Boolean(starting)} onClick={() => connectOutlook(null, { personal: true })}>
-          <Plus size={16} aria-hidden="true" />{starting === 'new-personal' ? 'Opening Microsoft…' : 'Connect personal Outlook'}
-        </Action>}
-      </article>}
-      <article className="panel mail-provider-card">
-        <span className="mail-provider-icon"><Server size={22} aria-hidden="true" /></span>
-        <div>
-          <h2>SMTP</h2>
-          <p className="muted">Save the login for an approved mail server. Saved SMTP accounts can’t send yet.</p>
-        </div>
-        {canAdd && <Action variant="secondary" onClick={() => setDialog({ kind: 'smtp' })}>
-          <Plus size={16} aria-hidden="true" />Add SMTP account
-        </Action>}
-      </article>
-    </section>
-
-    <section className="panel mail-accounts-panel" aria-label="Your email accounts">
-      <div className="mail-section-heading">
+    {/* With no account yet, connecting one is the whole page. After that, the accounts come first. */}
+    {!empty && <section className="panel mail-panel" aria-label="Your email accounts">
+      <header className="mail-panel-head">
         <h2>Your accounts</h2>
-        <Action variant="text-button" onClick={resource.reload}><RefreshCw size={15} aria-hidden="true" />Refresh</Action>
-      </div>
-      <ErrorNotice error={mailError(resource.error)} retry={resource.reload} />
-      {resource.loading ? <ListSkeleton variant="list" label="Loading email accounts…" />
-        : resource.data && (items.length
-          ? <ul className="mail-account-list">{items.map((connection) => <ConnectionCard key={connection.id} connection={connection}
-              busy={Boolean(starting) || disconnect.pending || stopReplies.pending}
-              starting={starting === connection.id}
-              startingReplies={starting === `replies:${connection.id}`}
-              canEdit={canEdit} canAdd={canAdd} canDelete={canDelete}
-              reconnect={() => connectOutlook(connection)}
-              checkReplies={() => connectOutlook(connection, { replies: true })}
-              stopReplies={() => confirmStopReplies(connection)}
-              addSender={() => setDialog({ kind: 'sender', connection })}
-              replace={() => setDialog({ kind: 'replace', connection })}
-              remove={() => confirmDisconnect(connection)} />)}</ul>
-          : <Empty title="No email accounts yet" icon={<Mail size={22} aria-hidden="true" />}>Connect Outlook to start emailing clients from your projects.</Empty>)}
-    </section>
+        <button type="button" className="mail-icon-button" aria-label="Refresh accounts" onClick={resource.reload}><RefreshCw size={16} aria-hidden="true" /></button>
+      </header>
+      {resource.loading && !resource.data && <div className="mail-panel-loading"><ListSkeleton variant="list" rows={2} label="Loading email accounts…" /></div>}
+      {resource.error && !resource.data && <p className="muted mail-panel-loading">We couldn’t load your accounts. Use the refresh button to try again.</p>}
+      {items.length > 0 && <ul className="mail-account-list">{items.map((connection) => <ConnectionCard key={connection.id} connection={connection}
+        busy={Boolean(starting) || disconnect.pending || stopReplies.pending}
+        starting={starting === connection.id}
+        startingReplies={starting === `replies:${connection.id}`}
+        canEdit={canEdit} canAdd={canAdd} canDelete={canDelete}
+        reconnect={() => connectOutlook(connection)}
+        checkReplies={() => connectOutlook(connection, { replies: true })}
+        stopReplies={() => confirmStopReplies(connection)}
+        addSender={() => setDialog({ kind: 'sender', connection })}
+        replace={() => setDialog({ kind: 'replace', connection })}
+        remove={() => confirmDisconnect(connection)} />)}</ul>}
+    </section>}
+
+    {(empty || (canAdd && (resource.data || resource.error))) && <section className="panel mail-panel" aria-label="Add an email account">
+      <header className={`mail-panel-head ${empty ? 'is-welcome' : ''}`}>
+        {empty && <span className="mail-provider-icon is-welcome"><Mail size={24} aria-hidden="true" /></span>}
+        <div>
+          <h2>{empty ? 'No email accounts yet' : items.length ? 'Add another account' : 'Add an account'}</h2>
+          {empty && <p>{canAdd
+            ? 'Connect your mailbox to email clients straight from your projects.'
+            : 'You don’t have access to add one. Ask your workspace owner.'}</p>}
+        </div>
+      </header>
+      {canAdd && <>
+        <ul className="mail-options">
+          <ProviderOption icon={<MicrosoftMark />} title="Outlook (Microsoft 365)"
+            description={graphPersonalProfileId ? 'Your work or school account.' : 'Your work or school account. Personal Outlook.com accounts aren’t supported yet.'}>
+            <Action variant={empty ? '' : 'secondary'} className={empty ? '' : 'is-outlined'} disabled={Boolean(starting)} onClick={() => connectOutlook(null)}>
+              {starting === 'new' ? 'Opening Microsoft…' : 'Connect Outlook'}
+            </Action>
+          </ProviderOption>
+          {graphPersonalProfileId && <ProviderOption icon={<MicrosoftMark />} title="Personal Outlook"
+            description="An Outlook.com, Hotmail or Live address.">
+            <Action variant="secondary" className="is-outlined" disabled={Boolean(starting)} onClick={() => connectOutlook(null, { personal: true })}>
+              {starting === 'new-personal' ? 'Opening Microsoft…' : 'Connect personal Outlook'}
+            </Action>
+          </ProviderOption>}
+          <ProviderOption icon={<Server size={20} aria-hidden="true" />} title="SMTP" note="Can’t send yet"
+            description="Save the login for an approved mail server.">
+            <Action variant="secondary" className="is-outlined" disabled={Boolean(starting)} onClick={() => setDialog({ kind: 'smtp' })}>
+              Add SMTP account
+            </Action>
+          </ProviderOption>
+        </ul>
+        <p className="mail-panel-foot"><ShieldCheck size={16} aria-hidden="true" />For Outlook, you sign in on Microsoft’s own page. BookMySku never sees your password.</p>
+      </>}
+    </section>}
 
     {(dialog?.kind === 'smtp' || dialog?.kind === 'replace') && <SmtpAccountDialog connection={dialog.connection} close={() => setDialog(null)}
       saved={(receipt, form) => {
@@ -200,36 +202,52 @@ function ConnectionCard({ connection, busy, starting, startingReplies, canEdit, 
   // A personal Outlook account needs its own sign-in profile; without one, Reconnect can't work here.
   const canSignIn = Boolean(outlookProfileFor(connection))
 
-  return <li className="mail-account">
+  return <li className={`mail-account ${disconnected ? 'is-disconnected' : ''}`}>
     <div className="mail-account-head">
-      <span className={`mail-provider-icon ${graph ? 'is-outlook' : ''}`}>{graph ? <Mail size={20} aria-hidden="true" /> : <Server size={20} aria-hidden="true" />}</span>
+      <span className="mail-provider-icon">{graph ? <MicrosoftMark /> : <Server size={20} aria-hidden="true" />}</span>
       <div className="mail-account-title">
-        <h3>{connection.label}</h3>
+        <div className="mail-account-name">
+          <h3>{connection.label}</h3>
+          <Badge tone={state.tone}>{state.label}</Badge>
+        </div>
         <p className="muted">{graph ? outlookLabel(connection) : 'SMTP'} · added {dateLabel(connection.createdAt)}</p>
       </div>
-      <Badge tone={state.tone}>{state.label}</Badge>
+      <div className="mail-account-actions">
+        {graph && canEdit && canSignIn && <Action variant="secondary" className="is-outlined" disabled={busy} onClick={reconnect}>
+          <RefreshCw size={16} aria-hidden="true" />{starting ? 'Opening Microsoft…' : 'Reconnect'}
+        </Action>}
+        {!graph && canEdit && <Action variant="secondary" className="is-outlined" disabled={busy} onClick={replace}><KeyRound size={16} aria-hidden="true" />{disconnected ? 'Reconnect with new login' : 'Change login'}</Action>}
+        {!disconnected && canDelete && <Action variant="text-button" className="mail-disconnect" disabled={busy} onClick={remove}><Unplug size={16} aria-hidden="true" />Disconnect</Action>}
+      </div>
     </div>
 
-    {!disconnected && <div className="mail-senders">
-      {senderIds.length
-        ? <ul>{senderIds.map((id) => <SenderRow key={id} connection={connection} senderId={id} />)}</ul>
-        : <p className="muted">{graph
-          ? 'This device doesn’t know this account’s sender address. Reconnect to use it here.'
-          : 'No sender address added on this device yet.'}</p>}
-      {!graph && <p className="muted mail-hint">SMTP senders stay “not verified” because the server can’t verify them yet, so they can’t be used to send.</p>}
+    {!disconnected && <div className="mail-account-rows">
+      <div className="mail-account-row">
+        <h4>Sends as</h4>
+        <div>
+          {senderIds.length
+            ? <ul>{senderIds.map((id) => <SenderRow key={id} connection={connection} senderId={id} />)}</ul>
+            : <p>{graph
+              ? 'This device doesn’t know this account’s sender address. Reconnect to use it here.'
+              : 'No sender address added on this device yet.'}</p>}
+          {!graph && <p className="muted">You can’t send from SMTP yet, because the server can’t verify its addresses.</p>}
+        </div>
+        {!graph && canAdd && <Action variant="text-button" disabled={busy} onClick={addSender}><UserPlus size={16} aria-hidden="true" />Add sender address</Action>}
+      </div>
+      {graph && <ReplyChecking connection={connection} busy={busy} starting={startingReplies}
+        canEdit={canEdit} turnOn={checkReplies} turnOff={stopReplies} />}
     </div>}
+  </li>
+}
 
-    {graph && !disconnected && <ReplyChecking connection={connection} busy={busy} starting={startingReplies}
-      canEdit={canEdit} turnOn={checkReplies} turnOff={stopReplies} />}
-
-    <div className="actions mail-account-actions">
-      {graph && canEdit && canSignIn && <Action variant="secondary" disabled={busy} onClick={reconnect}>
-        <RefreshCw size={16} aria-hidden="true" />{starting ? 'Opening Microsoft…' : 'Reconnect'}
-      </Action>}
-      {!graph && canEdit && <Action variant="secondary" disabled={busy} onClick={replace}><KeyRound size={16} aria-hidden="true" />{disconnected ? 'Reconnect with new login' : 'Change login'}</Action>}
-      {!graph && !disconnected && canAdd && <Action variant="text-button" disabled={busy} onClick={addSender}><UserPlus size={16} aria-hidden="true" />Add sender address</Action>}
-      {!disconnected && canDelete && <Action variant="text-button" className="mail-disconnect" disabled={busy} onClick={remove}><Unplug size={16} aria-hidden="true" />Disconnect</Action>}
+function ProviderOption({ icon, title, note, description, children }) {
+  return <li className="mail-option">
+    <span className="mail-provider-icon">{icon}</span>
+    <div>
+      <div className="mail-account-name"><h3>{title}</h3>{note && <Badge>{note}</Badge>}</div>
+      <p className="muted">{description}</p>
     </div>
+    {children}
   </li>
 }
 
@@ -255,20 +273,19 @@ function ReplyChecking({ connection, busy, starting, canEdit, turnOn, turnOff })
   const canStart = canEdit && Boolean(outlookProfileFor(connection, { replies: true }))
     && (status.nextAction?.kind === 'review_read_consent' || status.reasonCode === 'INBOUND_ACCOUNT_CHANGED')
   const outcome = status.latestOutcome
-  return <div className="mail-replies">
-    <p className="mail-replies-status"><Inbox size={16} aria-hidden="true" />
-      <span><strong>Replies:</strong> {replyStates[status.reasonCode] || 'Status not available right now.'}</span>
-    </p>
-    {outcome?.recordedAt && <p className="muted">
-      {outcome.disposition === 'response_received' ? 'Last reply found' : 'Last message to look at'} {dateLabel(outcome.recordedAt)}
-    </p>}
-    {(canStart || (reading && canEdit)) && <div className="actions mail-account-actions">
-      {canStart && <Action variant="secondary" disabled={busy} onClick={turnOn}>
-        <Inbox size={16} aria-hidden="true" />{starting ? 'Opening Microsoft…' : 'Check for replies'}
-      </Action>}
-      {reading && canEdit && <Action variant="text-button" disabled={busy} onClick={turnOff}>Stop checking replies</Action>}
-    </div>}
-    {canStart && <p className="muted">BookMySku looks only at who wrote and when, not the message text. You can turn this off at any time.</p>}
+  return <div className="mail-account-row">
+    <h4>Replies</h4>
+    <div>
+      <p>{replyStates[status.reasonCode] || 'Status not available right now.'}</p>
+      {outcome?.recordedAt && <p className="muted">
+        {outcome.disposition === 'response_received' ? 'Last reply found' : 'Last message to look at'} {dateLabel(outcome.recordedAt)}
+      </p>}
+      {canStart && <p className="muted">BookMySku looks only at who wrote and when, not the message text. You can turn this off at any time.</p>}
+    </div>
+    {canStart && <Action variant="secondary" className="is-outlined" disabled={busy} onClick={turnOn}>
+      <Inbox size={16} aria-hidden="true" />{starting ? 'Opening Microsoft…' : 'Check for replies'}
+    </Action>}
+    {reading && canEdit && <Action variant="text-button" disabled={busy} onClick={turnOff}>Stop checking replies</Action>}
   </div>
 }
 
@@ -280,7 +297,6 @@ function SenderRow({ connection, senderId }) {
   if (!sender.data) return null
   const verified = sender.data.proofState === 'verified'
   return <li className="mail-sender">
-    {verified && <CheckCircle2 size={16} aria-hidden="true" className="mail-ok" />}
     <span><strong>{sender.data.displayName}</strong> &lt;{sender.data.address}&gt;</span>
     <Badge tone={verified ? 'success' : sender.data.proofState === 'revoked' ? 'danger' : 'warning'}>
       {verified ? 'Ready to send from' : sender.data.proofState === 'revoked' ? 'Revoked' : 'Not verified'}
