@@ -25,6 +25,7 @@ import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { getAuthClient } from '../../services/auth'
 import { GlassSidebar } from '../common/GlassSidebar'
 import { AppTopbar } from '../common/AppTopbar'
+import { GlobalSearch } from '../search/GlobalSearch'
 import { QuickCreate } from './QuickCreate'
 import { SettingsMenu } from './SettingsMenu'
 import { Action, ErrorNotice, ListSkeleton, Loading, PermissionDenied } from './Elements'
@@ -97,6 +98,7 @@ export function WorkspaceLayout() {
       </a>
       <GlassSidebar
         groups={groups}
+        pageSearch={false}
         brandTo="/app"
         email={workspace.session.user.email || ''}
         role={workspace.owner ? 'Owner' : workspace.permissions?.role?.name || 'Team member'}
@@ -128,6 +130,7 @@ export function WorkspaceLayout() {
             >
               {workspace.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
             </select>}
+            <GlobalSearch pages={activeLinks} mainRef={content} />
             <QuickCreate key={`${workspace.base}:${location.key}`} />
             <SettingsMenu key={location.key} sections={settingsSections} scope={workspace.organization.name} />
           </>}

@@ -58,10 +58,14 @@ function SidebarNavigation({ groups, label, query, onNavigate }) {
   );
 }
 
-/** Shared sidebar chrome; callers retain routing, permissions and account actions. */
+/**
+ * Shared sidebar chrome; callers retain routing, permissions and account actions.
+ *   pageSearch  the "Find a page" box and its Ctrl+K; off where the top bar has a search
+ */
 export function GlassSidebar({
   variant = "workspace",
   groups,
+  pageSearch = true,
   brandTo,
   email,
   role,
@@ -151,13 +155,13 @@ export function GlassSidebar({
       if (!event.matches && drawerRef.current?.open) drawerRef.current.close();
     }
     const media = window.matchMedia("(max-width: 800px)");
-    window.addEventListener("keydown", focusSearch);
+    if (pageSearch) window.addEventListener("keydown", focusSearch);
     media.addEventListener("change", closeOnDesktop);
     return () => {
       window.removeEventListener("keydown", focusSearch);
       media.removeEventListener("change", closeOnDesktop);
     };
-  }, [drawerRef]);
+  }, [drawerRef, pageSearch]);
 
   function contents(mobile) {
     return (
@@ -202,7 +206,7 @@ export function GlassSidebar({
             )}
           </Button>
         </div>
-        {(mobile || !collapsed) && (
+        {pageSearch && (mobile || !collapsed) && (
           <div className="glass-sidebar-search">
             <Search size={18} aria-hidden="true" />
             <input

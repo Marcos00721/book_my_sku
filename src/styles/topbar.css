@@ -123,3 +123,8 @@
   .app-topbar-breadcrumb { gap: var(--space-micro); font-size: var(--font-size-xs); }
   .app-topbar-scope { margin-bottom: var(--space-hairline); }
 }
+/* Phones: the page name keeps its room beside the menu, search, add and settings buttons. */
+@media (max-width: 480px) {
+  .app-topbar-controls { gap: var(--space-micro); }
+  .app-topbar-breadcrumb > li:not([aria-current]) { display: none; }
+}

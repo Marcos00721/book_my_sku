@@ -22,7 +22,7 @@ async function mockWorkspace(page, { mode = 'light', owner = true } = {}) {
 }
 
 for (const mode of ['light', 'dark']) {
-  test(`desktop sidebar collapses, persists and finds permitted pages in ${mode}`, async ({ page }, testInfo) => {
+  test(`desktop sidebar collapses, persists and leaves search to the top bar in ${mode}`, async ({ page }, testInfo) => {
     await mockWorkspace(page, { mode })
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.goto('/app')
@@ -42,18 +42,10 @@ for (const mode of ['light', 'dark']) {
     await nav.getByRole('link', { name: 'Clients', exact: true }).click()
     await expect(page).toHaveURL(/\/app\/clients$/)
     await expect(nav.getByRole('link', { name: 'Clients', exact: true })).toHaveAttribute('aria-current', 'page')
-    await page.keyboard.press('Control+k')
-    const search = sidebar.getByRole('searchbox', { name: 'Find a page' })
-    await expect(search).toBeFocused()
+    await sidebar.getByRole('button', { name: 'Expand sidebar' }).click()
     await expect(sidebar).not.toHaveClass(/is-collapsed/)
-    await search.fill('supplier')
-    await expect(nav.getByRole('link')).toHaveCount(1)
-    await nav.getByRole('link', { name: 'Suppliers', exact: true }).click()
-    await expect(page).toHaveURL(/\/app\/suppliers$/)
-    await expect(search).toHaveValue('')
-    await search.fill('unavailable-page')
-    await expect(nav.getByRole('status')).toHaveText('No pages found.')
-    await search.press('Escape')
+    // One search for pages and records: the top bar's. Its own tests are in global-search.spec.js.
+    await expect(sidebar.getByRole('searchbox')).toHaveCount(0)
     await expect(nav.getByRole('link', { name: 'Products', exact: true })).toBeVisible()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440)
   })
@@ -72,8 +64,7 @@ for (const mode of ['light', 'dark']) {
     await page.keyboard.press('Escape')
     await expect(drawer).not.toBeVisible()
     await expect(opener).toBeFocused()
-    await page.keyboard.press('Control+k')
-    await expect(drawer.getByRole('searchbox')).toBeFocused()
+    await opener.click()
     await drawer.getByRole('link', { name: 'Clients', exact: true }).click()
     await expect(drawer).not.toBeVisible()
     await expect(page.locator('#workspace-main')).toBeFocused()
@@ -85,12 +76,10 @@ for (const mode of ['light', 'dark']) {
   })
 }
 
-test('sidebar search never exposes destinations denied by workspace permissions', async ({ page }) => {
+test('sidebar never exposes destinations denied by workspace permissions', async ({ page }) => {
   await mockWorkspace(page, { owner: false })
   await page.goto('/app')
   const nav = page.getByRole('navigation', { name: 'Workspace navigation' })
   await expect(nav.getByRole('link')).toHaveCount(2)
-  await page.getByRole('searchbox', { name: 'Find a page' }).fill('billing')
-  await expect(nav.getByRole('status')).toHaveText('No pages found.')
   await expect(nav.getByRole('link', { name: 'Billing' })).toHaveCount(0)
 })

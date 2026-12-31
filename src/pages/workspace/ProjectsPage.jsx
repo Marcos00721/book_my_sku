@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowDownWideNarrow, ArrowRight, FolderKanban, Pencil, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react'
 import { useWorkspace } from '../../hooks/WorkspaceContext'
 import { useResource } from '../../hooks/useResource'
@@ -57,7 +57,15 @@ export function ProjectsPage() {
 
 function ProjectsDirectory({ addAction, onEdit }) {
   const workspace = useWorkspace()
-  const [draft, setDraft] = useState('')
+  // A link such as "See all" in the search opens the list with its text (?q=).
+  const location = useLocation()
+  const linked = (new URLSearchParams(location.search).get('q') || '').slice(0, 80)
+  const [draft, setDraft] = useState(linked)
+  const [openedKey, setOpenedKey] = useState(location.key)
+  if (openedKey !== location.key) {
+    setOpenedKey(location.key)
+    setDraft(linked)
+  }
   const [clientId, setClientId] = useState('')
   const [ownerId, setOwnerId] = useState('')
   const search = useDebouncedValue(draft.trim(), 350)
