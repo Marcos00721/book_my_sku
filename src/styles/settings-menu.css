@@ -42,7 +42,7 @@
   padding: var(--space-sm);
   margin-bottom: var(--space-xs);
   border-radius: var(--radius-control);
-  background: linear-gradient(135deg, rgb(var(--color-primary) / 0.16), rgb(var(--color-primary) / 0.04));
+  background: rgb(var(--color-primary) / 0.1);
 }
 .settings-menu-header-icon,
 .settings-menu-item-icon {

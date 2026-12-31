@@ -6,7 +6,6 @@
 .workspace-overview .panel { margin-bottom: 0; }
 .workspace-overview .overview-welcome {
   padding: var(--space-xl);
-  background: radial-gradient(ellipse at top right, rgb(var(--color-primary) / 0.13), transparent 65%), var(--glass-bg);
 }
 .overview-welcome-heading {
   display: flex;

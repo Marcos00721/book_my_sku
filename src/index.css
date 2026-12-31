@@ -20,7 +20,6 @@
     @apply m-none min-w-none;
     min-height: 100svh;
     background: var(--background-canvas);
-    background-attachment: fixed;
   }
 
   /* Themed scrollbar — auto-adapts via CSS variables */

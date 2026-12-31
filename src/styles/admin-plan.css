@@ -1,7 +1,7 @@
 .standard-plan { display: grid; gap: var(--space-lg); min-width: 0; }
 .standard-plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-lg); }
 .admin-content .standard-plan .panel { margin: 0; }
-.standard-plan .standard-plan-current { padding: var(--space-xl); background: linear-gradient(135deg, rgb(var(--color-primary) / 0.065), transparent 65%), rgb(var(--color-surface-raised) / 0.7); border-color: var(--glass-border-accent); }
+.standard-plan .standard-plan-current { padding: var(--space-xl); background: rgb(var(--color-surface-raised) / 0.7); border-color: var(--glass-border-accent); }
 .standard-plan-heading { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .standard-plan-heading h2 { margin: 0; font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
 .standard-plan-heading p { margin: var(--space-micro) 0 0; color: rgb(var(--color-text-muted)); font-size: var(--font-size-sm); }

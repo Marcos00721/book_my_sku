@@ -54,7 +54,7 @@ for (const mode of ['light', 'dark']) {
         await expect(page.locator('main h1')).toBeVisible()
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
         expect(await page.locator('main').evaluate((node) => getComputedStyle(node).fontFamily)).toContain('Inter')
-        await expect(page.locator('.workspace-shell')).toHaveCSS('background-image', /radial-gradient/)
+        await expect(page.locator('.workspace-shell')).toHaveCSS('background-image', 'none')
         await expect(page.locator('main')).toHaveCSS('background-image', 'none')
       }
       await page.goto('/app/products')

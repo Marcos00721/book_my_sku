@@ -166,14 +166,8 @@
   --glass-header-blur: 44px;
   --modal-backdrop-blur: 8px;
   --glass-saturation: 150%;
-  --canvas-glow-opacity-1: 0.06;
-  --canvas-glow-opacity-2: 0.05;
-  --canvas-glow-opacity-3: 0.02;
-  --background-canvas:
-    radial-gradient(ellipse 80% 80% at 20% 80%, rgb(var(--color-primary) / var(--canvas-glow-opacity-1)), transparent 50%),
-    radial-gradient(ellipse 60% 60% at 80% 20%, rgb(var(--color-primary) / var(--canvas-glow-opacity-2)), transparent 50%),
-    radial-gradient(ellipse 50% 50% at 50% 50%, rgb(var(--color-primary) / var(--canvas-glow-opacity-3)), transparent 60%)
-    rgb(var(--color-canvas));
+  /* One flat colour: the brand colour is kept for actions and the current item. */
+  --background-canvas: rgb(var(--color-canvas));
   --control-bg: rgb(var(--color-surface-raised) / 0.78);
   --surface-hover: rgb(var(--color-text-base) / 0.05);
   --shadow-none: none;
@@ -228,9 +222,6 @@
   --glass-border-opacity: 0.14;
   --glass-border-hover-opacity: 0.2;
   --glass-highlight-opacity: 0.08;
-  --canvas-glow-opacity-1: 0.12;
-  --canvas-glow-opacity-2: 0.1;
-  --canvas-glow-opacity-3: 0.04;
   --control-bg: rgb(var(--color-surface-raised) / 0.72);
   --shadow-card: var(--shadow-glass-edge), 0 8px 24px rgb(var(--color-overlay) / 0.16);
   --shadow-float: var(--shadow-glass-edge), 0 18px 48px rgb(var(--color-overlay) / 0.45);

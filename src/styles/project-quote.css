@@ -381,7 +381,7 @@
 .quote-doc-product { overflow: hidden; border: 1px solid rgb(var(--color-border-subtle)); border-radius: var(--radius-md); background: rgb(var(--color-surface)); }
 .quote-doc-product-head { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md); }
 .quote-doc-photo { display: grid; place-items: center; flex: 0 0 3.5rem; width: 3.5rem; height: 3.5rem; border-radius: var(--radius-md);
-  background: linear-gradient(135deg, rgb(var(--color-primary-soft)), rgb(var(--color-surface-muted))); color: rgb(var(--color-primary-ink)); }
+  background: rgb(var(--color-primary-soft)); color: rgb(var(--color-primary-ink)); }
 .quote-doc-product-title { flex: 1; min-width: 0; }
 .quote-doc-product-title h4 { font-size: 1.0625rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .quote-doc-product-title p { margin-top: .125rem; color: rgb(var(--color-text-muted)); font-size: .8125rem; }

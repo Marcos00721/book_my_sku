@@ -3,7 +3,6 @@
 .auth-shell {
   min-height: 100svh;
   background: var(--background-canvas);
-  background-attachment: fixed;
   color: rgb(var(--color-text-base));
 }
 

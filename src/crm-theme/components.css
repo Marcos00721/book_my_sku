@@ -11,8 +11,7 @@
   overflow: auto;
   border: var(--border-width) solid var(--glass-border-accent);
   border-radius: var(--radius-control);
-  background: linear-gradient(rgb(var(--color-primary) / 0.06), rgb(var(--color-primary) / 0.06)),
-    rgb(var(--color-surface-raised));
+  background: rgb(var(--color-surface-raised));
   box-shadow: var(--shadow-float);
   color: rgb(var(--color-text-base));
   font: var(--font-weight-medium) var(--font-size-xs)/var(--line-height-normal) var(--font-sans);

@@ -46,7 +46,7 @@
 
 /* ---------- Guide: what this step is for ---------- */
 .journey-guide { display: grid; gap: .15rem; padding: var(--space-sm) var(--space-lg) var(--space-md); border-top: 1px solid rgb(var(--color-border-subtle)); }
-.journey-guide.is-finished { background: linear-gradient(180deg, rgb(var(--color-success-muted) / .55), rgb(var(--color-success-muted) / 0)); }
+.journey-guide.is-finished { background: rgb(var(--color-success-muted) / .55); }
 .journey-guide h2 { display: flex; align-items: center; gap: var(--space-sm); margin: 0; font-size: 1.25rem; line-height: 1.35; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .journey-guide h2 > svg { flex-shrink: 0; color: rgb(var(--color-success)); }
 .journey-hint { max-width: 48rem; margin: 0; color: rgb(var(--color-text-muted)); font-size: .9375rem; line-height: 1.5; }

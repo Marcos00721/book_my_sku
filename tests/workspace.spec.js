@@ -924,7 +924,7 @@ for (const width of [375, 1440]) {
       .not.toBe(lightSurface)
     await expect(page.locator('.workspace-shell')).toHaveCSS(
       'background-image',
-      /radial-gradient/,
+      'none',
     )
     await expect(page.locator('main')).toHaveCSS('background-image', 'none')
     await page.screenshot({

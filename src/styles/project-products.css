@@ -251,7 +251,7 @@
 .logo-sizes small { color: rgb(var(--color-text-muted)); font-size: .75rem; }
 
 .logo-summary { position: sticky; top: 0; display: grid; gap: var(--space-md); min-width: 0; padding: var(--space-md); border: 1px solid rgb(var(--color-primary) / .22); border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, rgb(var(--color-primary-soft) / .75), rgb(var(--color-primary-soft) / .3)); }
+  background: rgb(var(--color-primary-soft) / .5); }
 .logo-summary-head { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .logo-summary-head > div { display: grid; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .logo-summary-head small { color: rgb(var(--color-text-muted)); font-size: .8125rem; }
